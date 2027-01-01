@@ -1,47 +1,48 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     private static void DescribeTriple(Union_Boolean_Int32_String value)
     {
+        int n = default(int);
         {
-            if (value.AsInt32OrNull is int n)
+            Union_Boolean_Int32_String t1 = value;
+            bool t2 = (t1.Payload is int);
+            if (t2)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"  int: {n}"));
+                n = ((int)t1.Payload);
+                Console.WriteLine(("  int: " + MistText.Format(n)));
             }
         }
+        string s = default(string);
         {
-            if (value.AsStringOrNull is string s)
+            Union_Boolean_Int32_String t6 = value;
+            bool t7 = (t6.Payload is string);
+            if (t7)
             {
-                System.Console.WriteLine($"  string: {s}");
+                s = ((string)t6.Payload);
+                Console.WriteLine(("  string: " + s));
             }
         }
+        bool b = default(bool);
         {
-            if (value.AsBooleanOrNull is bool b)
+            Union_Boolean_Int32_String t11 = value;
+            bool t12 = (t11.Payload is bool);
+            if (t12)
             {
-                System.Console.WriteLine($"  bool: {b}");
+                b = ((bool)t11.Payload);
+                Console.WriteLine(("  bool: " + MistText.Format(b)));
             }
         }
     }
-
     public static void Main(string[] args)
     {
-        Union_Boolean_Int32_String tri1 = 99;
-        Union_Boolean_Int32_String tri2 = "triple";
-        Union_Boolean_Int32_String tri3 = true;
+        Union_Boolean_Int32_String tri1 = new Union_Boolean_Int32_String("Standard.Int32", ((object)99));
+        Union_Boolean_Int32_String tri2 = new Union_Boolean_Int32_String("Standard.String", ((object)"triple"));
+        Union_Boolean_Int32_String tri3 = new Union_Boolean_Int32_String("Standard.Boolean", ((object)true));
         Program.DescribeTriple(tri1);
         Program.DescribeTriple(tri2);
         Program.DescribeTriple(tri3);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

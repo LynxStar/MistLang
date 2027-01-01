@@ -25,8 +25,9 @@ internal enum ConversionKind
 /// within its own type constraints and nothing below them. A refinement is within its base, and the
 /// base reaches it only explicitly, its predicate being the refinement prover's to discharge rather than
 /// this classification's. A dependent value classifies as the type it is a value of. An enum is within
-/// its underlying type, and is reached explicitly from whatever reaches that type implicitly, a cast to it
-/// being a call whose argument is the underlying value (see <see cref="Model.Expressions.CastExpression"/>).
+/// the type <see cref="EnumClosings.Underlying"/> gives it, and is reached explicitly from whatever reaches that
+/// type implicitly, a cast to it being a call whose argument is the underlying value
+/// (see <see cref="Model.Expressions.CastExpression"/>).
 /// A newtype and its source reach each other only explicitly. Those are the conversions the emitter
 /// spells as operators, stated here because the model declares none. A constructed type whose argument is
 /// an unknown value of some domain takes any value of that domain in the slot, so a sized array is within

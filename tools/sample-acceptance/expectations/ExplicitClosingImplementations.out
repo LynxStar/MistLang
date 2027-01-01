@@ -19,4 +19,6 @@
   set on the class, read on the class: changed (7)
 --- 8. A struct keeps what its qualified member writes ---
   ticks 1, 2; the struct holds 2
+  default step: returned 5, stored 5
+  through abstracts: ticks 1, 2, count 7, defaults 20, 30
 === Explicit Closing Implementations Done ===

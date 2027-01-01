@@ -75,6 +75,7 @@ internal static class OperatorProjector
 
         var op = new Operator(kind, returnType, parameters, modifiers)
         {
+            DeclaringType = memberType,
             UsesConstrainedDispatch = memberType is AbstractType && method.IsVirtual,
             IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(method),
         };

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Resolution;
@@ -55,8 +56,8 @@ internal sealed class BindingContext
     public bool IsAsyncContext { get; set; }
 
     /// <summary>
-    /// Whether what is being bound stands outside every body, as an initializer and a constructor chain's arguments do.
-    /// Nothing there can wait for a task, so a conditional call keeps the one it yields. A lambda written there is a body.
+    /// Set for an initializer and a constructor chain's arguments, which stand outside every body. Nothing there can wait
+    /// for a task, so a conditional call keeps the one it yields. A lambda there is a body: ask <see cref="InLambda"/> too.
     /// </summary>
     public bool IsOutsideBody { get; init; }
 
@@ -123,28 +124,34 @@ internal sealed class BindingContext
     /// scope that recorded them. One store is shared down the nested-block contexts so a fact a guard
     /// proves reaches the block it guards, which binds under a context of its own.
     /// </summary>
-    public Dictionary<BodyScope, Dictionary<LocalVariable, Admitted>> ArithmeticFacts { get; }
+    public BindingFacts<(BodyScope, LocalVariable), Admitted> ArithmeticFacts { get; }
 
-    public Dictionary<BodyScope, Dictionary<LocalVariable, RealSet>> DecimalFacts { get; }
+    public BindingFacts<(BodyScope, LocalVariable), RealSet> DecimalFacts { get; }
 
-    public Dictionary<LocalVariable, Int128> IntegerConstants { get; }
+    public BindingFacts<LocalVariable, Int128> IntegerConstants { get; }
 
     public IReadOnlySet<string> AssignedLocals { get; set; } = EmptyNames;
 
-    public IndexReadings IndexReadings { get; } = new();
+    public IndexReadings IndexReadings { get; }
 
-    public ExtensionReadings ExtensionReadings { get; } = new();
+    public ExtensionReadings ExtensionReadings { get; }
 
-    private static readonly IReadOnlySet<string> EmptyNames = new HashSet<string>(StringComparer.Ordinal);
+    public LambdaReadings LambdaReadings { get; }
+
+    private static readonly IReadOnlySet<string> EmptyNames = ImmutableHashSet<string>.Empty;
 
     public BindingContext(BodyScope scope, IMistType? returnType)
     {
         Scope = scope;
         ReturnType = returnType;
         Flags = new FlagsReading();
-        IntegerConstants = new Dictionary<LocalVariable, Int128>(ReferenceEqualityComparer.Instance);
-        DecimalFacts = new Dictionary<BodyScope, Dictionary<LocalVariable, RealSet>>(ReferenceEqualityComparer.Instance);
-        ArithmeticFacts = new Dictionary<BodyScope, Dictionary<LocalVariable, Admitted>>(ReferenceEqualityComparer.Instance);
+        Enums = new();
+        IndexReadings = new(collecting: false);
+        LambdaReadings = new();
+        ExtensionReadings = new();
+        IntegerConstants = new();
+        DecimalFacts = new();
+        ArithmeticFacts = new();
     }
 
     /// <summary>
@@ -152,15 +159,18 @@ internal sealed class BindingContext
     /// property added to this class reaches a nested block only once it is copied here.
     /// </summary>
     public BindingContext(BodyScope scope, IMistType? returnType, BindingContext enclosing)
-        : this(scope, returnType ?? enclosing.ReturnType)
     {
+        Scope = scope;
+        ReturnType = returnType ?? enclosing.ReturnType;
         Flags = enclosing.Flags;
+        Enums = enclosing.Enums;
         ArithmeticFacts = enclosing.ArithmeticFacts;
         DecimalFacts = enclosing.DecimalFacts;
         IntegerConstants = enclosing.IntegerConstants;
         AssignedLocals = enclosing.AssignedLocals;
         IndexReadings = enclosing.IndexReadings;
         ExtensionReadings = enclosing.ExtensionReadings;
+        LambdaReadings = enclosing.LambdaReadings;
         ReturnTypeIsFailed = ReferenceEquals(ReturnType, enclosing.ReturnType) && enclosing.ReturnTypeIsFailed;
         ExitCodeType = enclosing.ExitCodeType;
         EnclosingProperty = enclosing.EnclosingProperty;
@@ -169,7 +179,46 @@ internal sealed class BindingContext
         InLambda = enclosing.InLambda;
     }
 
+    internal BindingContext Replaying(IndexReadings trial)
+    {
+        return new BindingContext(this, Scope, IndexReadings.Replaying(trial));
+    }
+
+    private BindingContext(BindingContext parent, BodyScope scope, IndexReadings indexes)
+        : this(scope, null, parent)
+    {
+        IsOutsideBody = parent.IsOutsideBody;
+        IsErrorPattern = parent.IsErrorPattern;
+        ResultMatch = parent.ResultMatch;
+        TargetType = parent.TargetType;
+        TargetTypeIsFailed = parent.TargetTypeIsFailed;
+        TupleTargetElements = parent.TupleTargetElements;
+        SettledMethodGroup = parent.SettledMethodGroup;
+        WriteTargetNode = parent.WriteTargetNode;
+        WriteAccess = parent.WriteAccess;
+        IsOperand = parent.IsOperand;
+        IndexReadings = indexes;
+    }
+
+    internal BindingContext Fork(out BodyScope.Changes changes, bool nestedScope = false, bool replayIndexes = false)
+    {
+        changes = new BodyScope.Changes(Scope, nestedScope);
+        return new BindingContext(this, changes.Fork(), replayIndexes);
+    }
+
+    private BindingContext(BindingContext parent, BodyScope scope, bool replayIndexes)
+        : this(parent, scope, parent.IndexReadings.Fork(replayIndexes))
+    {
+        ArithmeticFacts = new(parent.ArithmeticFacts);
+        DecimalFacts = new(parent.DecimalFacts);
+        IntegerConstants = new(parent.IntegerConstants);
+        Flags = parent.Flags.Fork();
+        Enums = parent.Enums.Fork();
+    }
+
     public FlagsReading Flags { get; }
+
+    public EnumReading Enums { get; }
 
     /// <summary>
     /// Whether what is being bound is a part of the value the target type is for rather than that value. The

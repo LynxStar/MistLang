@@ -1,77 +1,63 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Config
-{
-    public string Connection;
-
-    public Config(string connection)
-    {
-        this.Connection = "";
-        this.Connection = connection;
-    }
-}
-
-public class Locale
-{
-    public string Code;
-
-    public Locale(string code)
-    {
-        this.Code = "";
-        this.Code = code;
-    }
-}
-
 public class Program
 {
     public static string GetConfig()
     {
-        var config = (Config)MistContext.Peek<Config>();
+        Config config = MistContext.slot0.Value;
         return config.Connection;
     }
-
     public static string GetLocale()
     {
-        var locale = (Locale)MistContext.Peek<Locale>();
+        Locale locale = MistContext.slot1.Value;
         return locale.Code;
     }
-
     public static void Main()
     {
+        Config config = new Config("db-connection");
+        Config t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = config;
+        try
         {
-            var config = new Config("db-connection");
-            MistContext.Push<Config>(config);
+            Locale locale = new Locale("fr-FR");
+            Locale t2 = MistContext.slot1.Value;
+            MistContext.slot1.Value = locale;
             try
             {
-                {
-                    var locale = new Locale("fr-FR");
-                    MistContext.Push<Locale>(locale);
-                    try
-                    {
-                        System.Console.WriteLine(GetConfig());
-                        System.Console.WriteLine(GetLocale());
-                    }
-                    finally
-                    {
-                        MistContext.Pop<Locale>();
-                    }
-                }
+                Console.WriteLine(Program.GetConfig());
+                Console.WriteLine(Program.GetLocale());
             }
             finally
             {
-                MistContext.Pop<Config>();
+                MistContext.slot1.Value = t2;
             }
         }
+        finally
+        {
+            MistContext.slot0.Value = t1;
+        }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Config
+{
+    public string Connection;
+    public Config(string connection)
     {
+        this.Connection = connection;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public class Locale
+{
+    public string Code;
+    public Locale(string code)
     {
-        return new Program();
+        this.Code = code;
     }
 }

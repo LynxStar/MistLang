@@ -5,29 +5,16 @@
 using System.Collections.Immutable;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
 using Mist.Parsing;
-using Mist.Parsing.Contracts;
 using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "3")]
 public sealed class NestedScopingPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static ParseResult ParseSource(string source)
-    {
-        var sourceText = new SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        return Parser.Parse(tokens, bag);
-    }
-
     private static string AllTypeKindKeyword(AllTypeKind kind)
     {
         return kind switch
@@ -97,7 +84,7 @@ public sealed class NestedScopingPropertyTests
     public bool ParserNestingUniversality_ProducesNestedTypeMemberNode(
         NestedTypeSource input)
     {
-        var result = ParseSource(input.Source);
+        var result = ParsedSyntax.ParseFile(input.Source, "test.mist").Result;
 
         if(result.Root is not CompilationUnitNode cu)
         {
@@ -135,7 +122,7 @@ public sealed class NestedScopingPropertyTests
             foreach(var nestedKind in allKinds)
             {
                 var source = BuildNestedSource(containerKind, nestedKind);
-                var result = ParseSource(source);
+                var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
                 if(result.Root is not CompilationUnitNode cu)
                 {
@@ -168,7 +155,7 @@ public sealed class NestedScopingPropertyTests
     [Property(Arbitrary = new[] { typeof(MistNestedScopingGenerator) }, MaxTest = 100)]
     public bool NestingDepthAcceptance_ParserProducesCorrectDepth(NestedTypeDepthSource input)
     {
-        var result = ParseSource(input.Source);
+        var result = ParsedSyntax.ParseFile(input.Source, "test.mist").Result;
 
         if(result.Root is not CompilationUnitNode cu)
         {
@@ -259,7 +246,7 @@ public sealed class NestedScopingPropertyTests
 
     private static bool VerifyNestedTypeModifiers(string source, ModifierSubset expectedMods)
     {
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         if(result.Root is not CompilationUnitNode cu)
         {
@@ -338,7 +325,7 @@ public sealed class NestedScopingPropertyTests
     public bool ParsePrintParseRoundTrip_ProducesStructurallyIdenticalAst(
         RoundTripSource input)
     {
-        var result1 = ParseSource(input.Source);
+        var result1 = ParsedSyntax.ParseFile(input.Source, "test.mist").Result;
         if(result1.Root is not CompilationUnitNode ast1)
         {
             return false;
@@ -355,7 +342,7 @@ public sealed class NestedScopingPropertyTests
             return false;
         }
 
-        var result2 = ParseSource(printed1);
+        var result2 = ParsedSyntax.ParseFile(printed1, "test.mist").Result;
         if(result2.Root is not CompilationUnitNode ast2)
         {
             return false;

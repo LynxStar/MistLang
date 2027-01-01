@@ -61,11 +61,8 @@ public sealed class DecimalScopedOperandFactsTests
         var held = new LiteralValue(1.25m, numeric.FullyQualifiedName);
         var zero = new LiteralValue(0m, numeric.FullyQualifiedName);
         var exact = RealSet.Exactly(RealKind.Decimal, held)!;
-        context.DecimalFacts[scope] = new Dictionary<LocalVariable, RealSet>
-        {
-            [mutable] = exact,
-            [stable] = exact,
-        };
+        context.DecimalFacts.Set((scope, mutable), exact);
+        context.DecimalFacts.Set((scope, stable), exact);
 
         var mutableFacts = DecimalOperandFacts.For(context, scope, new LocalReferenceExpression(HandBuiltModel.Node(), mutable));
         var stableFacts = DecimalOperandFacts.For(context, scope, new LocalReferenceExpression(HandBuiltModel.Node(), stable));

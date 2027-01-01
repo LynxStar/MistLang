@@ -2,15 +2,14 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Lexing;
 
+[Trait("Tier", "2")]
 public class DigitSeparatorTokenPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-
     private static readonly string[] IntSuffixes =
         ["", "l", "L", "u", "U", "UL", "ul", "Ul", "uL", "Lu", "lU", "LU", "lu"];
 
@@ -114,19 +113,9 @@ public class DigitSeparatorTokenPropertyTests
             select prefix + firstGroup + separatorGroups + suffix;
     }
 
-    private static IReadOnlyList<Storm.Runtime.Token> LexDefaultTokens(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var stream = Lexer.Lex(sourceText, bag);
-        return stream.DefaultChannelTokens
-            .Where(t => t.Kind != (int)TokenKind.EndOfFile)
-            .ToList();
-    }
-
     private static bool VerifyToken(string literal, TokenKind expectedKind)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         if(tokens.Count != 1)
         {

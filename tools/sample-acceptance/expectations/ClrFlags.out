@@ -78,6 +78,8 @@ loaded: ReadOnly, Hidden, Archive, equal: True
 argument: 70
 compared: True, False
 an enum without [Flags]: 5
+mask ReadWrite=3 equals 3=True contains Read=True exact Read=False
+named bits: Read Write remainder=8 kept=True bit 8=True
 --- a flag no member names ---
 alone: 1073741824
 with two others: 1073741827

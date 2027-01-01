@@ -7,7 +7,7 @@ namespace Mist.Common.Diagnostics;
 public sealed class DiagnosticBag
 {
     private List<Diagnostic> diagnostics = [];
-    private readonly DiagnosticOwnership ownership = new();
+    private readonly DiagnosticOwnership ownership;
 
     public DiagnosticBag()
         : this(new DiagnosticOperation(), PipelineStage.Driver)
@@ -23,6 +23,29 @@ public sealed class DiagnosticBag
     {
         Operation = operation;
         Stage = stage;
+        ownership = new DiagnosticOwnership();
+    }
+
+    private DiagnosticBag(DiagnosticBag parent)
+    {
+        Operation = parent.Operation;
+        Stage = parent.Stage;
+        ownership = new DiagnosticOwnership(parent.ownership);
+    }
+
+    internal DiagnosticBag Fork()
+    {
+        return new DiagnosticBag(this);
+    }
+
+    internal Withheld ReportsFrom(DiagnosticBag child)
+    {
+        return new Withheld(this, child.ToImmutableArray(), child.ownership);
+    }
+
+    internal void Absorb(DiagnosticOwnership child)
+    {
+        ownership.Absorb(child);
     }
 
     public DiagnosticOperation Operation { get; }

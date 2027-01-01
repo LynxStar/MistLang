@@ -1,52 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace PurityInputs;
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Point
-{
-    public int X;
-    public int Y;
-
-    private Point(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.X = p0;
-        this.Y = p1;
-    }
-
-    internal static Point __FromParts(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Point(p0, p1, default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    public Point()
-    {
-        this.X = default(int);
-        this.Y = default(int);
-    }
-
-    public static Point __CreateDefault()
-    {
-        return new Point();
-    }
-}
-
-public class Gauge
-{
-    public int Level;
-
-    public Gauge(int level)
-    {
-        this.Level = default(int);
-        this.Level = level;
-    }
-
-    public void Raise()
-    {
-        this.Level = this.Level + 1;
-    }
-}
-
 public class Program
 {
     public static int Seeded()
@@ -57,44 +11,62 @@ public class Program
         items.Add(3);
         return items.Count;
     }
-
     public static int Doubled(Gauge g)
     {
-        return g.Level * 2;
+        return (g.Level * 2);
     }
-
     public static int Spent(Gauge g)
     {
         g.Raise();
         return g.Level;
     }
-
     public static int Shifted(Point p)
     {
-        p.X = p.X + 10;
-        return p.X + p.Y;
+        int t2 = (p.X + 10);
+        p.X = t2;
+        return (p.X + p.Y);
     }
-
     public static void Main(string[] args)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Seeded()={Seeded()}"));
+        Console.WriteLine(("Seeded()=" + MistText.Format(Program.Seeded())));
         Gauge gauge = new Gauge(4);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Doubled(gauge)={Doubled(gauge)}"));
+        Console.WriteLine(("Doubled(gauge)=" + MistText.Format(Program.Doubled(gauge))));
         gauge.Raise();
-        System.Console.WriteLine(System.FormattableString.Invariant($"Doubled(gauge) after Raise={Doubled(gauge)}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"Spent(gauge)={Spent(gauge)}"));
+        Console.WriteLine(("Doubled(gauge) after Raise=" + MistText.Format(Program.Doubled(gauge))));
+        Console.WriteLine(("Spent(gauge)=" + MistText.Format(Program.Spent(gauge.Clone()))));
         Point p = new Point();
         p.X = 1;
         p.Y = 2;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Shifted(p)={Shifted(p)} p.X={p.X}"));
+        string t20 = MistText.Format(Program.Shifted(p));
+        string t22 = MistText.Format(p.X);
+        Console.WriteLine(((("Shifted(p)=" + t20) + " p.X=") + t22));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace PurityInputs;
+public struct Point
+{
+    public int X;
+    public int Y;
+}
+
+#nullable enable annotations
+namespace PurityInputs;
+public class Gauge
+{
+    public int Level;
+    public Gauge(int level)
     {
+        this.Level = level;
     }
-
-    public static Program __CreateDefault()
+    public void Raise()
     {
-        return new Program();
+        int t2 = (this.Level + 1);
+        this.Level = t2;
+    }
+    public virtual Gauge Clone()
+    {
+        return ((Gauge)this.MemberwiseClone());
     }
 }

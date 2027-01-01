@@ -1,8 +1,11 @@
 using System.Runtime.CompilerServices;
+using Mist.Driver.Contracts;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -11,51 +14,87 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed class TypeInterner
 {
-    private readonly Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, TypeListKey Arguments), AssociatedType> associatedTypes = [];
-    private readonly Dictionary<ConstructedTypeKey, ConstructedType> constructedTypes = [];
-    private readonly Dictionary<UnionTypeKey, UnionType> unionTypes = [];
-    private readonly Dictionary<TypeListKey, TupleType> tupleTypes = [];
-    private readonly Dictionary<(TypeListKey Shape, bool IsPure, IMistType? ClrDelegateType), FunctionType> functionTypes = [];
-    private readonly Dictionary<AnonymousTypeKey, AnonymousType> anonymousTypes = [];
-    private readonly Dictionary<LiftedTypeKey, LiftedType> liftedTypes = [];
-    private readonly Dictionary<IMistType, UnknownValueType> unknownValueTypes = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<(IMistType Domain, IMistType Refinement, IMistType? Contract, TypeParameter? Slot), RefinementArgument> refinementArguments = [];
-    private readonly Dictionary<(IMistType Referent, OwnershipKind Ownership), QualifiedType> qualifiedTypes = [];
-    private readonly InternedSequence<ConstructedType> constructedSequence = new();
-    private readonly InternedSequence<UnionType> unionSequence = new();
-    private readonly InternedSequence<LiftedType> liftedSequence = new();
-    private readonly HashSet<SlotCapture> trialCaptures = new(ReferenceEqualityComparer.Instance);
-    private int trials;
-
-    public T Trying<T>(Func<T> trial)
+    private sealed class Pool
     {
-        trials++;
+        internal Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, TypeListKey Arguments), AssociatedType> AssociatedTypes { get; } = [];
+        internal Dictionary<ConstructedTypeKey, ConstructedType> ConstructedTypes { get; } = [];
+        internal Dictionary<UnionTypeKey, UnionType> UnionTypes { get; } = [];
+        internal Dictionary<TypeListKey, TupleType> TupleTypes { get; } = [];
+        internal Dictionary<(TypeListKey Shape, bool IsPure, IMistType? ClrDelegateType), FunctionType> FunctionTypes { get; } = [];
+        internal Dictionary<AnonymousTypeKey, AnonymousType> AnonymousTypes { get; } = [];
+        internal Dictionary<LiftedTypeKey, LiftedType> LiftedTypes { get; } = [];
+        internal Dictionary<IMistType, UnknownValueType> UnknownValueTypes { get; } = new(ReferenceEqualityComparer.Instance);
+        internal Dictionary<(IMistType Domain, IMistType Refinement, IMistType? Contract, TypeParameter? Slot), RefinementArgument> RefinementArguments { get; } = [];
+        internal Dictionary<(IMistType Referent, OwnershipKind Ownership), QualifiedType> QualifiedTypes { get; } = [];
+        internal InternedSequence<ConstructedType> ConstructedSequence { get; } = new();
+        internal InternedSequence<UnionType> UnionSequence { get; } = new();
+        internal InternedSequence<LiftedType> LiftedSequence { get; } = new();
+        internal HashSet<SlotCapture> Pending { get; } = new(ReferenceEqualityComparer.Instance);
 
-        try
+        internal bool IsListed(IMistType type)
         {
-            return trial();
-        }
-        finally
-        {
-            trials--;
+            return Pending.Count == 0 || !TypeParameterOccurrences.BearsCapture(type, Pending.Contains);
         }
     }
 
-    /// <summary>
-    /// A trial's tree is dropped, so no body holds a capture made in one and nothing proves its value. A type that
-    /// mentions such a capture is interned but not listed, because the lists are the types the program holds.
-    /// </summary>
+    private readonly Pool pool;
+    private readonly List<SlotCapture>? captures;
+
+    public TypeInterner() : this(CompilerOptions.StandardConversions)
+    {
+    }
+
+    public TypeInterner(IEmittedConversions conversions)
+    {
+        ArgumentNullException.ThrowIfNull(conversions);
+        pool = new Pool();
+        Emitted = conversions;
+    }
+
+    private TypeInterner(TypeInterner parent, List<SlotCapture> captures)
+    {
+        pool = parent.pool;
+        Emitted = parent.Emitted;
+        this.captures = captures;
+    }
+
+    public IEmittedConversions Emitted { get; }
+
+    public TypeInterner Isolated()
+    {
+        return new TypeInterner(Emitted);
+    }
+
+    public IEmittedArgument Describe(Expression value)
+    {
+        return Emitted.Describe(value, this);
+    }
+
+    internal TypeInterner Fork(List<SlotCapture> sink)
+    {
+        return new TypeInterner(this, sink);
+    }
+
     public void Made(SlotCapture capture)
     {
-        if(trials > 0)
+        if(captures is not null)
         {
-            _ = trialCaptures.Add(capture);
+            captures.Add(capture);
+            _ = pool.Pending.Add(capture);
         }
     }
 
-    private bool IsListed(IMistType type)
+    // Intern even the types of discarded trees. List a type only once every capture it names belongs to a retained tree.
+    internal void Retain(List<SlotCapture> captures)
     {
-        return trialCaptures.Count == 0 || !TypeParameterOccurrences.BearsCapture(type, trialCaptures.Contains);
+        if(this.captures is { } enclosing)
+        {
+            enclosing.AddRange(captures);
+        }
+        else
+        {
+            pool.Pending.ExceptWith(captures);
+        }
     }
 
     public IMistType GetOrCreateQualifiedType(IMistType type, OwnershipKind ownership)
@@ -68,10 +107,10 @@ internal sealed class TypeInterner
         var referent = type is QualifiedType qualified ? qualified.ReferentType : type;
         var key = (referent, ownership);
 
-        if(!qualifiedTypes.TryGetValue(key, out var result))
+        if(!pool.QualifiedTypes.TryGetValue(key, out var result))
         {
             result = new QualifiedType(referent, ownership);
-            qualifiedTypes[key] = result;
+            pool.QualifiedTypes[key] = result;
         }
 
         return result;
@@ -136,18 +175,23 @@ internal sealed class TypeInterner
                 : argument;
     }
 
+    public LiftedType Relift(LiftedType lifted, IMistType domain)
+    {
+        return GetOrCreateLifted(domain, lifted.Value);
+    }
+
     private LiftedType GetOrCreateLifted(IMistType type, object value)
     {
         var key = new LiftedTypeKey(type, value);
 
-        if(liftedTypes.TryGetValue(key, out var existing))
+        if(pool.LiftedTypes.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
         var lifted = new LiftedType(type, value);
-        liftedTypes[key] = lifted;
-        liftedSequence.Add(lifted);
+        pool.LiftedTypes[key] = lifted;
+        pool.LiftedSequence.Add(lifted);
         return lifted;
     }
 
@@ -162,13 +206,13 @@ internal sealed class TypeInterner
     /// </summary>
     public UnknownValueType GetOrCreateUnknownValue(IMistType domain)
     {
-        if(unknownValueTypes.TryGetValue(domain, out var existing))
+        if(pool.UnknownValueTypes.TryGetValue(domain, out var existing))
         {
             return existing;
         }
 
         var unknownValue = new UnknownValueType(domain);
-        unknownValueTypes[domain] = unknownValue;
+        pool.UnknownValueTypes[domain] = unknownValue;
         return unknownValue;
     }
 
@@ -176,13 +220,13 @@ internal sealed class TypeInterner
     {
         var key = (domain, refinement, contract, slot);
 
-        if(refinementArguments.TryGetValue(key, out var existing))
+        if(pool.RefinementArguments.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
         var argument = new RefinementArgument(domain, refinement, contract, slot);
-        refinementArguments[key] = argument;
+        pool.RefinementArguments[key] = argument;
         return argument;
     }
 
@@ -190,10 +234,10 @@ internal sealed class TypeInterner
         TypeParameter receiver, TypeSlot slot, IMistType closing, IReadOnlyList<IMistType> arguments)
     {
         var key = (receiver, slot, closing, new TypeListKey(arguments));
-        if(!associatedTypes.TryGetValue(key, out var type))
+        if(!pool.AssociatedTypes.TryGetValue(key, out var type))
         {
             type = new AssociatedType(receiver, slot, closing, arguments);
-            associatedTypes.Add(key, type);
+            pool.AssociatedTypes.Add(key, type);
         }
 
         return type;
@@ -209,18 +253,15 @@ internal sealed class TypeInterner
         (definition, typeArguments) = ClassType.Project(definition, typeArguments);
         var key = new ConstructedTypeKey(definition, typeArguments, enclosing, clrNonVectorArrayRank);
 
-        if(constructedTypes.TryGetValue(key, out var existing))
+        if(pool.ConstructedTypes.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
         var constructed = new ConstructedType(definition, typeArguments, enclosing, clrNonVectorArrayRank);
-        constructedTypes[key] = constructed;
+        pool.ConstructedTypes[key] = constructed;
 
-        if(IsListed(constructed))
-        {
-            constructedSequence.Add(constructed);
-        }
+        pool.ConstructedSequence.Add(constructed, pool.IsListed(constructed) ? null : pool.IsListed);
 
         return constructed;
     }
@@ -243,48 +284,45 @@ internal sealed class TypeInterner
 
         var key = new UnionTypeKey(normalized);
 
-        if(unionTypes.TryGetValue(key, out var existing))
+        if(pool.UnionTypes.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
         var union = new UnionType(normalized);
-        unionTypes[key] = union;
+        pool.UnionTypes[key] = union;
 
-        if(IsListed(union))
-        {
-            unionSequence.Add(union);
-        }
+        pool.UnionSequence.Add(union, pool.IsListed(union) ? null : pool.IsListed);
 
         return union;
     }
 
     /// <summary>
-    /// Every distinct union interned so far; the backend reads this to synthesize the
-    /// carrier structs program-wide.
+    /// Every distinct union interned so far that <see cref="Pool.IsListed"/> admits; the backend reads
+    /// this to synthesize the carrier structs program-wide.
     /// </summary>
-    public IReadOnlyCollection<UnionType> UnionTypes => unionSequence;
+    public IReadOnlyCollection<UnionType> UnionTypes => pool.UnionSequence;
 
     /// <summary>
     /// Every distinct dependent VALUE the program mentions, which is what the backend needs to
     /// carry one: interning is already keyed on the domain and the value together, so this set is
     /// exactly the (domain, value) pairs a carrier has to exist for.
     /// </summary>
-    public IReadOnlyCollection<LiftedType> LiftedTypes => liftedSequence;
+    public IReadOnlyCollection<LiftedType> LiftedTypes => pool.LiftedSequence;
 
-    public IReadOnlyCollection<ConstructedType> ConstructedTypes => constructedSequence;
+    public IReadOnlyCollection<ConstructedType> ConstructedTypes => pool.ConstructedSequence;
 
     public TupleType GetOrCreateTupleType(IReadOnlyList<IMistType> elementTypes)
     {
         var key = new TypeListKey(elementTypes);
 
-        if(tupleTypes.TryGetValue(key, out var existing))
+        if(pool.TupleTypes.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
         var tuple = new TupleType(elementTypes);
-        tupleTypes[key] = tuple;
+        pool.TupleTypes[key] = tuple;
         return tuple;
     }
 
@@ -294,12 +332,12 @@ internal sealed class TypeInterner
         var function = new FunctionType(parameterTypes, returnType, isPure, clrDelegateType);
         var key = (new TypeListKey(function.TypeArgumentsInSourceOrder()), isPure, clrDelegateType);
 
-        if(functionTypes.TryGetValue(key, out var existing))
+        if(pool.FunctionTypes.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
-        functionTypes[key] = function;
+        pool.FunctionTypes[key] = function;
         return function;
     }
 
@@ -308,13 +346,13 @@ internal sealed class TypeInterner
     {
         var key = new AnonymousTypeKey(memberNames, memberTypes);
 
-        if(anonymousTypes.TryGetValue(key, out var existing))
+        if(pool.AnonymousTypes.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
         var anonymous = new AnonymousType(memberNames, memberTypes);
-        anonymousTypes[key] = anonymous;
+        pool.AnonymousTypes[key] = anonymous;
         return anonymous;
     }
 

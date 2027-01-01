@@ -29,6 +29,8 @@ internal sealed class FlowGraph(
 
     public IReadOnlyDictionary<object, FlowGraph> Nested { get; } = nested;
 
+    public IReadOnlyList<(FlowSite From, FlowBlock To)> CheckingEntries { get; init; } = [];
+
     public IReadOnlySet<SwitchArm> FallibleGuards { get; init; } = new HashSet<SwitchArm>(ReferenceEqualityComparer.Instance);
 
     public bool GuardCanFail(SwitchArm arm)
@@ -63,13 +65,11 @@ internal sealed class FlowGraph(
     }
 }
 
-internal sealed class FlowSite(FlowBlock block, int beforeStep, FlowSite? preceding = null)
+internal sealed class FlowSite(FlowBlock block, int beforeStep)
 {
     public FlowBlock Block { get; } = block;
 
     public int BeforeStep { get; } = beforeStep;
-
-    public FlowSite? Preceding { get; } = preceding;
 }
 
 internal sealed record FlowLoop(FlowBlock Header, FlowBlock Latch, Block Body);

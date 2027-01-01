@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -206,7 +207,7 @@ public sealed class EntryPointAnalyzerTests
             new HashSet<string>(),
             diagnostics,
             analyzer.Id,
-            CloneConversionRefusals.None));
+            CloneConversionRefusals.None, new FlowGraphs()));
 
         Assert.Empty(diagnostics.ToImmutableArray());
     }
@@ -221,7 +222,7 @@ public sealed class EntryPointAnalyzerTests
         Main(library, "B");
         var diagnostics = new DiagnosticBag();
 
-        ProgramAnalysisRunner.Run(hand.Model, diagnostics);
+        _ = ProgramAnalysisRunner.Run(hand.Model, diagnostics);
 
         var refusal = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(("MIST0112", "/lib/mist.toml", "entry-point-resolution"), (refusal.Number.Value, refusal.Location.Path, refusal.AnalyzerName));

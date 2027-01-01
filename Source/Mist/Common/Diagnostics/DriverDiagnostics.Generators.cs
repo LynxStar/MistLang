@@ -3,7 +3,7 @@ namespace Mist.Common.Diagnostics;
 public static partial class DriverDiagnostics
 {
     public static readonly MistDiagnostic GeneratorProjectInvalid = new(
-        DiagnosticNumber.Mint("MIST0735"),
+        DiagnosticNumber.Mint("MIST0745"),
         Title: "Invalid generator project",
         Template: "Invalid source-generator project: {reason}.",
         Description: "The generator project declares an unsupported project type or library output. Declare source_generator with executable output, or use regular for an ordinary project.",
@@ -13,7 +13,7 @@ public static partial class DriverDiagnostics
         Slots: [new Slot("reason", SlotKind.Text)]);
 
     public static readonly MistDiagnostic GeneratorReferenceInvalid = new(
-        DiagnosticNumber.Mint("MIST0736"),
+        DiagnosticNumber.Mint("MIST0746"),
         Title: "Invalid generator reference",
         Template: "Invalid source-generator reference '{name}': {reason}.",
         Description: "A generator declaration has an invalid name, path or protocol option, or targets an ordinary project. Correct the declaration and declare generators separately from ordinary references.",
@@ -23,7 +23,7 @@ public static partial class DriverDiagnostics
         Slots: [new Slot("name", SlotKind.Name), new Slot("reason", SlotKind.Text)]);
 
     public static readonly MistDiagnostic GeneratorCycle = new(
-        DiagnosticNumber.Mint("MIST0737"),
+        DiagnosticNumber.Mint("MIST0747"),
         Title: "Source generator cycle",
         Template: "Source-generator dependency cycle: {chain}.",
         Description: "A dependency chain containing a generator edge returns to an active project. Remove an edge in the reported chain before building either project.",

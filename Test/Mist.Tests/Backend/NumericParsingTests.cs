@@ -6,6 +6,22 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "1")]
 public sealed class NumericParsingTests
 {
+    [Fact]
+    public void AClonedNumberIsConstructedOnceForAPresentValueAndNeverForAbsence()
+    {
+        var visits = 0;
+        int convert(int value)
+        {
+            visits++;
+            return value;
+        }
+
+        Assert.Equal((false, 0), NumericParsing.Wrap<int, int>(null, convert));
+        Assert.Equal(0, visits);
+        Assert.Equal((true, 0), NumericParsing.Wrap<int, int>(0, convert));
+        Assert.Equal(1, visits);
+    }
+
     [Theory]
     [InlineData("42", 42)]
     [InlineData("-2147483648", int.MinValue)]

@@ -66,7 +66,7 @@ internal static class DeclarationSites
             Operator => new DeclarationSite(SiteKind.OperatorResult, Display(method), method.ReturnType, WrittenTiers.OfResult(method.Modifiers), method.DeclarationNode),
             CastOperator cast => new DeclarationSite(SiteKind.CastResult, Display(method), cast.TargetType, WrittenTiers.OfResult(cast.Modifiers), method.DeclarationNode),
             _ => new DeclarationSite(
-                SiteKind.Return, method.Name, ResultType(method.ReturnType, method.Modifiers.IsAsync), WrittenTiers.OfResult(method), method.DeclarationNode,
+                SiteKind.Return, method.Name, TaskResult.Yielded(method.ReturnType, method.Modifiers.IsAsync), WrittenTiers.OfResult(method), method.DeclarationNode,
                 IsAsync: method.Modifiers.IsAsync, ReturnsWholeLoan: method.ReturnsWholeLoan),
         };
     }
@@ -163,7 +163,7 @@ internal static class DeclarationSites
                 }
 
                 yield return new DeclarationSite(
-                    SiteKind.LocalFunctionResult, function.Name, ResultType(function.ReturnType, function.Modifiers.IsAsync), WrittenTiers.OfResult(function),
+                    SiteKind.LocalFunctionResult, function.Name, TaskResult.Yielded(function.ReturnType, function.Modifiers.IsAsync), WrittenTiers.OfResult(function),
                     function.DeclarationNode, IsAsync: function.Modifiers.IsAsync);
                 break;
 
@@ -210,10 +210,5 @@ internal static class DeclarationSites
     private static bool Declared(Method method)
     {
         return method is { DeclarationNode: not null, SourceDeclaration: null, IsDerivedClone: false, Modifiers.IsClrProjected: false };
-    }
-
-    private static IMistType ResultType(IMistType type, bool isAsync)
-    {
-        return isAsync ? TaskResult.Of(type) ?? type : type;
     }
 }

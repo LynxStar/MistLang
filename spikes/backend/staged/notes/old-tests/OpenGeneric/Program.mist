@@ -1,0 +1,11 @@
+namespace OpenGeneric;
+
+public class Host<T> where T : class
+{
+    public class Item<U>
+    {
+        public T Outer;
+        public U Inner;
+        public Item(T outer, U inner) { Outer = outer; Inner = inner; }
+    }
+}

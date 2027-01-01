@@ -1,0 +1,9 @@
+namespace NewtypeClass;
+
+public readonly class Bill
+{
+    public int Cost { get; }
+    public Bill(int cost) { Cost = cost; }
+}
+
+public type Receipt = new Bill;

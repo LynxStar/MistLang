@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
@@ -260,7 +261,7 @@ public sealed class GuardedIndexerTests
             _ => f.Method("Shared", f.Reads(), new MemberModifiers { IsStatic = true }),
         };
 
-        Assert.Equal(expected, ObjectMembers.KeepsPrivate(method));
+        Assert.Equal(expected, ObjectMembers.KeepsPrivate(new ThisEscapes(), method));
     }
 
     private string? Judge(params Statement[] statements)

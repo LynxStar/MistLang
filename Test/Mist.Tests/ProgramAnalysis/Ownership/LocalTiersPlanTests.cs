@@ -24,7 +24,7 @@ public sealed class LocalTiersPlanTests
         var held = f.Local("held", f.Shared);
         var alias = new LocalVariable("alias", f.Shared) { IsRef = true, IsReadonly = true };
         var declaration = Declare(alias, Ref(held));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(held, f.New(1, f.Shared)), declaration), tiers: LocalTiers.Declared);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(held, f.New(1, f.Shared)), declaration), tiers: LocalTiers.Declared);
 
         Assert.False(plan.Covers(declaration));
     }
@@ -37,7 +37,7 @@ public sealed class LocalTiersPlanTests
         var source = f.Local("original", ownership: OwnershipKind.Owned);
         var declared = f.Local("alias");
         var body = HandBuiltModel.Block(Declare(source, f.New(1)), HandBuiltModel.Block(Declare(declared, Ref(source))));
-        var plan = LocalLifetimes.Plan(body, tiers: new LocalTiers(asked => ReferenceEquals(asked, declared) ? Enum.Parse<Holder>(inferred) : null, _ => null));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, tiers: new LocalTiers(asked => ReferenceEquals(asked, declared) ? Enum.Parse<Holder>(inferred) : null, _ => null));
 
         Assert.Equal(Enum.Parse<LifetimeRelease>(alias), plan.ReleaseOf(declared));
         Assert.Equal(Enum.Parse<LifetimeRelease>(original), plan.ReleaseOf(source));
@@ -53,9 +53,9 @@ public sealed class LocalTiersPlanTests
         var clone = new CloneExpression(HandBuiltModel.Node(), Ref(lent ? lease : source));
         var mine = f.Local("mine", ownership: OwnershipKind.Owned);
         var body = HandBuiltModel.Block([Declare(source, f.New(1)), .. lent ? [Declare(lease, Ref(source))] : Array.Empty<Statement>(), Declare(mine, clone)]);
-        using var graphs = FlowGraphs.Enter(f.Model.Model);
-        var results = Check(body);
-        var plan = LocalLifetimes.Plan(body);
+        var graphs = new FlowGraphs(f.Model.Model);
+        var results = Check(body, graphs);
+        var plan = LocalLifetimes.Plan(graphs, body);
 
         Assert.Equal(lent, results.RunsClone(clone));
         Assert.Equal(Enum.Parse<LifetimeRelease>(original), plan.ReleaseOf(source));
@@ -73,9 +73,9 @@ public sealed class LocalTiersPlanTests
         var later = f.Call(f.Risky);
         var pair = new Method("Pair", f.Void, [Owned("t", f.Token), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var body = HandBuiltModel.Block(Declare(source, f.New(1)), Run(f.Call(pair, clone, later)));
-        using var graphs = FlowGraphs.Enter(f.Model.Model);
-        _ = Check(body);
-        var plan = LocalLifetimes.Plan(body);
+        var graphs = new FlowGraphs(f.Model.Model);
+        _ = Check(body, graphs);
+        var plan = LocalLifetimes.Plan(graphs, body);
 
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(source));
         Assert.False(plan.HoldsOperand(clone));
@@ -90,7 +90,7 @@ public sealed class LocalTiersPlanTests
         var binding = f.Local("installed");
         var scope = With(f.Call(f.Make), HandBuiltModel.Block(), binding);
         var tiers = new LocalTiers(_ => Holder.Borrowed, asked => ReferenceEquals(asked, scope) || ReferenceEquals(asked, binding) ? takes : null);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(scope), tiers: tiers);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(scope), tiers: tiers);
 
         Assert.Equal(Enum.Parse<LifetimeRelease>(release), plan.ReleaseOf(binding));
     }
@@ -106,7 +106,7 @@ public sealed class LocalTiersPlanTests
         Statement[] after = usedAfter ? [Run(f.Call(look, Ref(source)))] : [];
         var body = HandBuiltModel.Block([Declare(source, f.Call(made)), HandBuiltModel.Block(Declare(declared, Ref(source)), Run(f.Call(look, Ref(declared)))), .. after]);
         var results = Check(body);
-        var plan = LocalLifetimes.Plan(body, tiers: results.Locals);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, tiers: results.Locals);
 
         Assert.Equal(usedAfter, results.Locals.IsLoan(declared));
         Assert.Equal(Enum.Parse<LifetimeRelease>(alias), plan.ReleaseOf(declared));
@@ -124,7 +124,7 @@ public sealed class LocalTiersPlanTests
         var inner = HandBuiltModel.Block(Declare(declared, Ref(source)), with);
         var body = HandBuiltModel.Block(Declare(source, f.Call(made)), inner, Run(f.Call(look, Ref(source))));
         var results = Check(body);
-        var plan = LocalLifetimes.Plan(body, tiers: results.Locals);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, tiers: results.Locals);
 
         Assert.True(results.Locals.IsLoan(declared));
         Assert.Equal(false, results.Takes(with));
@@ -132,9 +132,9 @@ public sealed class LocalTiersPlanTests
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(source));
     }
 
-    private OwnershipResults Check(Block body)
+    private OwnershipResults Check(Block body, FlowGraphs? graphs = null)
     {
-        return OwnershipResults.Of(f.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), body, [f.Token, f.Sink]));
+        return OwnershipResults.Of(f.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), body, [f.Token, f.Sink], graphs: graphs));
     }
 
     private (Method Made, Method Look, IMistType Result) Carrier()

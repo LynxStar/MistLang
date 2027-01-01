@@ -1,50 +1,34 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace QualifiedArrayStorage;
-
-public class Page
-{
-    public int Number;
-
-    public Page(int number)
-    {
-        this.Number = default(int);
-        this.Number = number;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Drop {this.Number}"));
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
         Page page = new Page(1);
-        var __e1 = true;
+        bool owns1 = true;
         try
         {
             {
-                UserListʹBorrowed__QualifiedArrayStorage_Page loans = new UserListʹBorrowed__QualifiedArrayStorage_Page();
+                UserListʹBorrowed_Of_QualifiedArrayStorage_Page loans = new UserListʹBorrowed_Of_QualifiedArrayStorage_Page();
                 try
                 {
-                    loans.Add(ref (new Page[] { page })[0]);
+                    loans.Add(page);
                 }
                 finally
                 {
                     loans.Drop();
                 }
             }
-            System.Console.WriteLine(page.Number.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            UserList__QualifiedArrayStorage_Page pages = new UserList__QualifiedArrayStorage_Page();
+            Console.WriteLine(MistText.Format(((object)page.Number)));
+            UserList_Of_QualifiedArrayStorage_Page pages = new UserList_Of_QualifiedArrayStorage_Page();
             try
             {
-                pages.Add(MistOwnership.Handed(page, ref __e1));
+                owns1 = false;
+                pages.Add(page);
                 pages.Add(new Page(2));
                 pages.Add(new Page(3));
-                System.Console.WriteLine(pages.Capacity().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Console.WriteLine(MistText.Format(((object)pages.Capacity())));
             }
             finally
             {
@@ -53,19 +37,26 @@ public class Program
         }
         finally
         {
-            if (__e1)
+            if (owns1)
             {
                 page.Drop();
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace QualifiedArrayStorage;
+public class Page
+{
+    public int Number;
+    public Page(int number)
     {
+        this.Number = number;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine(("Drop " + MistText.Format(this.Number)));
     }
 }

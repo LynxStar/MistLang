@@ -36,6 +36,19 @@ public class Greeter
 
 public class Program
 {
+    public static void Main(string[] args)
+    {
+        RunDemo();
+    }
+
+    private static int calls;
+
+    private static (int, string) NextPair()
+    {
+        calls += 1;
+        return (7, "seven");
+    }
+
     public static void RunDemo()
     {
         Console.WriteLine("=== Tuples Sample ===");
@@ -128,6 +141,12 @@ public class Program
         if (mystery is int)
         {
             Console.WriteLine("mystery is int");
+        }
+
+        (long number, unknown text) = NextPair();
+        if (((unknown)number, text) is (long matched, string name))
+        {
+            Console.WriteLine($"typed pair {matched} {name} calls={calls}");
         }
 
         Console.WriteLine("Done!");

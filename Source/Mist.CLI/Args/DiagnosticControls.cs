@@ -45,7 +45,7 @@ public static class DiagnosticControlParser
             hasPolicy |= flag is "--warnings-as-errors" or "--disable" or "--enable";
             string? value = null;
             if(i + 1 < args.Length && !args[i + 1].StartsWith('-')
-                && !(flag == "--warnings-as-errors" && args[i + 1] is "build" or "run" or "test" or "inspect" or "restore" or "steering" or "version"))
+                && !(flag == "--warnings-as-errors" && CliCommands.Find(args[i + 1]) is not null))
             {
                 value = args[++i];
             }
@@ -134,9 +134,9 @@ public static class DiagnosticControlParser
 
     public static string? ValidateCommand(DiagnosticControlParse parsed, CliCommand command, CompilerMode mode)
     {
-        if(parsed.HasControls && command is CliCommand.Steering or CliCommand.Version)
+        if(parsed.HasControls && CliCommands.Find(command) is { AllowsDiagnosticControls: false } definition)
         {
-            return $"Unknown diagnostic option for '{command.ToString().ToLowerInvariant()}'.";
+            return $"Unknown diagnostic option for '{definition.Word}'.";
         }
 
         return parsed.HasPolicy && mode == CompilerMode.Lex ? "Unknown policy option for lex mode." : parsed.Error;

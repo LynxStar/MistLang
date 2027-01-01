@@ -29,12 +29,7 @@ public sealed class SlotValueBinderDecisionTests
         holder.FieldsList.Add(size);
         f.Register(holder);
         _ = f.Local("source", holder);
-        var name = new QualifiedIdentifierNode
-        {
-            IDENTIFIER = BindingFragments.Token("source"),
-            IDENTIFIERs = [BindingFragments.Token("Size")],
-            Span = new Storm.Runtime.SourceSpan(17, 11),
-        };
+        var name = ParsedSyntax.Parse("source.Size", MistParser.WithPositions.ParseQualifiedIdentifier);
         var values = new SlotValueBinder(f.Binding, f.Builder);
 
         var bound = values.Bind(name, Slot(f.Built.Type("Int32")));
@@ -42,7 +37,7 @@ public sealed class SlotValueBinderDecisionTests
         var capture = Assert.Single(values.Captures);
         Assert.Same(capture.Value, bound);
         Assert.Equal("source.Size", capture.Name);
-        Assert.EndsWith("@17", capture.Value.Name, StringComparison.Ordinal);
+        Assert.EndsWith("@0", capture.Value.Name, StringComparison.Ordinal);
         var read = Assert.IsType<MemberAccessExpression>(capture.Initializer);
         Assert.Same(size, Assert.IsType<FieldResult>(read.Member).Field);
         Assert.Equal("source", Assert.IsType<LocalReferenceExpression>(read.Receiver).Local.Name);
@@ -60,11 +55,7 @@ public sealed class SlotValueBinderDecisionTests
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
         _ = f.Local("n", form == "error-typed" ? ErrorType.Instance : integer, failed: form == "failed");
-        var name = BindingFragments.Name("n");
-        if(form == "missing member")
-        {
-            name.IDENTIFIERs = [BindingFragments.Token("Nope")];
-        }
+        var name = ParsedSyntax.Parse(form == "missing member" ? "n.Nope" : "n", MistParser.WithPositions.ParseQualifiedIdentifier);
 
         var values = new SlotValueBinder(f.Binding, f.Builder);
 
@@ -86,7 +77,7 @@ public sealed class SlotValueBinderDecisionTests
         _ = f.Local("n", narrow);
         var values = new SlotValueBinder(f.Binding, f.Builder);
 
-        _ = values.Bind(BindingFragments.Name("n"), Slot(wide));
+        _ = values.Bind(ParsedSyntax.Parse("n", MistParser.WithPositions.ParseQualifiedIdentifier), Slot(wide));
 
         var capture = Assert.Single(values.Captures);
         Assert.Same(wide, capture.Type);
@@ -105,7 +96,7 @@ public sealed class SlotValueBinderDecisionTests
         _ = f.Local("n", zeroOrPositive);
         var values = new SlotValueBinder(f.Binding, f.Builder);
 
-        var bound = Assert.IsType<CapturedValue>(values.Bind(BindingFragments.Name("n"), Slot(zeroOrPositive)));
+        var bound = Assert.IsType<CapturedValue>(values.Bind(ParsedSyntax.Parse("n", MistParser.WithPositions.ParseQualifiedIdentifier), Slot(zeroOrPositive)));
 
         Assert.Same(integer, bound.Domain);
         Assert.Same(zeroOrPositive, bound.Capture.Type);
@@ -173,7 +164,7 @@ public sealed class SlotValueBinderDecisionTests
 
         var size = f.Local("n", integer);
 
-        var capture = SlotValueBinder.CaptureLength(size, BindingFragments.Expression(BindingFragments.Identifier("n")), WellKnownTypes.Array, f.Builder);
+        var capture = SlotValueBinder.CaptureLength(size, ParsedSyntax.Expression("n"), WellKnownTypes.Array, f.Builder);
 
         if(shape == "dependent")
         {

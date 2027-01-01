@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,11 +30,7 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
         }
 
         JudgeDeclarations(context);
-
-        if(context.Nodes.Any(ContextCalls.Owes) || context.Types.Any(ContextCalls.Owes) || ContextCalls.OwesADrop(context.Program))
-        {
-            JudgeAvailability(context);
-        }
+        JudgeAvailability(context);
     }
 
     private static bool DeclaresAClause(AnalysisScope program)
@@ -57,9 +54,10 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
 
             if(type is ConcreteType concrete)
             {
-                JudgeContract(context, concrete);
+                var fills = context.Graphs.FillsOf(concrete, context.Model.TypeInterner);
+                JudgeContract(context, fills);
 
-                foreach(var finding in NativeFillFindings(concrete, context.Model.TypeInterner, signatures, judgedFills))
+                foreach(var finding in NativeFillFindings(fills.Native, signatures, judgedFills))
                 {
                     context.Report(finding.Descriptor, finding.At, finding.About, finding.Args);
                 }
@@ -86,58 +84,45 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeContract(AnalysisContext context, ConcreteType concrete)
+    private static void JudgeContract(AnalysisContext context, ConformanceFills fills)
     {
         var interner = context.Model.TypeInterner;
         var judged = new HashSet<(Method Slot, Method Member)>();
 
-        foreach(var (abstractType, slot, answer, at) in ContextCalls.Answers(concrete, interner))
+        foreach(var (abstractType, slot, answer, at) in fills.Methods())
         {
-            var differences = ContextDecision.Contract(
-                ContextBinding.TypesOf(slot, key => answer.Target.Apply(key, interner)),
-                ContextBinding.TypesOf(answer.Member, key => answer.Source.Apply(key, interner)));
+            var differences = ContextDecision.Contract(slot, answer, interner);
 
             if(differences is not null && judged.Add((slot, answer.Member)) && (answer.Member.DeclarationNode ?? at) is { } node)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.ContextContractNotMet, node, [],
-                    new NameValue(answer.Member.Name), DiagnosticSnapshot.Type(concrete), DiagnosticSnapshot.Type(abstractType), new NameValue(differences));
+                    new NameValue(answer.Member.Name), DiagnosticSnapshot.Type(fills.Receiver), DiagnosticSnapshot.Type(abstractType), new NameValue(differences));
             }
         }
     }
 
     private static void JudgeNode(AnalysisContext context, object node)
     {
+        foreach(var write in SourceWrite.Direct(node))
+        {
+            if(write.Target is LocalReferenceExpression { Local.IsContextBound: true } target)
+            {
+                context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, write.Exchange ? target.Node : write.Site.Node,
+                    [target], new NameValue(target.Local.Name), new NameValue(""));
+            }
+        }
+
         switch(node)
         {
-            case AssignmentExpression { Target: LocalReferenceExpression { Local.IsContextBound: true } target } assignment:
-                context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, assignment.Node, [target], new NameValue(target.Local.Name), new NameValue(""));
-                break;
-
-            case CompoundAssignmentExpression { Target: LocalReferenceExpression { Local.IsContextBound: true } target } compound:
-                context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, compound.Node, [target], new NameValue(target.Local.Name), new NameValue(""));
-                break;
-
-            case SwapExpression or ReplaceExpression:
-                foreach(var bound in Exchanges.Written(node).OfType<LocalReferenceExpression>().Where(written => written.Local.IsContextBound))
-                {
-                    context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, bound.Node, [bound], new NameValue(bound.Local.Name), new NameValue(""));
-                }
-
-                break;
-
             case LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false } alias, Initializer: LocalReferenceExpression { Local.IsContextBound: true } aliased }:
                 context.Report(
                     ProgramAnalysisDiagnostics.ContextVariableNotReassignable, aliased.Node, [aliased],
                     new NameValue(aliased.Local.Name), new NameValue($", so it cannot be bound to ref local '{alias.Name}'"));
                 break;
 
-            case InvocationExpression { Method: { } callee } call:
-                JudgeArguments(context, call.Arguments, callee.ParametersList);
-                break;
-
-            case NewExpression { Constructor: { } constructor } creation:
-                JudgeArguments(context, creation.Arguments, constructor.ParametersList);
+            case InvocationExpression { Method: not null } or NewExpression { Constructor: not null }:
+                JudgeArguments(context, ArgumentInput.Of(node));
                 break;
 
             case WithBlockStatement scope when !ContextKeys.IsNameable(scope.KeyType):
@@ -147,12 +132,12 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
+    private static void JudgeArguments(AnalysisContext context, IEnumerable<ArgumentInput> inputs)
     {
-        for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
+        foreach(var input in inputs)
         {
-            if(arguments[i] is LocalReferenceExpression { Local.IsContextBound: true } passed
-                && PositionDecision.WritableArgument(parameters[i].Modifier) is { } position)
+            if(input.Source is LocalReferenceExpression { Local.IsContextBound: true } passed
+                && PositionDecision.WritableArgument(input.Modifier) is { } position)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.ContextVariableNotReassignable, passed.Node, [passed],
@@ -163,7 +148,7 @@ internal sealed partial class ContextAnalyzer : IProgramAnalyzer
 
     private static void JudgeAvailability(AnalysisContext context)
     {
-        var calls = new ContextCalls(context.Program, context.Model.TypeInterner);
+        var calls = new ContextCalls(context.Graphs, context.Program, context.Model.TypeInterner);
         var judged = new HashSet<object>(ReferenceEqualityComparer.Instance);
         judged.UnionWith(context.Bodies.Select(body => body.Root));
         judged.UnionWith(context.Types);

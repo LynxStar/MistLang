@@ -1,0 +1,4 @@
+namespace FlagsLayout;
+
+public packed enum Access : byte { default None, Read, _, Write, Both = Read | Write }
+public packed(3) enum Channels { default None, Low, _ : 15, High }

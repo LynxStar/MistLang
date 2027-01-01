@@ -1,0 +1,21 @@
+using System;
+using System.ComponentModel.DataAnnotations;
+namespace Attributes;
+
+[Serializable]
+public class Envelope
+{
+    [Range(0, 100)]
+    public int Field;
+
+    [Range(0, 100)]
+    public int Score { get; set; }
+
+    [Range(0, 100, ErrorMessage = "out of range")]
+    public int Rating { get; set; }
+
+    [Obsolete("marker", DiagnosticId = "AUDIT001")]
+    public int Read() { return Score; }
+
+    public int ReadLabel([System.Diagnostics.CodeAnalysis.NotNull] string name) { return Score; }
+}

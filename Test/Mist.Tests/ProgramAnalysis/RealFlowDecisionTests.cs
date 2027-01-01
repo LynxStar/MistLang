@@ -1,12 +1,11 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 using static Mist.Tests.Helpers.HandBuiltRefinements;
 using static Mist.Tests.ProgramAnalysis.RealFlowBody;
@@ -303,54 +302,34 @@ public sealed class RealFlowDecisionTests
         r.Check("MIST0272", new LocalFunctionStatement(function, [local]));
     }
 
-    [Theory]
-    [Trait("Tier", "4")]
-    [InlineData("if(single <= 0.1) { FloatTenth value = single; }", null)]
-    [InlineData("if(input >= 0.0 && input <= 1.0) { float narrowed = (float)input; FloatUnit value = narrowed; }", "MIST0149")]
-    [InlineData("if(amount >= 0.0m && amount <= 1.0m) { double converted = (double)amount; Unit value = converted; }", "MIST0149")]
-    public void BoundNumericConversionsPreserveOnlySupportedRealFacts(string body, string? castDiagnostic)
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ASingleComparedWithADoubleTenthRetainsTheSupportedFact()
     {
-        var source = $$"""
-            type Positive = double > 0.0;
-            type NonNegative = double >= 0.0;
-            type NonPositive = double <= 0.0;
-            type Unit = double >= 0.0 and <= 1.0;
-            type PositiveUnit = Unit and > 0.0;
-            type StrictUnit = double > 0.0 and < 1.0;
-            type Outside = double (< 0.0 or > 1.0);
-            type NotZero = double not 0.0;
-            type NotPositive = double not > 0.0;
-            type FloatUnit = float >= 0.0f and <= 1.0f;
-            type FloatTenth = float <= 0.1;
-            type Tenth = double <= 0.1;
-            type DecimalUnit = decimal >= 0.0m and <= 1.0m;
-            type DecimalNonNegative = decimal >= 0.0m;
-            type DecimalNonPositive = decimal <= 0.0m;
-            type DecimalPositive = decimal > 0.0m;
-            public class RealCases
-            {
-                public static void Check(double input, double other, double limit, float single, decimal amount,
-                    bool flag, Unit unit, PositiveUnit positiveUnit, FloatUnit floatUnit, DecimalUnit decimalUnit)
-                {
-                    {{body}}
-                }
-            }
-            """;
-        var model = StandardModelProbe.Build("", out var buildDiagnostics, source);
-        Assert.Empty(buildDiagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        var declaring = Assert.IsType<ClassType>(model.TypesByFQN["Probe.RealCases"]);
-        var nodes = BodyWalker.DescendantsAndSelf(Assert.IsType<Block>(declaring.MethodsList.Single(method => method.Name == "Check").Body));
-        Assert.DoesNotContain(nodes.OfType<Expression>(), expression => expression.Type is ErrorType);
-        var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        var r = new RealFlowBody();
+        var h = r.Values;
+        var parameter = new Parameter("single", r.Type("float"));
+        var single = Read(new LocalVariable(parameter.Name, parameter.Type) { Parameter = parameter });
+        var target = h.Refine(single.Type, ComparisonKind.LessThanOrEqual, 0.1, "FloatTenth");
 
-        if(castDiagnostic is null)
-        {
-            Assert.Empty(findings.ToImmutableArray());
-        }
-        else
-        {
-            Assert.Equal([castDiagnostic, "MIST0272"], findings.ToImmutableArray().Select(diagnostic => diagnostic.Number.Value).Order());
-        }
+        r.Check(null, If(r.Guard("float", single, "<= double tenth"), Need(single, target)));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("double", "input", "float", "narrowed", "FloatUnit")]
+    [InlineData("decimal", "amount", "double", "converted", "Unit")]
+    public void ARefusedRealConversionDoesNotSupplyTheGuardedProof(
+        string source, string subject, string target, string local, string refined)
+    {
+        var r = new RealFlowBody();
+        var parameter = new Parameter(subject, r.Type(source));
+        var input = Read(new LocalVariable(subject, parameter.Type) { Parameter = parameter });
+        var converted = Local(r.Type(target), local);
+        var cast = Cast(input, converted.Type);
+        var guard = r.Guard(source, input, "between");
+
+        Assert.Equal("MIST0149", CastAnalyzer.Judge(cast, r.Values.Built.Interner, CloneConversionRefusals.None)?.Number.Value);
+        r.Check("MIST0272", If(guard, Give(converted, cast), Need(converted, r.Type(refined))));
     }
 }

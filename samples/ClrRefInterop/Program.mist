@@ -45,6 +45,10 @@ public class Program
         bool miss = dict.TryGetValue("nope", ref missing);
         Console.WriteLine($"[out-param-miss] success={miss}, missing={missing}");
 
+        int initial;
+        bool hit = dict.TryGetValue("world", ref initial);
+        Console.WriteLine($"[out-initialize] success={hit}, value={initial}");
+
         Console.WriteLine("--- CLR Ref Interop Done ---");
     }
 

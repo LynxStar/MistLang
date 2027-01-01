@@ -1,48 +1,34 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Counter
-{
-    public int Total { get; set; }
-
-    public Counter()
-    {
-        this.Total = default(int);
-    }
-
-    public static Counter __CreateDefault()
-    {
-        return new Counter();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         int total = 100;
-        total -= 10;
-        total *= 2;
-        total /= 4;
-        total %= 7;
-        System.Console.WriteLine(System.FormattableString.Invariant($"total is {total}"));
+        total = (total - 10);
+        total = (total * 2);
+        total = (total / 4);
+        total = (total % 7);
+        Console.WriteLine(("total is " + MistText.Format(total)));
         string text = "a";
-        text += "b";
-        text += 3.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        System.Console.WriteLine($"text is {text}");
+        text = (text + "b");
+        text = (text + MistText.Format(3));
+        Console.WriteLine(("text is " + text));
         Counter counter = new Counter();
-        counter.Total += 7;
-        counter.Total *= 2;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Total is {counter.Total}"));
+        Counter t18 = counter;
+        int t20 = (t18.Total + 7);
+        t18.Total = t20;
+        Counter t21 = counter;
+        int t23 = (t21.Total * 2);
+        t21.Total = t23;
+        Console.WriteLine(("Total is " + MistText.Format(counter.Total)));
     }
+}
 
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
+#nullable enable annotations
+namespace Snippet;
+public class Counter
+{
+    public int Total { get; set; }
 }

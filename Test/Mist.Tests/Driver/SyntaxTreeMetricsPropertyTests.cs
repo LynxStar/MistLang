@@ -6,6 +6,7 @@ using Mist.Generated;
 
 namespace Mist.Tests.Driver;
 
+[Trait("Tier", "1")]
 public class SyntaxTreeMetricsPropertyTests
 {
     private static Gen<BlockNode> GenTree(int maxDepth)

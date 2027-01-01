@@ -23,7 +23,7 @@ public sealed class FlagsLiteralAnalysisTests
     [InlineData("maybe", "MIST0157")]
     public void EachElementHasToBeAValueOfTheEnum(string element, string? refusal)
     {
-        var literal = f.Bind(FlagsFragments.Literal(FlagsFragments.Local("read"), FlagsFragments.Local(element)), f.Access);
+        var literal = f.Bind(ParsedSyntax.Expression($"[read, {element}]"), f.Access);
 
         var findings = f.Built.Analyze(new AssignabilityAnalyzer(), literal);
 
@@ -117,7 +117,7 @@ public sealed class FlagsLiteralAnalysisTests
             _ => f.Access,
         };
 
-        _ = PatternBinder.Bind(FlagsFragments.Pattern(BindingFragments.At<ListPatternPrimaryPatternNode>()), scrutinee, f.Fragments.Binding, f.Fragments.Builder);
+        _ = PatternBinder.Bind(ParsedSyntax.Parse("[]", MistParser.WithPositions.ParsePattern), scrutinee, f.Fragments.Binding, f.Fragments.Builder);
 
         var finding = Assert.Single(f.Fragments.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0356", finding.Number.Value);

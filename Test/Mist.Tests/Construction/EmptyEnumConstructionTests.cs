@@ -3,7 +3,6 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -28,7 +27,7 @@ public sealed class EmptyEnumConstructionTests
     [Fact]
     public void AbsentMemberListWithoutAnnotationLeavesNoMembersAndUsesByte()
     {
-        var enumeration = Build(annotation: null);
+        var enumeration = Build("enum Empty { }");
 
         Assert.Empty(enumeration.MembersList);
         Assert.Same(byteType, enumeration.UnderlyingType);
@@ -37,32 +36,15 @@ public sealed class EmptyEnumConstructionTests
     [Fact]
     public void AbsentMemberListWithAnnotationLeavesNoMembersAndKeepsTheAnnotatedType()
     {
-        var annotation = new TypeReferenceNode
-        {
-            First = new PrimitiveSingleTypeRefSingleTypeRefNode { PrimitiveType = new LongTypePrimitiveTypeNode() },
-        };
-
-        var enumeration = Build(annotation);
+        var enumeration = Build("enum Empty : long { }");
 
         Assert.Empty(enumeration.MembersList);
         Assert.Same(longType, enumeration.UnderlyingType);
     }
 
-    private EnumType Build(TypeReferenceNode? annotation)
+    private EnumType Build(string text)
     {
-        var declaration = new EnumDeclarationNode
-        {
-            Name = MistTypeGenerator.MakeToken("Empty"),
-            Members = null,
-            Attributes = [],
-            Modifiers = [],
-        };
-        if(annotation is not null)
-        {
-            declaration.Type = annotation;
-            declaration.TypeAnnotation = annotation;
-        }
-
+        var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseEnumDeclaration);
         var enumeration = new EnumType("Empty", "Probe", null, null, declaration);
         builder.Build(enumeration);
         return enumeration;

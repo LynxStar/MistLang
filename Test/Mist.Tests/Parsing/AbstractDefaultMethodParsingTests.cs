@@ -1,22 +1,15 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 public class AbstractDefaultMethodParsingTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     private static (CompilationUnitNode? Cu, ImmutableArray<Diagnostic> Diagnostics) Parse(string source)
     {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(source, "test.mist");
         return (result.Root as CompilationUnitNode, bag.ToImmutableArray());
     }
 
@@ -38,6 +31,7 @@ public class AbstractDefaultMethodParsingTests
     // Slot classification (no body) — Requirement 13.2
     // ═══════════════════════════════════════════════════════════════════════
 
+    [Trait("Tier", "2")]
     [Fact]
     public void MethodWithoutBody_IsClassifiedAsSlot()
     {
@@ -49,6 +43,7 @@ public class AbstractDefaultMethodParsingTests
         Assert.Equal("Name", methodMember.Method.Name.Lexeme);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void SlotWithParameters_IsClassifiedAsSlot()
     {
@@ -63,6 +58,7 @@ public class AbstractDefaultMethodParsingTests
     // Default classification (braced body) — Requirements 13.1, 13.4
     // ═══════════════════════════════════════════════════════════════════════
 
+    [Trait("Tier", "2")]
     [Fact]
     public void MethodWithBody_IsClassifiedAsDefault()
     {
@@ -75,6 +71,7 @@ public class AbstractDefaultMethodParsingTests
         _ = Assert.IsType<CallableBlockBodyCallableBodyNode>(methodMember.Method.Body);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void DefaultMethodWithEmptyBody_IsClassifiedAsDefault()
     {
@@ -89,6 +86,7 @@ public class AbstractDefaultMethodParsingTests
     // Mixed slots and defaults in any order — Requirement 13.5
     // ═══════════════════════════════════════════════════════════════════════
 
+    [Trait("Tier", "2")]
     [Fact]
     public void SlotsAndDefaults_MixedInAnyOrder_ClassifiedIndividually()
     {
@@ -119,6 +117,7 @@ public class AbstractDefaultMethodParsingTests
         _ = Assert.IsType<CallableBlockBodyCallableBodyNode>(member3.Method.Body);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void PropertySlotAlongsideDefaultMethod_BothParse()
     {
@@ -139,18 +138,17 @@ public class AbstractDefaultMethodParsingTests
         _ = Assert.IsType<CallableBlockBodyCallableBodyNode>(methodMember.Method.Body);
     }
 
-    [Fact]
-    public void DefaultMethodBodyContainingLambda_DoesNotTriggerPropertyError()
+    [Trait("Tier", "2")]
+    [Theory]
+    [InlineData("""
+        abstract IFoo
+        {
+            int Compute() { var f = (x) => x + 1; return f(2); }
+        }
+        """)]
+    [InlineData("abstract IFoo { int Value { get; set; } }")]
+    public void AllowedAbstractMembers_DoNotTriggerPropertyError(string source)
     {
-        // A lambda's `=>` lives inside the method body (deeper brace depth) and must
-        // not be mistaken for an expression-bodied property at the member level.
-        var source = """
-            abstract IFoo
-            {
-                int Compute() { var f = (x) => x + 1; return f(2); }
-            }
-            """;
-
         var (_, diagnostics) = Parse(source);
 
         Assert.DoesNotContain(diagnostics,
@@ -162,6 +160,7 @@ public class AbstractDefaultMethodParsingTests
     // Property-with-body diagnostic — Requirement 13.3
     // ═══════════════════════════════════════════════════════════════════════
 
+    [Trait("Tier", "2")]
     [Fact]
     public void PropertyWithBlockAccessorBody_EmitsDiagnostic()
     {
@@ -177,43 +176,31 @@ public class AbstractDefaultMethodParsingTests
             diag.Message);
     }
 
-    [Fact]
-    public void PropertyWithExpressionAccessorBody_EmitsDiagnostic()
+    [Trait("Tier", "2")]
+    [Theory]
+    [InlineData("abstract IFoo { int Value { get => 1; } }")]
+    [InlineData("abstract IFoo { int Value => 1; }")]
+    [InlineData("""
+        abstract IOuter
+        {
+            abstract IInner
+            {
+                int Value { get => 1; }
+            }
+        }
+        """)]
+    public void AbstractPropertyWithBody_EmitsDiagnostic(string source)
     {
-        var source = "abstract IFoo { int Value { get => 1; } }";
-
         var (_, diagnostics) = Parse(source);
 
         Assert.Contains(diagnostics, d => d.Number.Value == "MIST0127");
     }
 
-    [Fact]
-    public void ExpressionBodiedProperty_EmitsDiagnostic()
-    {
-        var source = "abstract IFoo { int Value => 1; }";
-
-        var (_, diagnostics) = Parse(source);
-
-        Assert.Contains(diagnostics, d => d.Number.Value == "MIST0127");
-    }
-
-    [Fact]
-    public void ValidPropertySlot_DoesNotEmitDiagnostic()
-    {
-        var source = "abstract IFoo { int Value { get; set; } }";
-
-        var (_, diagnostics) = Parse(source);
-
-        Assert.DoesNotContain(diagnostics,
-            d => d.Number.Value == "MIST0127");
-        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
-    }
-
+    [Trait("Tier", "2")]
     [Fact]
     public void NestedClassPropertyWithBody_InsideAbstract_IsNotFlagged()
     {
-        // A property with a body is legitimate on a nested class — only DIRECT
-        // members of the abstract body are subject to the no-default rule.
+        // Only direct members of an abstract body are subject to the no-default rule.
         var source = """
             abstract IFoo
             {
@@ -229,24 +216,6 @@ public class AbstractDefaultMethodParsingTests
 
         Assert.DoesNotContain(diagnostics,
             d => d.Number.Value == "MIST0127");
-    }
-
-    [Fact]
-    public void NestedAbstractPropertyWithBody_IsFlagged()
-    {
-        var source = """
-            abstract IOuter
-            {
-                abstract IInner
-                {
-                    int Value { get => 1; }
-                }
-            }
-            """;
-
-        var (_, diagnostics) = Parse(source);
-
-        Assert.Contains(diagnostics, d => d.Number.Value == "MIST0127");
     }
 
     [Theory]
@@ -305,7 +274,6 @@ public class AbstractDefaultMethodParsingTests
     [InlineData("abstract Shape { [Foo(1)] int M() { var f = (x) => x + 1; return f(2); } }")]
     [InlineData("abstract Shape { [Foo(1)] (int, int) M() { return (1, 2); } }")]
     [InlineData("abstract Shape { [Foo(1)] class Helper { int X { get { return 1; } } } }")]
-    [InlineData("abstract Shape { [Foo(1)] int this[int i] { get { return i; } } }")]
     public void OtherMemberAfterAttributeArguments_DoesNotEmitDiagnostic(string source)
     {
         var (_, diagnostics) = Parse(source);

@@ -1,30 +1,19 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static int Factorial(int n)
     {
-        if (n <= 1)
+        if ((n <= 1))
         {
             return 1;
         }
-        return n * Factorial(n - 1);
+        return (n * Program.Factorial((n - 1)));
     }
-
     public static void Main(string[] args)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"5! = {Factorial(5)}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"10! = {Factorial(10)}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(("5! = " + MistText.Format(Program.Factorial(5))));
+        Console.WriteLine(("10! = " + MistText.Format(Program.Factorial(10))));
     }
 }

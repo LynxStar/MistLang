@@ -288,7 +288,7 @@ public sealed class OwnershipReportsTests
         var b = r.Local("b", Holder.Borrowed);
         var pattern = PatternFragments.Test(r.Gauge, r.Local("n"), moves: true);
         var at = Ref(b, 13);
-        var found = Single(new Refusal(Use(new Place(b), UseAction.Move, at, Holder.Borrowed), Holder: Holder.Borrowed), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+        var found = Single(new Refusal(Use(new Place(b), UseAction.Move, at, Holder.Borrowed, made: new PatternMove(pattern)), Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.MovingPatternSourceNotOwner, found.Descriptor);
         Assert.Same(at.Node, found.At);
@@ -300,10 +300,12 @@ public sealed class OwnershipReportsTests
     {
         var e = r.Local("e", Holder.Borrowed);
         var pattern = PatternFragments.Test(r.Gauge, r.Local("g"), moves: true);
-        var use = Use(new Place(e), UseAction.Move, Ref(e, 13), Holder.Borrowed, made: new MoveDestination("store", "in 'g'"));
-        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+        var at = Ref(e, 13);
+        var use = Use(new Place(e), UseAction.Move, at, Holder.Borrowed, made: new PatternMove(pattern, new MoveDestination("store", "in 'g'")));
+        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.LentReferenceEscapes, found.Descriptor);
+        Assert.Same(at.Node, found.At);
         Assert.Equal(["store", "borrowed", "e", "in 'g'"], Args(found));
     }
 
@@ -312,8 +314,8 @@ public sealed class OwnershipReportsTests
     {
         var c = r.Local("c", Holder.Borrowed);
         var pattern = PatternFragments.Test(r.Gauge, r.Local("n"), moves: true);
-        var use = Use(new Place(c), UseAction.Move, Ref(c, 13), Holder.Borrowed) with { InstalledValue = true };
-        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+        var use = Use(new Place(c), UseAction.Move, Ref(c, 13), Holder.Borrowed, made: new PatternMove(pattern)) with { InstalledValue = true };
+        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.MovingPatternSourceNotOwner, found.Descriptor);
         Assert.Equal(["c", "an installed value"], Args(found));
@@ -323,9 +325,10 @@ public sealed class OwnershipReportsTests
     public void AMovingTuplePatternOnAFieldIsMoveOutOfOwningSlotAsRequirement9Point1Asks()
     {
         var pattern = PatternFragments.Tuple(r.Gauge, null, true);
-        var found = Single(new Refusal(Use(Under(g, r.Inner), UseAction.Move, gRef), Holder: Holder.Owner), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+        var found = Single(new Refusal(Use(Under(g, r.Inner), UseAction.Move, gRef, made: new PatternMove(pattern)), Holder: Holder.Owner), r.View());
 
         Assert.Same(D.MoveOutOfOwningSlot, found.Descriptor);
+        Assert.Same(gRef.Node, found.At);
         Assert.Equal(["move", "g.Inner"], Args(found)[..2]);
         Assert.Contains("'=:'", Args(found)[2], StringComparison.Ordinal);
     }
@@ -335,7 +338,7 @@ public sealed class OwnershipReportsTests
     {
         var p = r.Local("p", Holder.BorrowedRef);
         var pattern = PatternFragments.Test(r.Gauge, r.Local("n"), moves: true);
-        var found = Single(new Refusal(Use(new Place(p), UseAction.Move, Ref(p), Holder.BorrowedRef), Holder: Holder.BorrowedRef), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+        var found = Single(new Refusal(Use(new Place(p), UseAction.Move, Ref(p), Holder.BorrowedRef, made: new PatternMove(pattern)), Holder: Holder.BorrowedRef), r.View());
 
         Assert.Same(D.MoveOutOfOwningSlot, found.Descriptor);
         Assert.Equal(["move", "p"], Args(found)[..2]);

@@ -59,7 +59,13 @@ internal sealed partial class ScopeResolver
     private void ReportResolutionFailure(
         MistDiagnostic descriptor, SyntaxNode node, string? analyzerName, params ReadOnlySpan<SlotValue> arguments)
     {
-        context.Diagnostics.ReportAtNodeTyped(descriptor, node, analyzerName, arguments);
+        ReportResolutionFailure(descriptor, node, node.Span, analyzerName, arguments);
+    }
+
+    private void ReportResolutionFailure(
+        MistDiagnostic descriptor, SyntaxNode node, Storm.Runtime.SourceSpan span, string? analyzerName, params ReadOnlySpan<SlotValue> arguments)
+    {
+        context.Diagnostics.ReportAtNodeTyped(descriptor, node, span, analyzerName, arguments);
         MarkResolutionFailure();
     }
 

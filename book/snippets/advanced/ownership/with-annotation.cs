@@ -1,52 +1,39 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Resource
-{
-    public int Id;
-    public int Priority;
-
-    public Resource(int id, int priority)
-    {
-        this.Id = default(int);
-        this.Priority = default(int);
-        this.Id = id;
-        this.Priority = priority;
-    }
-
-    public int PeekId()
-    {
-        return this.Id;
-    }
-
-    public void Upgrade()
-    {
-        this.Priority = this.Priority + 1;
-    }
-
-    public int Retire()
-    {
-        return this.Priority;
-    }
-}
-
 public class WithAnnotationDemo
 {
     public static void Main()
     {
         Resource res = new Resource(42, 1);
-        System.Console.WriteLine(System.FormattableString.Invariant($"peek={res.PeekId()}"));
+        Console.WriteLine(("peek=" + MistText.Format(res.PeekId())));
         res.Upgrade();
-        System.Console.WriteLine(System.FormattableString.Invariant($"retired at priority {res.Retire()}"));
+        Console.WriteLine(("retired at priority " + MistText.Format(res.Retire())));
     }
+}
 
-    public WithAnnotationDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Resource
+{
+    public int Id;
+    public int Priority;
+    public Resource(int id, int priority)
     {
+        this.Id = id;
+        this.Priority = priority;
     }
-
-    public static WithAnnotationDemo __CreateDefault()
+    public int PeekId()
     {
-        return new WithAnnotationDemo();
+        return this.Id;
+    }
+    public void Upgrade()
+    {
+        int t2 = (this.Priority + 1);
+        this.Priority = t2;
+    }
+    public int Retire()
+    {
+        return this.Priority;
     }
 }

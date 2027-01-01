@@ -9,7 +9,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 2: direct binders consume hand-built syntax fragments with explicit stub types.
 [Trait("Tier", "2")]
 public sealed class SyntaxBindingRefusalTests
 {
@@ -27,63 +26,32 @@ public sealed class SyntaxBindingRefusalTests
         var f = new BindingFragments();
         if(refusal is "local-function-generic" or "local-function-with-sealed-modifier" or "duplicate-local-function" or "local-after-local-function-of-the-same-name")
         {
-            var function = BindingFragments.At<LocalFunctionDeclarationNode>();
-            function.Name = BindingFragments.Token("Twice");
-            function.ReturnType = BindingFragments.TypeName("Int32");
-            function.Body = new BlockNode { Statements = [] };
-            function.Modifiers = refusal == "local-function-with-sealed-modifier" ? [new SealedModifierModifierNode()] : [];
-            function.TypeParams = refusal == "local-function-generic"
-                ? new TypeParameterListNode { TypeParameter = new RegularTypeParameterTypeParameterNode { Name = BindingFragments.Token("T") } }
-                : null;
-            function.Parameters = new ParameterListNode { Parameter = new ParameterNode { Name = BindingFragments.Token("x"), Type = BindingFragments.TypeName("Int32"), Attributes = [] } };
-            var statements = new List<StatementNode> { new LocalFunctionDeclarationStatementStatementNode { LocalFunction = function } };
-            if(refusal == "duplicate-local-function")
+            var declaration = refusal switch
             {
-                var later = BindingFragments.At<LocalFunctionDeclarationNode>();
-                later.Name = function.Name;
-                later.ReturnType = function.ReturnType;
-                later.Body = function.Body;
-                later.Parameters = function.Parameters;
-                statements.Add(new LocalFunctionDeclarationStatementStatementNode { LocalFunction = later });
-            }
-
-            LocalFunctionBinder.Declare(statements, f.Binding, f.Builder);
+                "local-function-generic" => "Int32 Twice<T>(Int32 x) { }",
+                "local-function-with-sealed-modifier" => "sealed Int32 Twice(Int32 x) { }",
+                _ => "Int32 Twice(Int32 x) { }",
+            };
+            var body = refusal == "duplicate-local-function" ? $"{{ {declaration} {declaration} }}" : $"{{ {declaration} }}";
+            LocalFunctionBinder.Declare(ParsedSyntax.Block(body).Statements, f.Binding, f.Builder);
             if(refusal == "local-after-local-function-of-the-same-name")
             {
-                _ = StatementBinder.BindStatement(new VariableDeclarationStatementStatementNode
-                {
-                    VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
-                    {
-                        Name = function.Name,
-                        Initializer = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1") }),
-                    },
-                }, f.Binding, f.Builder);
+                _ = StatementBinder.BindStatement(ParsedSyntax.Statement("var Twice = 1;"), f.Binding, f.Builder);
             }
             else
             {
-                var invoke = new InvocationSuffixPostfixSuffixNode
-                {
-                    Arguments = BindingFragments.Arguments(BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("2") })),
-                };
-                _ = f.Bind(BindingFragments.Identifier("Twice"), invoke);
+                _ = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("Twice(2)"), f.Binding, f.Builder);
             }
         }
         else if(refusal == "abstract-constructed")
         {
             f.Register(new AbstractType("Shape", "Probe", f.Types, null, null));
-            var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-            creation.Type = BindingFragments.Name("Shape");
+            var creation = ParsedSyntax.Parse("new Shape()", MistParser.WithPositions.ParsePrimary);
             _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindPrimary(creation, f.Binding, f.Builder));
         }
         else if(refusal == "anonymous-member-with-no-name")
         {
-            var projection = BindingFragments.At<PostfixNode>();
-            projection.Target = BindingFragments.Identifier("Make");
-            projection.Suffix = [new InvocationSuffixPostfixSuffixNode()];
-            var anonymous = new AnonymousTypeExpressionPrimaryNode
-            {
-                Properties = new AnonymousPropertyListNode { AnonymousProperty = new ProjectedAnonymousPropertyAnonymousPropertyNode { Projection = projection } },
-            };
+            var anonymous = (AnonymousTypeExpressionPrimaryNode)ParsedSyntax.Parse("new { Make() }", MistParser.WithPositions.ParsePrimary);
             _ = Assert.IsType<ErrorExpression>(AnonymousObjectBinder.Bind(anonymous, f.Binding, f.Builder));
         }
         else
@@ -97,21 +65,12 @@ public sealed class SyntaxBindingRefusalTests
             _ = f.Local("shelf", shelf);
             if(refusal == "from-end-index-into-an-uncountable-receiver")
             {
-                var index = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-                index.Index = BindingFragments.Expression(new FromEndExpressionUnaryNode
-                {
-                    Operand = new PostfixExpressionUnaryNode { Primary = new PostfixNode { Target = new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1") } } },
-                });
-                _ = Assert.IsType<IndexExpression>(f.Bind(BindingFragments.Identifier("shelf"), index));
+                _ = Assert.IsType<IndexExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix("shelf[^1]"), f.Binding, f.Builder));
             }
             else
             {
-                var primary = BindingFragments.At<ListPatternPrimaryPatternNode>();
-                primary.Elements = new ListPatternElementListNode
-                {
-                    ListPatternElement = new PatternElementListPatternElementNode { Pattern = Pattern(new VarPatternPrimaryPatternNode { Name = BindingFragments.Token("only") }) },
-                };
-                var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(Pattern(primary), shelf, f.Binding, f.Builder));
+                var pattern = ParsedSyntax.Parse("[var only]", MistParser.WithPositions.ParsePattern);
+                var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(pattern, shelf, f.Binding, f.Builder));
                 _ = Assert.Single(bound.Elements);
             }
         }
@@ -120,19 +79,19 @@ public sealed class SyntaxBindingRefusalTests
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
         if(refusal == "local-after-local-function-of-the-same-name")
         {
-            Assert.Null(diagnostic.Location.Path);
+            Assert.Equal("fragment.mist", diagnostic.Location.Path);
         }
         else
         {
-            Assert.Equal(31, diagnostic.Position().Start.Column);
+            var column = refusal switch
+            {
+                "local-function-generic" or "local-function-with-sealed-modifier" => 3,
+                "duplicate-local-function" => 28,
+                "anonymous-member-with-no-name" => 7,
+                "from-end-index-into-an-uncountable-receiver" => 6,
+                _ => 1,
+            };
+            Assert.Equal(column, diagnostic.Position().Start.Column);
         }
-    }
-
-    private static PatternNode Pattern(PrimaryPatternNode primary)
-    {
-        return new()
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
     }
 }

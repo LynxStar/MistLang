@@ -347,7 +347,7 @@ public sealed class OwnedCompositeDecisionTests
         var call = new CallableUse(new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [engine]), HandBuiltModel.Node(30)));
         ClosingUse[] uses = [use, call];
 
-        var reached = new DeclarationClosings(new ClosingDependencies(uses), interner).Reach(uses).ToList();
+        var reached = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), interner).Reach(uses).ToList();
 
         Assert.Same(parameter, Assert.IsType<UnionType>(union).Constituents[1]);
         var closedUnion = Assert.IsType<UnionType>(Assert.Single(reached, closing => closing.Type is UnionType).Type);
@@ -360,7 +360,7 @@ public sealed class OwnedCompositeDecisionTests
         IReadOnlyList<TypeUse> types, IEnumerable<MemberClosing> calls, TypeInterner interner, CloneDerivation clones, IMistType[]? written = null)
     {
         var uses = types.Cast<ClosingUse>().Concat(calls.Select(call => new CallableUse(call))).ToList();
-        return OwnedFieldTypes.ClosedCompositeRefusals(new DeclarationClosings(new ClosingDependencies(uses), interner).Reach(uses), clones, written);
+        return OwnedFieldTypes.ClosedCompositeRefusals(new DeclarationClosings(clones, new ClosingDependencies(uses), interner).Reach(uses), clones, written);
     }
 
     private IMistType Other(string shape)

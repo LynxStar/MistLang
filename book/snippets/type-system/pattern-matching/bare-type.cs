@@ -1,46 +1,50 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Shape
-{
-    public Shape(string kind)
-    {
-        this.Kind = "";
-        this.Kind = kind;
-    }
-
-    public string Kind { get; }
-}
-
-public class Circle : Shape
-{
-    public Circle(int radius) : base("circle")
-    {
-        this.Radius = default(int);
-        this.Radius = radius;
-    }
-
-    public int Radius { get; }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        Shape shape = new Circle(5);
-        if (shape is Circle)
+        Shape shape = ((Shape)new Circle(5));
+        if ((((object)shape) is Circle))
         {
-            System.Console.WriteLine("It's a circle");
+            Console.WriteLine("It's a circle");
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Shape
+{
+    internal string __storage_Kind;
+    public Shape(string kind)
     {
+        this.__storage_Kind = kind;
     }
-
-    public static Program __CreateDefault()
+    public string Kind
     {
-        return new Program();
+        get
+        {
+            return this.__storage_Kind;
+        }
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Circle : Shape
+{
+    internal int __storage_Radius;
+    public Circle(int radius) : base("circle")
+    {
+        this.__storage_Radius = radius;
+    }
+    public int Radius
+    {
+        get
+        {
+            return this.__storage_Radius;
+        }
     }
 }

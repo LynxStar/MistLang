@@ -18,6 +18,7 @@ Properties = { path = "../Properties" }
 TypeArgumentInference = { path = "../TypeArgumentInference" }
 TargetTypedNew = { path = "../TargetTypedNew" }
 PropertyInitializers = { path = "../PropertyInitializers" }
+CollectionInitializers = { path = "../CollectionInitializers" }
 ShapeAbstracts = { path = "../ShapeAbstracts" }
 GenericConstraints = { path = "../GenericConstraints" }
 FullAccessibilityModel = { path = "../FullAccessibilityModel" }
@@ -107,6 +108,7 @@ ResultFoundation = { path = "../ResultFoundation" }
 ClrCatch = { path = "../ClrCatch" }
 ProofArithmetic = { path = "../ProofArithmetic" }
 CompoundAssignment = { path = "../CompoundAssignment" }
+EvaluationOrder = { path = "../EvaluationOrder" }
 FlowFacts = { path = "../FlowFacts" }
 AutomaticClone = { path = "../AutomaticClone" }
 QualifiedArrayStorage = { path = "../QualifiedArrayStorage" }

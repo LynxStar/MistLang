@@ -20,6 +20,7 @@ public sealed class BodyWalkerCoverageTest
     private static readonly string?[] NodeNamespaces =
         [typeof(Expression).Namespace, typeof(Statement).Namespace, typeof(Pattern).Namespace];
 
+    [Trait("Tier", "4")]
     [Fact]
     public void EveryConcreteNodeKindHasARowAndNothingElseDoes()
     {
@@ -52,6 +53,7 @@ public sealed class BodyWalkerCoverageTest
         Assert.Equal([outer, receiver, inner, left, right, lastArgument], BodyWalker.DescendantsAndSelf(outer));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ATypedPropertyPatternVisitsItsTypeTestBeforeItsSubpatterns()
     {

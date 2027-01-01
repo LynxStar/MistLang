@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -54,7 +55,7 @@ public sealed class AssembledCheckAnswersTests
 
         var signatures = s.Solve().Signatures;
         var body = SignaturePass.BodyOf(drop, null, signatures.Of(drop));
-        var found = BodyCheck.Check(body, signatures, s.Clones());
+        var found = BodyCheck.Check(new FlowGraphs(), body, signatures, s.Clones());
 
         Assert.Equal((System.Enum.Parse<Holder>(held), level), (body.This, signatures.Of(drop).Level));
 
@@ -140,7 +141,7 @@ public sealed class AssembledCheckAnswersTests
 
             Assert.Equal((stored is null ? Holder.ReadonlyRef : Holder.Borrowed, stored, null), (body.This, body.Initializes, body.Body));
 
-            return BodyCheck.Check(body, signatures, s.Clones());
+            return BodyCheck.Check(new FlowGraphs(), body, signatures, s.Clones());
         }
 
         var moved = Assert.Single(check(emptied, spare).Uses).Refusal;

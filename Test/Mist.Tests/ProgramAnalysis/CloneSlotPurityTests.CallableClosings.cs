@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
@@ -71,7 +72,7 @@ public sealed partial class CloneSlotPurityTests
         MemberClosing[] closings = [new(touch.Scope!, TypeSubstitution.ForParameters([typeParameter], [derived]), touchGroup.Node, make.Scope)];
         var (_, _, invocation) = Through();
         var findings = Judge([f.Clonable, box, derived], invocation, () =>
-            CloneDispatch.OfBodies(bodies, body => body.ScopedNodes(), closings, [box, derived]));
+            CloneDispatch.OfBodies(new FlowGraphs(), bodies, body => body.ScopedNodes(), closings, [box, derived]));
         AssertClonePurity(findings, reaches);
     }
 
@@ -123,7 +124,7 @@ public sealed partial class CloneSlotPurityTests
         ];
         var (_, _, invocation) = Through();
         var findings = Judge([f.Clonable, box, derived], invocation, () =>
-            CloneDispatch.OfBodies(bodies, body => body.ScopedNodes(), closings, [box, derived]));
+            CloneDispatch.OfBodies(new FlowGraphs(), bodies, body => body.ScopedNodes(), closings, [box, derived]));
         AssertClonePurity(findings, reaches);
     }
 
@@ -162,7 +163,7 @@ public sealed partial class CloneSlotPurityTests
         MemberClosing[] closings = [new(touch.Scope!, TypeSubstitution.ForParameters([typeParameter], [derived]), group.Node, property.Scope)];
         var (_, _, invocation) = Through();
         var findings = Judge([f.Clonable, box, derived], invocation, () =>
-            CloneDispatch.OfBodies(bodies, body => body.ScopedNodes(), closings, [box, derived]));
+            CloneDispatch.OfBodies(new FlowGraphs(), bodies, body => body.ScopedNodes(), closings, [box, derived]));
         AssertClonePurity(findings, reaches);
     }
 
@@ -193,7 +194,7 @@ public sealed partial class CloneSlotPurityTests
             new(root, null, MistAssembly.Synthetic, null)];
         var (_, _, invocation) = Through();
         var findings = Judge([f.Clonable, box, derived], invocation, () =>
-            CloneDispatch.OfBodies(bodies, body => body.ScopedNodes(), [], [box, derived]));
+            CloneDispatch.OfBodies(new FlowGraphs(), bodies, body => body.ScopedNodes(), [], [box, derived]));
         AssertClonePurity(findings, invokes);
     }
 

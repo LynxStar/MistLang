@@ -11,26 +11,20 @@ public sealed class NewtypeReadonlyDeclarationTests
     [Fact]
     public void ACloneWhoseNewtypeWritesReadonly_IsReadonly()
     {
-        Assert.True(NewtypeCloner.DeclaresReadonly(Clone("Frozen", new ReadonlyModifierModifierNode())));
-    }
-
-    [Fact]
-    public void APlainNewtypesClone_IsNotReadonly()
-    {
-        Assert.False(NewtypeCloner.DeclaresReadonly(Clone("Plain", new PublicModifierModifierNode())));
+        Assert.True(NewtypeCloner.DeclaresReadonly(Clone("Frozen", "readonly")));
     }
 
     [Fact]
     public void AMisplacedPurePromise_DoesNotMakeTheCloneReadonly()
     {
-        Assert.False(NewtypeCloner.DeclaresReadonly(Clone("Promised", new PureModifierModifierNode())));
+        Assert.False(NewtypeCloner.DeclaresReadonly(Clone("Promised", "pure")));
     }
 
     [Fact]
     public void ACloneOfAReadonlyClone_IsReadonly()
     {
-        var frozen = Clone("Frozen", new ReadonlyModifierModifierNode());
-        var again = Clone("Again", new PublicModifierModifierNode());
+        var frozen = Clone("Frozen", "readonly");
+        var again = Clone("Again", "public");
         again.CloneSourceType = frozen;
 
         Assert.True(NewtypeCloner.DeclaresReadonly(again));
@@ -40,7 +34,7 @@ public sealed class NewtypeReadonlyDeclarationTests
     public void ACloneOfAnInstanceOfAReadonlyGenericClone_IsReadonly()
     {
         var model = new HandBuiltModel();
-        var frozen = Clone("Frozen", new ReadonlyModifierModifierNode());
+        var frozen = Clone("Frozen", "readonly");
         frozen.TypeParametersList.Add(new TypeParameter("T", 0, frozen.Scope, frozen));
         var again = Clone("Again");
         again.CloneSourceType = model.Interner.GetOrCreateConstructedType(frozen, [model.Type("Int32")]);
@@ -58,11 +52,10 @@ public sealed class NewtypeReadonlyDeclarationTests
         Assert.False(NewtypeCloner.DeclaresReadonly(again));
     }
 
-    private static ClassType Clone(string name, params ModifierNode[] modifiers)
+    private static ClassType Clone(string name, string modifiers = "")
     {
         var source = HandBuiltModel.Class("Mutable");
-        var declaration = BindingFragments.At<NewtypeDeclarationNode>();
-        declaration.Modifiers = [.. modifiers];
+        var declaration = ParsedSyntax.Parse($"{modifiers} type {name} = new Mutable;", MistParser.WithPositions.ParseNewtypeDeclaration);
 
         return new ClassType(name, "Probe", source.Scope, null, null)
         {

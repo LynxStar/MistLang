@@ -15,4 +15,9 @@
 14. abstract type with constraint: Widget(42)
 15. struct with constraint: holds a Widget
 16. generic abstract type: transformed=Widget(42), default=Widget(0)
+struct guard: class=15, struct=28
+guarded swap: 15 -> True
+shift: 4 -> 9 -> end, wrapped=end
+related steps: 37 -> 42
+tagged steps: 51 after 2, open after 3
 --- Generic Constraints Done ---

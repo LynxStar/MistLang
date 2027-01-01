@@ -32,9 +32,7 @@ public sealed class EmptyConstructorChainBindingTests
             Scope = fragment.Scope,
             Body = HandBuiltModel.Block(),
             ChainKind = kind,
-            ChainNode = kind == ConstructorChainKind.This
-                ? BindingFragments.At<ThisChainConstructorChainNode>(40)
-                : BindingFragments.At<BaseChainConstructorChainNode>(40),
+            ChainNode = ParsedSyntax.Parse(kind == ConstructorChainKind.This ? ": this()" : ": base()", MistParser.WithPositions.ParseConstructorChain),
         };
         owner.ConstructorsList.Add(constructor);
 
@@ -57,7 +55,7 @@ public sealed class EmptyConstructorChainBindingTests
             Scope = fragment.Scope,
             Body = HandBuiltModel.Block(),
             ChainKind = ConstructorChainKind.Base,
-            ChainNode = BindingFragments.At<BaseChainConstructorChainNode>(40),
+            ChainNode = ParsedSyntax.Parse(": base()", MistParser.WithPositions.ParseConstructorChain),
         };
 
         BodyBinder.BindDelegate(constructor, fragment.Builder);

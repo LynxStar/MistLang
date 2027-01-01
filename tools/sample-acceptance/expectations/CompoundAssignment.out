@@ -13,4 +13,8 @@ countdown-- ticks 210, ends at -1
 property Total = 14, field Calls = 0
 double 4.5, long 9
 byte 255++ -> 0, sbyte -128-- -> 127, ++ushort 7 -> 8
+local: 1 -> 2 (returned 2)
+read then bump: 23, compound: 7
+field: 1 -> 2 (returned 2)
+after redirect: first 12, second 0, active count 0
 === CompoundAssignment Done ===

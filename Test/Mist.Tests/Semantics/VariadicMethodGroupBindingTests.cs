@@ -17,10 +17,33 @@ public sealed class VariadicMethodGroupBindingTests
         var group = VariadicMethodGroupClosingTests.Group(method);
         var target = new FunctionType([f.Built.Type("Int32"), f.Built.Type("String")], f.Built.Type("Int32"));
 
-        var settled = MethodGroupConversion.Settle([group], [new Parameter("f", target)], TypeSubstitution.Empty, f.Builder);
+        var settled = MethodGroupConversion.SettleArgument(group, target, f.Builder, null);
 
-        Assert.Same(method, Assert.IsType<FunctionReferenceExpression>(Assert.Single(settled)).Method);
+        Assert.Same(method, Assert.IsType<FunctionReferenceExpression>(settled).Method);
         Assert.Equal(new[] { 2 }, Assert.Single(f.Built.Model.VariadicUses.WidthsOf(method)));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void EachDeferredGroupGetsTheInferredCallsElementSignature()
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var one = f.Function("One", integer);
+        var show = f.Function("Show", f.Built.Type("Void"));
+        var tag = BindingFragments.Parameter(show, "T");
+        var callback = new FunctionType([], integer);
+        var array = f.Built.Interner.GetOrCreateConstructedType(
+            f.Built.Type("Array<,>"), [callback, f.Built.Interner.GetOrCreateUnknownValue(integer)]);
+        show.ParametersList.AddRange([new Parameter("tag", tag), new Parameter("items", array) { IsFlattened = true }]);
+        Expression[] arguments = [HandBuiltModel.Literal(integer, 1), VariadicMethodGroupClosingTests.Group(one), VariadicMethodGroupClosingTests.Group(one)];
+
+        var choice = OverloadResolution.Select([show], arguments, null, null, f.Built.Interner);
+        var settled = MethodGroupConversion.Settle(arguments, choice.Form, f.Builder);
+
+        Assert.Same(show, choice.Selected);
+        Assert.Equal(3, settled.Count);
+        Assert.All(settled.Skip(1), value => Assert.Same(one, Assert.IsType<FunctionReferenceExpression>(value).Method));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
@@ -39,7 +62,7 @@ public sealed class VariadicMethodGroupBindingTests
 
         Assert.Same(apply, choice.Selected);
         Assert.Same(f.Built.Type("Int32"), choice.Substitution.Apply(r, f.Built.Interner));
-        var settled = MethodGroupConversion.Settle(arguments, apply.ParametersList, choice.Substitution, f.Builder);
+        var settled = MethodGroupConversion.Settle(arguments, choice.Form, f.Builder);
         Assert.Same(describe, Assert.IsType<FunctionReferenceExpression>(settled[1]).Method);
         Assert.Equal(new[] { 1 }, Assert.Single(f.Built.Model.VariadicUses.WidthsOf(describe)));
         Assert.Empty(f.Diagnostics.ToImmutableArray());

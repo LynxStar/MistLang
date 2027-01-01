@@ -39,16 +39,16 @@ public sealed class StatedMethodPackBindingTests
         var group = new MethodGroupExpression(node, receiver, method.Name, [method], null);
         var stated = width switch
         {
-            0 => new TypeArgumentListNode { TypeArgument = new BracketedPackTypeArgumentTypeArgumentNode() },
-            1 => BindingFragments.TypeArguments("Int32"),
-            _ => BindingFragments.TypeArguments("Int32", "String"),
+            0 => "<[]>",
+            1 => "<Int32>",
+            _ => "<Int32, String>",
         };
         var target = Assert.IsType<MethodGroupExpression>(
-            StatedMethodArguments.Bind(group, stated, method.Name, node, f.Binding, f.Builder));
-        var value = BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"t\"") });
+            StatedMethodArguments.Bind(group, ParsedSyntax.Parse(stated, MistParser.WithPositions.ParseTypeArgumentList), method.Name, node, f.Binding, f.Builder));
+        var written = ParsedSyntax.Parse("\"t\"", MistParser.WithPositions.ParseArgumentList);
 
         var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(node, target,
-            BindingFragments.Arguments(value), target.StatedTypeArguments, f.Binding, f.Builder));
+            written, target.StatedTypeArguments, f.Binding, f.Builder));
 
         Assert.Same(method, call.Method);
         var (_, arguments) = Assert.Single(f.Built.Model.GenericCalls.All());
@@ -66,10 +66,10 @@ public sealed class StatedMethodPackBindingTests
     public void AFixedTypeArityWinsAnExplicitPackTieInEitherDeclarationOrder(bool packFirst, bool fixedApplicable)
     {
         var (f, group, expected) = BindExplicitPackOverloads(packFirst, fixedApplicable);
-        var value = BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"t\"") });
+        var written = ParsedSyntax.Parse("\"t\"", MistParser.WithPositions.ParseArgumentList);
 
         var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(group.Node, group,
-            BindingFragments.Arguments(value), group.StatedTypeArguments, f.Binding, f.Builder));
+            written, group.StatedTypeArguments, f.Binding, f.Builder));
 
         Assert.Same(expected, call.Method);
         Assert.Empty(f.Diagnostics.Admitted);
@@ -114,7 +114,7 @@ public sealed class StatedMethodPackBindingTests
         var group = new MethodGroupExpression(node, f.Local("meter", owner), "Pick",
             packFirst ? [variadic, fixedArity] : [fixedArity, variadic], null);
         var bound = Assert.IsType<MethodGroupExpression>(
-            StatedMethodArguments.Bind(group, BindingFragments.TypeArguments("Int32", "String"), group.MemberName, node, f.Binding, f.Builder));
+            StatedMethodArguments.Bind(group, ParsedSyntax.Parse("<Int32, String>", MistParser.WithPositions.ParseTypeArgumentList), group.MemberName, node, f.Binding, f.Builder));
 
         return (f, bound, fixedApplicable ? fixedArity : variadic);
     }

@@ -1,125 +1,73 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "3")]
-public sealed class ExtensionLookupTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class ExtensionLookupTests
 {
+    private readonly BindingFragments binding = new();
+
     public ExtensionLookupTests()
-        : base("MistExtLookup_")
     {
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var built = binding.Built;
+        var integer = built.Type("Int32");
+        var text = built.Type("String");
+        _ = BindingFragments.Member(animal, "Own", text);
+        var onAnimal = ExtensionFragments.DeclareBlock(binding, "", animal, "Extensions_Program_0");
+        _ = ExtensionFragments.DeclareMethod(onAnimal, "Named", text);
+        _ = ExtensionFragments.DeclareMethod(onAnimal, "OnlyAnimal", text);
+        _ = ExtensionFragments.DeclareMethod(onAnimal, "Own", integer);
+        onAnimal.PropertiesList.Add(new Property("Tall", built.Type("Boolean"), DeclarationFragments.Public)
+        {
+            DeclaringBlock = onAnimal,
+            Getter = new PropertyAccessor(),
+        });
+        var onDog = ExtensionFragments.DeclareBlock(binding, "", dog, "Extensions_Program_1");
+        _ = ExtensionFragments.DeclareMethod(onDog, "Named", integer);
+        var universal = ExtensionFragments.DeclareBlock(binding, "", UnknownType.Instance, "Extensions_Program_2");
+        _ = ExtensionFragments.DeclareMethod(universal, "Universal", integer);
+
+        var duo = HandBuiltModel.Class("Duo<,>");
+        _ = DeclarationFragments.Parameter(duo, duo.Scope, "A");
+        _ = DeclarationFragments.Parameter(duo, duo.Scope, "B");
+        var t = new TypeParameter("T", 0, new Scope(null), null);
+        var repeated = built.Interner.GetOrCreateConstructedType(duo, [t, t]);
+        var onEqualDuo = ExtensionFragments.DeclareBlock(binding, "", repeated, "Extensions_Program_3", t);
+        _ = ExtensionFragments.DeclareMethod(onEqualDuo, "Same", integer);
+
+        _ = binding.Local("dog", dog);
+        _ = binding.Local("maybe", built.Interner.GetOrCreateUnionType([dog, built.Type("Void")]));
+        _ = binding.Local("equal", built.Interner.GetOrCreateConstructedType(duo, [integer, integer]));
+        _ = binding.Local("unequal", built.Interner.GetOrCreateConstructedType(duo, [integer, built.Type("Int64")]));
     }
-
-    protected override string Fixtures { get; } = """
-        public class Animal
-        {
-            public int Legs;
-
-            public string Own()
-            {
-                return "own";
-            }
-        }
-
-        public class Dog : Animal
-        {
-        }
-
-        extension(Animal self)
-        {
-            public string Named()
-            {
-                return "animal";
-            }
-
-            public string OnlyAnimal()
-            {
-                return "animal-only";
-            }
-
-            public int Own()
-            {
-                return 0;
-            }
-
-            public bool Tall => self.Legs > 2;
-        }
-
-        extension(Dog self)
-        {
-            public int Named()
-            {
-                return 1;
-            }
-        }
-
-        extension(unknown self)
-        {
-            public int Universal()
-            {
-                return 1;
-            }
-        }
-
-        public class Duo<A, B>
-        {
-        }
-
-        <T> extension(Duo<T, T> self)
-        {
-            public int Same()
-            {
-                return 1;
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = "Dog dog = new Dog();";
 
     private string ReturnTypeOf(string call)
     {
-        var invocation = InitializerOf<InvocationExpression>($"var chosen = {call};");
+        var invocation = Assert.IsType<InvocationExpression>(binding.BindPostfix(call));
         Assert.NotNull(invocation.Method);
-        return invocation.Method!.ReturnType.Name;
+        return invocation.Method.ReturnType.Name;
     }
 
-    [Fact]
-    public void AnExtensionMemberIsFoundWhenTheTypeHasNone()
+    [Theory]
+    [InlineData("dog.OnlyAnimal()", "String")]
+    [InlineData("dog.Own()", "String")]
+    [InlineData("dog.Universal()", "Int32")]
+    [InlineData("dog.Named()", "Int32")]
+    public void LookupSelectsTheExpectedMemberAcrossExtensionScopes(string call, string expected)
     {
-        Assert.Equal("String", ReturnTypeOf("dog.OnlyAnimal()"));
-    }
-
-    /// <summary>
-    /// Own members win, and nothing states that rule: extension lookup runs on the MISS path, so a
-    /// name the type answers never reaches it. Pinned because moving the hook earlier would silently
-    /// change which method a call means.
-    /// </summary>
-    [Fact]
-    public void AnOwnMemberBeatsAnExtensionOfTheSameName()
-    {
-        // The two Own members differ only in return type, which is what makes the choice visible.
-        Assert.Equal("String", ReturnTypeOf("dog.Own()"));
-    }
-
-    [Fact]
-    public void AUniversalMemberSurvivesAMoreSpecificBlock()
-    {
-        Assert.Equal("Int32", ReturnTypeOf("dog.Universal()"));
-    }
-
-    [Fact]
-    public void TheMoreSpecificReceiverWins()
-    {
-        // Both blocks declare Named; only the return type says which one was taken.
-        Assert.Equal("Int32", ReturnTypeOf("dog.Named()"));
+        Assert.Equal(expected, ReturnTypeOf(call));
     }
 
     [Fact]
     public void AnExtensionPropertyBecomesACarrierCall()
     {
-        var access = InitializerOf<ExtensionPropertyAccessExpression>("var chosen = dog.Tall;");
+        var access = Assert.IsType<ExtensionPropertyAccessExpression>(binding.BindPostfix("dog.Tall"));
 
         Assert.Equal("Tall", access.Property.Name);
         Assert.Equal("Boolean", access.Type.Name);
@@ -129,28 +77,28 @@ public sealed class ExtensionLookupTests : ProgramModelProbe
     [Fact]
     public void AGenericReceiverRepeatingAParameterMatchesOnlyWhereItsArgumentsAgree()
     {
-        Assert.Equal("Int32", ReturnTypeOf("new Duo<int, int>().Same()"));
+        Assert.Equal("Int32", ReturnTypeOf("equal.Same()"));
 
-        var errors = BuildRun("var chosen = new Duo<int, long>().Same();");
+        _ = binding.BindPostfix("unequal.Same()");
 
-        Assert.Contains(errors, d => d.Number.Value == "MIST0301");
+        Assert.NotEmpty(binding.Errors("MIST0301"));
     }
 
     [Fact]
     public void AnExtensionMemberIsFoundThroughOptionalChaining()
     {
-        var found = BuildRun("var chosen = maybe?.OnlyAnimal();", extraPreamble: "Dog? maybe = dog;");
-        var missing = BuildRun("var chosen = maybe?.NoSuchMember();", extraPreamble: "Dog? maybe = dog;");
+        _ = binding.BindPostfix("maybe?.OnlyAnimal()");
+        Assert.Empty(binding.Errors());
 
-        Assert.DoesNotContain(found, d => d.Severity == DiagnosticSeverity.Error);
-        Assert.Contains(missing, d => d.Number.Value == "MIST0301");
+        _ = binding.BindPostfix("maybe?.NoSuchMember()");
+        Assert.NotEmpty(binding.Errors("MIST0301"));
     }
 
     [Fact]
     public void AnUnknownMemberIsStillUnresolved()
     {
-        var errors = BuildRun("var chosen = dog.NoSuchMember();");
+        _ = binding.BindPostfix("dog.NoSuchMember()");
 
-        Assert.Contains(errors, d => d.Number.Value == "MIST0301");
+        Assert.NotEmpty(binding.Errors("MIST0301"));
     }
 }

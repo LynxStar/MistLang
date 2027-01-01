@@ -53,6 +53,19 @@ internal sealed partial class ScopeResolver
         this.context = context;
     }
 
+    internal ScopeResolver(BuilderContext context, ScopeResolver parent) : this(context)
+    {
+        widestVariadicFamily = parent.widestVariadicFamily;
+        AliasTarget = parent.AliasTarget;
+        DomainCompleter = parent.DomainCompleter;
+        ResolveBase = parent.ResolveBase;
+        AbstractCompleter = parent.AbstractCompleter;
+        ConstraintCompleter = parent.ConstraintCompleter;
+        CompleteProjectionStorage = parent.CompleteProjectionStorage;
+        returnLength = parent.returnLength;
+        slotValues = parent.slotValues?.Fork(context);
+    }
+
     public IMistType Resolve(TypeReferenceNode typeRef, Scope scope)
     {
         if(typeRef.SingleTypeRefs.Length > 0)
@@ -179,7 +192,7 @@ internal sealed partial class ScopeResolver
                 ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef), namedRef, context, MarkResolutionFailure),
             NamedSingleTypeRefSingleTypeRefNode namedRef => ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef),
             NestedGenericSingleTypeRefSingleTypeRefNode nestedRef => ResolveNestedGeneric(
-                nestedRef.Outer, nestedRef.OuterArgs, nestedRef.Nested, nestedRef.TypeArgs, scope, nestedRef),
+                nestedRef.Outer, nestedRef.OuterArgs, nestedRef.Nested, nestedRef.TypeArgs, scope, nestedRef, nestedRef.Continuation),
             ParenthesizedTypeRefSingleTypeRefNode parenRef => PackTypePositions.Parenthesized(Resolve(parenRef.Inner, scope), Interner),
             TupleSingleTypeRefSingleTypeRefNode tupleRef => ResolveTuple(tupleRef, scope),
             FuncSingleTypeRefSingleTypeRefNode { Pure: not null } funcRef => PureFunctionReference.Apply(
@@ -291,7 +304,7 @@ internal sealed partial class ScopeResolver
     internal IMistType ResolveNamed(
         QualifiedIdentifierNode name, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        // Qualified if dotted, simple otherwise; the arity marker is the resolver's to add.
+        // Carries no arity marker: each lookup below adds its own, and a variadic family may be declared at another arity.
         var stem = name.IDENTIFIERs.Length > 0
             ? QualifiedNameHelper.Build(name)
             : name.IDENTIFIER.Lexeme;
@@ -432,7 +445,7 @@ internal sealed partial class ScopeResolver
     /// </summary>
     public IMistType ResolveGenericDefinition(
         string stem, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode locationNode,
-        (TypeParameter Receiver, string Slot)? missingSlot = null)
+        (TypeParameter Receiver, string Slot)? missingSlot = null, QualifiedIdentifierNode? unresolvedName = null)
     {
         var arity = GetTypeArgumentArity(typeArguments);
         var writtenStem = stem;
@@ -445,7 +458,7 @@ internal sealed partial class ScopeResolver
             return absorbing;
         }
 
-        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments, missingSlot);
+        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments, missingSlot, unresolvedName);
     }
 
     /// <summary>

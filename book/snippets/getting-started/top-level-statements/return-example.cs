@@ -1,11 +1,15 @@
-using Standard;
-
-if (args.Length == 0)
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    System.Console.WriteLine("Error: no arguments provided");
-    System.Environment.ExitCode = 1;
-    return;
+    public static int Main(string[] args)
+    {
+        if ((args.Length == 0))
+        {
+            Console.WriteLine("Error: no arguments provided");
+            return 1;
+        }
+        Console.WriteLine(("Processing: " + args[0]));
+        return 0;
+    }
 }
-System.Console.WriteLine($"Processing: {args[0]}");
-System.Environment.ExitCode = 0;
-return;

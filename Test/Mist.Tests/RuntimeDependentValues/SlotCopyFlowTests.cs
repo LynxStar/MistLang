@@ -189,6 +189,42 @@ public sealed class SlotCopyFlowTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AJoinedCopySharesTheSlotOfAStoredPropertyButNotAFreshGetterResult(bool fresh)
+    {
+        var (type, slot, method) = Receiver("struct");
+        var box = HandBuiltModel.Class("Box");
+        var source = new LocalVariable("source", box);
+        var copy = new LocalVariable("copy", type);
+        var flag = new LocalVariable("flag", slots.Refinements.Bool);
+        var factory = new Method("Make", type, [], new MemberModifiers { IsStatic = true });
+        var make = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), factory), [], type, factory, []);
+        var property = new Property("Value", type, new MemberModifiers())
+        {
+            DeclaringType = box,
+            Getter = fresh ? new PropertyAccessor { ExpressionBody = make } : new PropertyAccessor { IsAuto = true },
+        };
+
+        MemberAccessExpression get()
+        {
+            return new MemberAccessExpression(HandBuiltModel.Node(), Read(source), property.Name, type, member: new PropertyResult(property, box, []));
+        }
+
+        var branch = new IfStatement(Read(flag), HandBuiltModel.Block(Write(Read(copy), get())), HandBuiltModel.Block(Write(Read(copy), get())));
+        var findings = Analyze(new LocalDeclarationStatement(copy, null), branch, Take(Read(copy), slot, method, Slot(get(), slot)));
+
+        if(fresh)
+        {
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
     [InlineData("struct", "none", true)]
     [InlineData("struct", "source", true)]
     [InlineData("struct", "copy", true)]

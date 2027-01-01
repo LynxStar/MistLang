@@ -1,5 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -11,8 +11,14 @@ using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal sealed class DeclarationClosings(ClosingDependencies dependencies, TypeInterner interner)
+internal sealed class DeclarationClosings(CloneDerivation clones, ClosingDependencies dependencies, TypeInterner interner)
 {
+    private readonly MemberApplicability applicability = new(clones, dependencies);
+
+    // A form a path leaves open keeps no condition that path met, so the backend must not find it among the program's types.
+    private readonly TypeInterner forms = new();
+    private readonly Dictionary<TypeSubstitution, bool> closes = new(ReferenceEqualityComparer.Instance);
+
     public IEnumerable<ClosedTypeUse> Reach(IEnumerable<ClosingUse> seeds, Action<MemberClosing>? closedCall = null)
     {
         var pending = new Queue<Visit>();
@@ -139,7 +145,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                 var uses = current.Type is ConstructedType construction
                     ? dependencies.Of(construction.Definition)
                     : dependencies.OfCallable(current.Scope);
-                foreach(var dependency in uses)
+                foreach(var dependency in uses.Where(applicability.At(current.Substitution)))
                 {
                     add(dependency, current.Substitution, current.Seed, current);
                 }
@@ -176,16 +182,9 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                 parameter => parameter.IsPack ? [parameter, new SpreadType(parameter)] : [parameter]).ToArray();
             foreach(var written in WrittenPath(current, includeProjectedReceivers: true))
             {
-                arguments = [.. arguments.Select(argument => written.Apply(argument, interner))];
+                arguments = [.. arguments.Select(argument => written.Apply(argument, forms))];
                 yield return arguments;
             }
-        }
-
-        TypeInterner? internerFor(Visit? parent, IMistType open)
-        {
-            // Surveying an unused intrinsic array result must not request a specialized copy of every array element's owner.
-            return parent?.Definition is ConcreteType { IsIntrinsic: true } owner
-                && OwnedTypeArguments.IsArray(owner) && OptionalUnion.InnerType(open) is TypeParameter ? null : interner;
         }
 
         ClosedTypeUse reached(Visit visit, IMistType type)
@@ -196,7 +195,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             {
                 foreach(var written in WrittenPath(visit.Parent, includeProjectedReceivers: isArray))
                 {
-                    form = written.Apply(form, internerFor(visit.Parent, visit.Open));
+                    form = written.Apply(form, forms);
                     earlier.Add(form);
                 }
             }
@@ -244,12 +243,12 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                         route += typeUse.RouteFrom(container);
                     }
 
-                    addType(substitution.Apply(typeUse.Type, internerFor(parent, typeUse.Type)), typeUse.Type, substitution, seed, parent, route, holdsStorage,
+                    addType(Applied(typeUse.Type, substitution), typeUse.Type, substitution, seed, parent, route, holdsStorage,
                         expandDependencies, typeUse.BoundIn, arrayElementOnly);
                     break;
 
                 case CallableUse callable:
-                    var closing = callable.Closing.Substitution.CloseArguments(substitution, interner);
+                    var closing = Applied(callable.Closing.Substitution, substitution);
                     if(arrayElementOnly && ReferenceEquals(closing, callable.Closing.Substitution))
                     {
                         break;
@@ -262,10 +261,10 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     }
 
                     closedCall?.Invoke(callable.Closing with { Substitution = closing });
-                    var receiver = ReceiverOf(callable.Closing.Target, closing);
+                    var receiver = ReceiverOf(callable.Closing.Target, closing, parent is null || Closes(closing) ? interner : forms);
                     if(receiver is not null)
                     {
-                        addType(receiver, ReceiverOf(callable.Closing.Target, callable.Closing.Substitution), substitution, seed, parent, route,
+                        addType(receiver, ReceiverOf(callable.Closing.Target, callable.Closing.Substitution, interner), substitution, seed, parent, route,
                             holdsStorage, declarationScope: callable.BoundIn, arrayElementOnly: arrayElementOnly);
                     }
 
@@ -335,7 +334,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     break;
                 }
 
-                open = written.Apply(open, interner);
+                open = written.Apply(open, forms);
                 parent = parent.WrittenParent;
             }
 
@@ -352,7 +351,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 
             if(type is UnionType && open is UnionType union)
             {
-                return parts.Select(part => union.Constituents.Where(candidate => identities.Same(substitution.Apply(candidate, interner), part)).ToList() is [var single] ? single : null);
+                return parts.Select(part => union.Constituents.Where(candidate => identities.Same(Applied(candidate, substitution), part)).ToList() is [var single] ? single : null);
             }
 
             var written = open is not null && open.GetType() == type.GetType() ? Parts(open).ToList() : [];
@@ -360,7 +359,40 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         }
     }
 
-    private ConstructedType? ReceiverOf(Scope target, TypeSubstitution closing)
+    private IMistType Applied(IMistType type, TypeSubstitution substitution)
+    {
+        if(Closes(substitution))
+        {
+            return substitution.Apply(type, interner);
+        }
+
+        var form = substitution.Apply(type, forms);
+        return IsClosed(form) ? substitution.Apply(type, interner) : form;
+    }
+
+    private TypeSubstitution Applied(TypeSubstitution written, TypeSubstitution substitution)
+    {
+        if(Closes(substitution))
+        {
+            return written.CloseArguments(substitution, interner);
+        }
+
+        var form = written.CloseArguments(substitution, forms);
+        return Closes(form) ? written.CloseArguments(substitution, interner) : form;
+    }
+
+    private bool Closes(TypeSubstitution substitution)
+    {
+        if(!closes.TryGetValue(substitution, out var closed))
+        {
+            closed = substitution.Bindings.Values.All(IsClosed);
+            closes.Add(substitution, closed);
+        }
+
+        return closed;
+    }
+
+    private static ConstructedType? ReceiverOf(Scope target, TypeSubstitution closing, TypeInterner interner)
     {
         var owner = ClosingDependencies.ContainingType(target);
         return owner is null ? null : construct(owner);

@@ -136,7 +136,8 @@ internal sealed class BaseTypeResolver
         context.ProgramModel.ConstructorConstraintClosures.MarkSite(baseTypeRef, ClosingSite.ImplementsList, typeDef);
 
         return baseTypeRef.Enclosing is { } enclosing
-            ? scopeResolver.ResolveNestedGeneric(baseTypeRef.Name, enclosing.OuterArgs, enclosing.Nested, baseTypeRef.TypeArgs, typeDef.Scope, baseTypeRef)
+            ? scopeResolver.ResolveNestedGeneric(
+                baseTypeRef.Name, enclosing.OuterArgs, enclosing.Nested, baseTypeRef.TypeArgs, typeDef.Scope, baseTypeRef, baseTypeRef.Continuation)
             : scopeResolver.ResolveNamed(baseTypeRef.Name, baseTypeRef.TypeArgs, typeDef.Scope, baseTypeRef);
     }
 }

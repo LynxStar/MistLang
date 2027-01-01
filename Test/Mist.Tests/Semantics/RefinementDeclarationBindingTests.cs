@@ -21,7 +21,7 @@ public sealed class RefinementDeclarationBindingTests
         Assert.Null(refined.Predicate);
         var diagnostic = Assert.Single(fragments.Diagnostics.ToImmutableArray());
         Assert.Equal(ProgramModelDiagnostics.InvalidUnknownRefinementPredicate.Number, diagnostic.Number);
-        Assert.Equal(43, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Equal(0, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
     [Fact]
@@ -47,33 +47,12 @@ public sealed class RefinementDeclarationBindingTests
 
     private RefinedType BindAlias(IMistType baseType)
     {
-        var tuple = new TuplePositionalPatternPrimaryPatternNode { First = Zero(), Rest = Zero() };
-        var predicate = BindingFragments.At<SimpleRefinementPredicateRefinementPredicateNode>(43);
-        predicate.Predicate = And(tuple);
+        var predicate = ParsedSyntax.Parse("(0, 0)", MistParser.WithPositions.ParseRefinementPredicate);
         var refined = new RefinedType(baseType, predicate, "Origin");
         fragments.Register(new TypeAlias("Origin", "Probe", fragments.Types, null, new TypeAliasDeclarationNode()) { AliasedType = refined });
 
         PredicateBinder.BindAll(fragments.Built.Model, fragments.Builder);
 
         return refined;
-    }
-
-    private static PatternNode Zero()
-    {
-        return new PatternNode
-        {
-            OrPattern = new OrPatternNode
-            {
-                Left = And(new ConstantPatternPrimaryPatternNode
-                {
-                    Literal = new IntegerConstantConstantLiteralNode { Value = BindingFragments.Token("0") },
-                }),
-            },
-        };
-    }
-
-    private static AndPatternNode And(PrimaryPatternNode primary)
-    {
-        return new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } };
     }
 }

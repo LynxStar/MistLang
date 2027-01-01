@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
@@ -28,21 +27,20 @@ public sealed class ResultProjectionTargetTests
     [InlineData("AsFailure", false, false)]
     public void ExplicitProjectionTargetsItsOwnPayload(string method, bool parenthesized, bool success)
     {
-        var node = new PostfixNode
-        {
-            Target = parenthesized ? Parenthesized() : VoidLiteral(),
-            Suffix = [Call(method)],
-        };
+        var operand = parenthesized ? "(void)" : "void";
+        var node = ParsedSyntax.Postfix($"{operand}.{method}()");
 
         var actual = ResultPropagationBinder.ProjectionTarget(node, Context(ExpectedResult()));
 
         Assert.Same(success ? successPayload : errorPayload, actual);
     }
 
-    [Fact]
-    public void OrdinaryMethodDoesNotInheritAResultPayload()
+    [Theory]
+    [InlineData("(void).Inspect()")]
+    [InlineData("value.AsFailure()")]
+    public void AnOrdinaryCallOrUnparenthesizedReceiverGetsNoProjectionTarget(string expression)
     {
-        var node = new PostfixNode { Target = Parenthesized(), Suffix = [Call("Inspect")] };
+        var node = ParsedSyntax.Postfix(expression);
 
         Assert.Null(ResultPropagationBinder.ProjectionTarget(node, Context(ExpectedResult())));
     }
@@ -52,7 +50,7 @@ public sealed class ResultProjectionTargetTests
     [InlineData(true)]
     public void ProjectionRequiresAnExpectedResult(bool hasOrdinaryTarget)
     {
-        var node = new PostfixNode { Target = Parenthesized(), Suffix = [Call("AsSuccess")] };
+        var node = ParsedSyntax.Postfix("(void).AsSuccess()");
 
         Assert.Null(ResultPropagationBinder.ProjectionTarget(node, Context(hasOrdinaryTarget ? successPayload : null)));
     }
@@ -65,35 +63,16 @@ public sealed class ResultProjectionTargetTests
     [InlineData("conditional call")]
     public void OtherPostfixShapesDoNotSupplyAProjectionPayload(string shape)
     {
-        var node = new PostfixNode
+        var text = shape switch
         {
-            Target = Parenthesized(),
-            Suffix = shape switch
-            {
-                "argument" => [new MethodCallSuffixPostfixSuffixNode
-                {
-                    Name = BindingFragments.Token("AsSuccess"),
-                    Arguments = BindingFragments.Arguments(BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode())),
-                }],
-                "type argument" => [new MethodCallSuffixPostfixSuffixNode
-                {
-                    Name = BindingFragments.Token("AsSuccess"),
-                    TypeArgs = BindingFragments.TypeArguments("Int32"),
-                }],
-                "following member" => [Call("AsSuccess"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Payload") }],
-                "member without call" => [new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("AsSuccess") }],
-                "conditional call" => [new OptionalMethodCallSuffixPostfixSuffixNode { Name = BindingFragments.Token("AsSuccess") }],
-                _ => throw new ArgumentOutOfRangeException(nameof(shape)),
-            },
+            "argument" => "(void).AsSuccess(true)",
+            "type argument" => "(void).AsSuccess<Int32>()",
+            "following member" => "(void).AsSuccess().Payload",
+            "member without call" => "(void).AsSuccess",
+            "conditional call" => "(void)?.AsSuccess()",
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
-
-        Assert.Null(ResultPropagationBinder.ProjectionTarget(node, Context(ExpectedResult())));
-    }
-
-    [Fact]
-    public void UnparenthesizedIdentifierDoesNotReceiveAContextualPayloadType()
-    {
-        var node = new PostfixNode { Target = BindingFragments.Identifier("value"), Suffix = [Call("AsFailure")] };
+        var node = ParsedSyntax.Postfix(text);
 
         Assert.Null(ResultPropagationBinder.ProjectionTarget(node, Context(ExpectedResult())));
     }
@@ -134,20 +113,5 @@ public sealed class ResultProjectionTargetTests
     private static BindingContext Context(IMistType? target)
     {
         return new BindingContext(new BodyScope(new Scope(null)), returnType: null) { TargetType = target };
-    }
-
-    private static MethodCallSuffixPostfixSuffixNode Call(string name)
-    {
-        return new MethodCallSuffixPostfixSuffixNode { Name = BindingFragments.Token(name) };
-    }
-
-    private static TypeLiteralExpressionPrimaryNode VoidLiteral()
-    {
-        return new TypeLiteralExpressionPrimaryNode { TypeRef = new TypeReferenceNode { First = new VoidSingleTypeRefSingleTypeRefNode() } };
-    }
-
-    private static ParenthesizedExpressionPrimaryNode Parenthesized()
-    {
-        return new ParenthesizedExpressionPrimaryNode { Inner = BindingFragments.Expression(VoidLiteral()) };
     }
 }

@@ -44,6 +44,36 @@ public sealed class RetainedFailureAnalysisTests
         Assert.Equal("operator-and-positional-checks", diagnostic.AnalyzerName);
     }
 
+    [Theory]
+    [InlineData("p + 1", false, "MIST0200")]
+    [InlineData("p + 1", true, "MIST0200")]
+    [InlineData("u.Length", false, "MIST0202")]
+    [InlineData("u.Length", true, "MIST0202")]
+    [InlineData("p?.Describe()", false, "MIST0205")]
+    [InlineData("p?.Describe()", true, "MIST0205")]
+    public void InlineAndLocalArgumentsKeepTheOriginalFailureSite(string text, bool local, string expected)
+    {
+        var f = new HandBuiltModel();
+        var node = ParsedSyntax.Expression(text);
+        var box = HandBuiltModel.Literal(SourceClass("Box"));
+        Expression input = text switch
+        {
+            "p + 1" => new BinaryExpression(node, box, BinaryOperatorKind.Add, HandBuiltModel.Literal(f.Type("Int32"), 1L), ErrorType.Instance),
+            "u.Length" => new MemberAccessExpression(node, HandBuiltModel.Literal(UnknownType.Instance), "Length", ErrorType.Instance),
+            _ => new MemberAccessExpression(node, box, "Describe", ErrorType.Instance, isConditional: true),
+        };
+
+        var value = new LocalVariable("n", input.Type) { FailureSource = input };
+        var use = Pending("MIST0390", 40, local ? new LocalReferenceExpression(HandBuiltModel.Node(30), value) : input);
+        var body = local
+            ? HandBuiltModel.Block(new LocalDeclarationStatement(value, input), new ExpressionStatement(use))
+            : HandBuiltModel.Block(new ExpressionStatement(use));
+
+        var error = Assert.Single(Analyze(f, body));
+        Assert.Equal(expected, error.Number.Value);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(node).Location, error.Location);
+    }
+
     [Fact]
     public void IndependentRetainedOperatorAndMemberMistakesBothReport()
     {

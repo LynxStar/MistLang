@@ -23,7 +23,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         var f = new Fragments();
         var definition = f.Nominal(kind, "Base", arity);
         var argument = f.Nominal("class", "Value");
-        var entry = Base("Library.Base", arity == 0 ? null : Arguments("Library.Value"));
+        var entry = arity == 0 ? "Library.Base" : "Library.Base<Library.Value>";
         var derived = Assert.IsAssignableFrom<ConcreteType>(f.Owner(kind, "Derived", entry));
 
         f.Resolve(derived);
@@ -55,7 +55,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         var f = new Fragments();
         var definition = f.Nominal("abstract", "Contract", arity);
         var argument = f.Nominal("class", "Value");
-        var owner = f.Owner(kind, "Owner", Base("Library.Contract", arity == 0 ? null : Arguments("Library.Value")));
+        var owner = f.Owner(kind, "Owner", arity == 0 ? "Library.Contract" : "Library.Contract<Library.Value>");
 
         f.Resolve(owner);
 
@@ -91,13 +91,11 @@ public sealed class QualifiedNominalBaseResolutionTests
         var definition = f.Nominal("class", "Base", 1);
         var argument = f.Nominal("class", "Value");
         var expected = f.Model.TypeInterner.GetOrCreateConstructedType(definition, [argument]);
-        var name = "Base";
-        var typeArgs = Arguments("Library.Value");
+        var name = "Base<Library.Value>";
         if(spelling is "imported-alias" or "qualified-alias")
         {
             f.Alias("BaseAlias", expected);
             name = spelling == "qualified-alias" ? "Library.BaseAlias" : "BaseAlias";
-            typeArgs = null;
         }
 
         if(spelling == "local")
@@ -109,7 +107,7 @@ public sealed class QualifiedNominalBaseResolutionTests
             f.File.DeclareImport("Library");
         }
 
-        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", Base(name, typeArgs)));
+        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", name));
 
         f.Resolve(derived);
 
@@ -129,8 +127,8 @@ public sealed class QualifiedNominalBaseResolutionTests
         var f = new Fragments();
         _ = f.Nominal("class", "Base", declaredArity);
         _ = f.Nominal("class", "Value");
-        var arguments = writtenArity == 0 ? null : Arguments([.. Enumerable.Repeat("Library.Value", writtenArity)]);
-        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", Base(name, arguments)));
+        var entry = writtenArity == 0 ? name : $"{name}<{string.Join(", ", Enumerable.Repeat("Library.Value", writtenArity))}>";
+        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", entry));
 
         f.Resolve(derived);
 
@@ -140,7 +138,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0298", diagnostic.Number.Value);
         Assert.Equal($"The type '{lookedUpName}' could not be found.", diagnostic.Message);
-        AssertBaseSite(diagnostic);
+        AssertBaseSite(diagnostic, $"class Derived : {entry} {{ }}", entry);
     }
 
     [Theory]
@@ -152,7 +150,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         _ = f.Nominal(baseKind, "Base", 1);
         _ = f.Nominal("class", "Value");
         var derived = Assert.IsAssignableFrom<ConcreteType>(
-            f.Owner(ownerKind, "Derived", Base("Library.Base", Arguments("Library.Value"))));
+            f.Owner(ownerKind, "Derived", "Library.Base<Library.Value>"));
 
         f.Resolve(derived);
 
@@ -161,7 +159,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0306", diagnostic.Number.Value);
         Assert.Equal($"A {ownerKind} cannot inherit from a {baseKind} ('Library.Base').", diagnostic.Message);
-        AssertBaseSite(diagnostic);
+        AssertBaseSite(diagnostic, $"{ownerKind} Derived : Library.Base<Library.Value> {{ }}", "Library.Base<Library.Value>");
     }
 
     [Fact]
@@ -172,7 +170,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         _ = f.Nominal("class", "Second", 1);
         _ = f.Nominal("class", "Value");
         var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived",
-            Base("Library.First"), Base("Library.Second", Arguments("Library.Value"))));
+            "Library.First", "Library.Second<Library.Value>"));
 
         f.Resolve(derived);
 
@@ -181,7 +179,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0307", diagnostic.Number.Value);
         Assert.Contains("'Library.Second'", diagnostic.Message, StringComparison.Ordinal);
-        AssertBaseSite(diagnostic);
+        AssertBaseSite(diagnostic, "class Derived : Library.First, Library.Second<Library.Value> { }", "Library.Second<Library.Value>");
     }
 
     [Fact]
@@ -189,7 +187,7 @@ public sealed class QualifiedNominalBaseResolutionTests
     {
         var f = new Fragments();
         var first = f.Nominal("class", "First");
-        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", Base("Library.First"), Base("Library.Missing")));
+        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", "Library.First", "Library.Missing"));
 
         f.Resolve(derived);
 
@@ -199,7 +197,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0298", diagnostic.Number.Value);
         Assert.Equal("The type 'Library.Missing' could not be found.", diagnostic.Message);
-        AssertBaseSite(diagnostic);
+        AssertBaseSite(diagnostic, "class Derived : Library.First, Library.Missing { }", "Library.Missing");
     }
 
     [Fact]
@@ -209,7 +207,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         var left = f.Nominal("class", "Left");
         var right = f.Nominal("class", "Right");
         f.Alias("Choice", f.Model.TypeInterner.GetOrCreateUnionType([left, right]));
-        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", Base("Library.Choice")));
+        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", "Library.Choice"));
 
         f.Resolve(derived);
 
@@ -218,7 +216,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0308", diagnostic.Number.Value);
         Assert.Equal("'Library.Choice' is not an abstract and cannot be used as a base type.", diagnostic.Message);
-        AssertBaseSite(diagnostic);
+        AssertBaseSite(diagnostic, "class Derived : Library.Choice { }", "Library.Choice");
     }
 
     [Theory]
@@ -265,9 +263,7 @@ public sealed class QualifiedNominalBaseResolutionTests
         var contract = f.Nominal("abstract", "Contract", 1, outer);
         var outerArgument = f.Nominal("class", "First");
         var ownArgument = f.Nominal("class", "Value");
-        var entry = NestedBase("First", 1);
-        entry.Enclosing!.Nested = Name("Contract");
-        var owner = f.Owner("abstract", "Refinement", entry);
+        var owner = f.Owner("abstract", "Refinement", "Library.Outer<Library.First>.Contract<Library.Value>");
 
         f.Resolve(owner);
 
@@ -284,8 +280,8 @@ public sealed class QualifiedNominalBaseResolutionTests
         var f = new Fragments();
         var outer = f.Nominal("class", "Outer");
         var nested = f.Nominal("class", "Base", declaring: outer);
-        var entry = Base("Library.Outer.Base");
-        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", entry));
+        var derived = Assert.IsType<ClassType>(f.Owner("class", "Derived", "Library.Outer.Base"));
+        var entry = ((BodyTypeTypeDeclarationNode)derived.DeclarationNode!).TypeBody.BaseList!.First;
 
         f.Resolve(derived);
 
@@ -298,54 +294,19 @@ public sealed class QualifiedNominalBaseResolutionTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    private static BaseTypeRefNode NestedBase(string outerArgument, int ownArity)
+    private static string NestedBase(string outerArgument, int ownArity)
     {
-        var entry = Base("Library.Outer", ownArity == 0 ? null : Arguments("Library.Value"));
-        entry.Enclosing = new BaseTypeEnclosingNode { OuterArgs = Arguments($"Library.{outerArgument}"), Nested = Name("Base") };
-        return entry;
+        var arguments = ownArity == 0 ? "" : "<Library.Value>";
+        return $"Library.Outer<Library.{outerArgument}>.Base{arguments}";
     }
 
-    private static BaseTypeRefNode Base(string name, TypeArgumentListNode? typeArgs = null)
+    private static void AssertBaseSite(Diagnostic diagnostic, string text, string entry)
     {
-        var node = BindingFragments.At<BaseTypeRefNode>(50);
-        node.Name = Name(name);
-        node.TypeArgs = typeArgs;
-        return node;
-    }
-
-    private static QualifiedIdentifierNode Name(string name)
-    {
-        var segments = name.Split('.');
-        return new QualifiedIdentifierNode
-        {
-            IDENTIFIER = BindingFragments.Token(segments[0]),
-            IDENTIFIERs = [.. segments.Skip(1).Select(BindingFragments.Token)],
-        };
-    }
-
-    private static TypeArgumentListNode Arguments(params string[] names)
-    {
-        return new TypeArgumentListNode
-        {
-            TypeArgument = Argument(names[0]),
-            TypeArguments = [.. names.Skip(1).Select(Argument)],
-        };
-    }
-
-    private static TypeArgumentNode Argument(string name)
-    {
-        return new TypeReferenceTypeArgumentTypeArgumentNode
-        {
-            Type = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = Name(name) } },
-        };
-    }
-
-    private static void AssertBaseSite(Diagnostic diagnostic)
-    {
-        Assert.Equal("hand-built.mist", diagnostic.Location.Path);
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
         Assert.Equal(1, diagnostic.Position().Start.Line);
-        Assert.Equal(51, diagnostic.Position().Start.Column);
-        Assert.Equal(52, diagnostic.Position().End.Column);
+        var start = text.IndexOf(entry, StringComparison.Ordinal) + 1;
+        Assert.Equal(start, diagnostic.Position().Start.Column);
+        Assert.Equal(start + entry.Length, diagnostic.Position().End.Column);
     }
 
     private sealed class Fragments
@@ -386,15 +347,9 @@ public sealed class QualifiedNominalBaseResolutionTests
             Assert.True(Model.RegisterType(alias));
         }
 
-        public MemberType Owner(string kind, string name, params BaseTypeRefNode[] entries)
+        public MemberType Owner(string kind, string name, params string[] entries)
         {
-            var declaration = new BodyTypeTypeDeclarationNode
-            {
-                TypeBody = new TypeBodyDeclarationNode
-                {
-                    BaseList = new BaseListNode { First = entries[0], BaseTypeRefs = [.. entries.Skip(1)] },
-                },
-            };
+            var declaration = ParsedSyntax.Parse($"{kind} {name} : {string.Join(", ", entries)} {{ }}", MistParser.WithPositions.ParseTypeDeclaration);
             return Create(kind, name, "Application", File, null, declaration);
         }
 

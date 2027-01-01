@@ -1,0 +1,42 @@
+using Standard;
+
+namespace NewtypeClones;
+
+public class Register<T>
+{
+    private T value;
+
+    public Register(T initial)
+    {
+        PrivateCopy.Constructions += 1;
+        value = initial;
+    }
+
+    public T Read()
+    {
+        return value;
+    }
+
+    public void Write(T next)
+    {
+        value = next;
+    }
+}
+
+public type RegisterCopy = new Register<int>;
+
+public class PrivateCopy
+{
+    public static int Constructions;
+
+    public static void RunDemo()
+    {
+        var original = new Register<int>(42);
+        var copy = (RegisterCopy)original;
+        original.Write(10);
+        var point = new Point(8, 6);
+        Position position = (Position)point;
+        Point restored = position;
+        Console.WriteLine($"private copy={copy.Read()} original={original.Read()} constructions={Constructions} point=({restored.X}, {restored.Y})");
+    }
+}

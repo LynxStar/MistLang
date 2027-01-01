@@ -12,6 +12,7 @@ namespace Mist.Tests.ProgramAnalysis.Facts;
 [Trait("Tier", "1")]
 public sealed class ExactnessTests
 {
+    private readonly FactValues symbols = new();
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -91,7 +92,7 @@ public sealed class ExactnessTests
     {
         var h = new HandBuiltRefinements();
         var type = h.Built.Type("UInt64");
-        var value = new Value(type, "x", HandBuiltModel.Node());
+        var value = symbols.Create(type, "x", HandBuiltModel.Node());
         var local = HandBuiltRefinements.Local(type);
         var expression = h.Binary(local, BinaryOperatorKind.Add, h.Literal(1UL, type), type);
         var max = new BigInteger(ulong.MaxValue);

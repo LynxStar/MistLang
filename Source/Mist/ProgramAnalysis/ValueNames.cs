@@ -1,11 +1,11 @@
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis;
@@ -19,25 +19,34 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal sealed class ValueNames
 {
+    private readonly FlowGraphs flowGraphs;
+
     private readonly ValueBody body;
     private readonly ReturnedNames returned;
     private readonly Dictionary<object, object> owners = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> written = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> read = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<object> returning = new(ReferenceEqualityComparer.Instance);
-    private readonly ValueFlow? flow;
-    private Func<LocalReferenceExpression, bool> holds = static _ => true;
+    private readonly Lookup solved;
 
-    public ValueNames(ValueBody body, ReturnedNames? returned = null)
+    internal sealed record Lookup(object Function, Func<LocalReferenceExpression, bool> Holds, ValueFlow? Flow = null, Lookup? Caller = null);
+
+    public ValueNames(FlowGraphs flowGraphs, ValueBody body, ReturnedNames? returned = null)
     {
+        this.flowGraphs = flowGraphs;
         this.body = body;
         this.returned = returned ?? new ReturnedNames();
         Nodes = [.. BodyWalker.DescendantsAndSelf(body.Root)];
 
         foreach(var node in Nodes)
         {
-            written.UnionWith(Stores(node));
-            read.UnionWith(node is AssignmentExpression { IsCoalescing: false } ? [] : Stores(node));
+            foreach(var write in SourceWrite.Leaves(node))
+            {
+                _ = written.Add(write.Target);
+                if(write.OldRead is not null)
+                {
+                    _ = read.Add(write.Target);
+                }
+            }
         }
 
         if(body.Value is Parameter or LocalVariable)
@@ -45,22 +54,27 @@ internal sealed class ValueNames
             owners.Add(KeyOf(body.Value), body.Value);
         }
 
+        var initial = new Lookup(body.Root, static _ => true);
         bool named;
         do
         {
             named = false;
-            foreach(var (local, owner) in Nodes.SelectMany(Given))
+            foreach(var (local, owner) in Nodes.SelectMany(node => Given(node, initial)))
             {
                 named |= owner is not null && owners.TryAdd(KeyOf(local), owner);
             }
         }
         while(named);
 
-        if(owners.Count > 0 && Nodes.Any(node => Given(node).Any(given => IsTracked(given.Local) && (given.Owner is null || node is not (LocalDeclarationStatement or IsPatternExpression)))))
+        if(owners.Count > 0 && Nodes.Any(node => Given(node, initial).Any(given => IsTracked(given.Local) && (given.Owner is null || node is not (LocalDeclarationStatement or IsPatternExpression)))))
         {
-            flow = new ValueFlow(this, body);
+            var flow = new ValueFlow(flowGraphs, this, body);
             flow.Solve();
-            holds = flow.Holds;
+            solved = new Lookup(body.Root, flow.Holds, flow);
+        }
+        else
+        {
+            solved = initial;
         }
     }
 
@@ -69,16 +83,6 @@ internal sealed class ValueNames
     public static object KeyOf(object holder)
     {
         return (holder as LocalVariable)?.Parameter ?? holder;
-    }
-
-    public static IEnumerable<Expression> Stores(object node)
-    {
-        return node switch
-        {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
-            CompoundAssignmentExpression compound => [compound.Target],
-            _ => Exchanges.Written(node),
-        };
     }
 
     public bool Reads(object access)
@@ -93,41 +97,53 @@ internal sealed class ValueNames
 
     public bool IsReceiver(Expression? expression)
     {
-        return ValueOf(expression) is not null;
+        return ValueOf(expression, solved) is not null;
     }
 
     public bool IsPlace(Expression expression)
     {
-        return PlaceOf(expression) is not null;
+        return PlaceOf(expression, solved) is not null;
     }
 
-    public object? PlaceOf(Expression expression)
+    private object? PlaceOf(Expression expression, Lookup lookup)
     {
-        return Operands.Unwrapped(expression) switch
+        var named = Operands.Unwrapped(expression);
+        if(ReferenceEquals(named, body.Value) || ReferenceEquals(expression, body.Value))
         {
-            var named when ReferenceEquals(named, body.Value) || ReferenceEquals(expression, body.Value) => named,
-            ThisExpression or BackingFieldReferenceExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } => ValueOf(null),
-            LocalReferenceExpression local => IsPlace(local.Local) ? OwnerOf(local) : null,
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access => ValueOf(access.Receiver),
-            MemberAccessExpression { Member: PropertyResult { Property: { Setter.IsAuto: true, Modifiers.IsStatic: false } } } access => ValueOf(access.Receiver),
-            PropertyReferenceExpression { Property: { Setter.IsAuto: true, Modifiers.IsStatic: false } } => ValueOf(null),
-            var access => ReturnedBy(access),
+            return named;
+        }
+
+        return SourcePlace.Of(named) switch
+        {
+            { Self: true } or { Backing: not null } => ValueOf(null, lookup),
+            { Site: LocalReferenceExpression local } => IsPlace(local.Local) ? OwnerOf(local, lookup) : null,
+            { Field.Modifiers.IsStatic: false, Receiver: var receiver } => ValueOf(receiver, lookup),
+            { Property: { Setter.IsAuto: true, Modifiers.IsStatic: false }, Receiver: var receiver } => ValueOf(receiver, lookup),
+            _ => ReturnedBy(named, lookup),
         };
     }
 
     public object? NamedBy(Expression expression, bool byReference)
     {
-        return byReference ? PlaceOf(expression) : SharedOf(expression);
+        return NamedBy(expression, byReference, solved);
     }
 
-    public object? ReturnedBy(Expression access, bool byReference = true)
+    private object? NamedBy(Expression expression, bool byReference, Lookup lookup)
+    {
+        return byReference ? PlaceOf(expression, lookup) : SharedOf(expression, lookup);
+    }
+
+    public object? ReturnedBy(Expression access)
+    {
+        return ReturnedBy(access, solved);
+    }
+
+    private object? ReturnedBy(Expression access, Lookup lookup, bool byReference = true)
     {
         var (member, modifiers, receiver) = access switch
         {
-            MemberAccessExpression { Member: PropertyResult { Property: { } property } } read => ((object)property, property.Modifiers, read.Receiver),
-            PropertyReferenceExpression { Property: var property } => (property, property.Modifiers, null),
-            ExtensionPropertyAccessExpression { Property: var property } extension => (property, property.Modifiers, extension.Receiver),
-            IndexExpression { Indexer: { } indexer } index => (indexer, indexer.Modifiers, index.Receiver),
+            _ when AccessorSlot.Of(access) is { Property: { } property } slot => ((object)property, property.Modifiers, slot.Receiver),
+            _ when AccessorSlot.Of(access) is { Indexer: { } indexer } slot => (indexer, indexer.Modifiers, slot.Receiver),
             InvocationExpression { Method: { } method } call => (method, method.Modifiers, Operands.ReceiverOf(call)),
             _ => default,
         };
@@ -141,32 +157,32 @@ internal sealed class ValueNames
         var entered = ValueBody.Entered(member);
         if(member is Method nested && !ValueBody.IsMember(nested))
         {
-            var outer = holds;
-            var isChained = returning.Count > 0;
-            if(Under(reference => (!isChained || outer(reference)) && flow?.HoldsAt(access, reference) != false, () => ReturnedWithin(nested, byReference)) is { } captured)
+            if(Under(lookup, nested, access, byReference) is { } captured)
             {
                 return captured;
             }
         }
-        else if(entered is { } run && !modifiers.IsStatic && ValueOf(receiver) is { } owner && returned.OwnerIn(run, byReference) is not null)
+        else if(entered is { } run && !modifiers.IsStatic && ValueOf(receiver, lookup) is { } owner && returned.OwnerIn(flowGraphs, run, byReference) is not null)
         {
             return owner;
         }
 
-        return Handed(access).FirstOrDefault(lent => lent.Body is { } given && returned.OwnerIn(given, byReference) is not null).Owner
-            ?? (constrained && entered is { Root: var root } ? returned.OwnerIn(new ValueBody(root, ValueBody.Constrained, false), byReference) : null);
+        return Handed(access, lookup).FirstOrDefault(lent => lent.Body is { } given && returned.OwnerIn(flowGraphs, given, byReference) is not null).Owner
+            ?? (constrained && entered is { Root: var root } ? returned.OwnerIn(flowGraphs, new ValueBody(root, ValueBody.Constrained, false), byReference) : null);
     }
 
     public IEnumerable<(ValueBody? Body, object Owner, bool IsPlace)> Handed(object node)
+    {
+        return Handed(node, solved);
+    }
+
+    private IEnumerable<(ValueBody? Body, object Owner, bool IsPlace)> Handed(object node, Lookup lookup)
     {
         var (callee, arguments) = node switch
         {
             InvocationExpression { Signature: { } called } call => (called, call.Arguments),
             NewExpression { Constructor: { } constructor } creation => (constructor, creation.Arguments),
-            BinaryExpression { Operator: { } binary } expression => (binary, [expression.Left, expression.Right]),
-            UnaryExpression { Operator: { } unary } expression => (unary, [expression.Operand]),
-            CastExpression { Operator: { } conversion } expression => (conversion, [expression.Operand]),
-            ImplicitConversionExpression { Operator: { } conversion } expression => (conversion, [expression.Operand]),
+            _ when node is not CompoundAssignmentExpression && AppliedOperator.Of(node) is { } applied => (applied.Method, applied.Operands),
             _ => (null, []),
         };
 
@@ -177,38 +193,37 @@ internal sealed class ValueNames
 
         if(callee.ClrReceiver is { Direction: ByRefDirection.Ref } && Operands.ReceiverOf((InvocationExpression)node) is { } lending)
         {
-            foreach(var owner in Operands.Selected(lending).Select(PlaceOf).OfType<object>())
+            foreach(var owner in Operands.Selected(lending).Select(value => PlaceOf(value, lookup)).OfType<object>())
             {
                 yield return (null, owner, true);
             }
         }
 
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, callee.ParametersList))
         {
-            var slot = ValuePack.SlotOf(callee.ParametersList, arguments.Count, i);
-            if(slot < 0 || slot >= callee.ParametersList.Count || callee.ParametersList[slot].Modifier is { IsRef: true, IsReadonly: true })
+            if(input.Formal is null or { Modifier: { IsRef: true, IsReadonly: true } })
             {
                 continue;
             }
 
-            var isPlace = callee.ParametersList[slot].Modifier.IsRef;
-            if((isPlace ? PlaceOf(arguments[i]) : SharedOf(arguments[i])) is { } owner)
+            var isPlace = input.Modifier.IsRef;
+            if(NamedBy(input.Source, isPlace, lookup) is { } owner)
             {
-                yield return (ValueBody.Lent(callee, slot, isPlace), owner, isPlace);
+                yield return (ValueBody.Lent(callee, input.Ordinal, isPlace), owner, isPlace);
             }
         }
     }
 
-    public IEnumerable<(LocalVariable Local, object? Owner)> Given(object node)
+    public IEnumerable<(LocalVariable Local, object? Owner)> Given(object node, Lookup lookup)
     {
         return node switch
         {
-            LocalDeclarationStatement { Local: var local, Initializer: { } initial } => [(local, local.IsRef ? PlaceOf(initial) : SharedOf(initial))],
-            RefRebindStatement { Local: { } reference, Source: var source } => [(reference, PlaceOf(source))],
-            AssignmentExpression assignment => Stored(Deconstructions.Pairs(assignment)),
-            IsPatternExpression { Pattern.Binding: { } bound, Scrutinee: var tested } => [(bound, SharedOf(tested))],
-            InvocationExpression { Parameters: { } parameters } call => Filled(call.Arguments, parameters),
-            _ => Stored(Exchanges.Stores(node)),
+            LocalDeclarationStatement { Local: var local, Initializer: { } initial } => [(local, NamedBy(initial, local.IsRef, lookup))],
+            RefRebindStatement when SourceBinding.Of(node) is { } binding => [(binding.Local, PlaceOf(binding.Source, lookup))],
+            AssignmentExpression assignment => Stored(Deconstructions.Pairs(assignment), lookup),
+            IsPatternExpression { Pattern.Binding: { } bound, Scrutinee: var tested } => [(bound, SharedOf(tested, lookup))],
+            InvocationExpression { Parameters: not null } call => Filled(call),
+            _ => Stored(SourceWrite.ExchangePairs(node), lookup),
         };
     }
 
@@ -217,57 +232,56 @@ internal sealed class ValueNames
         return owners.ContainsKey(KeyOf(local)) && !(body is { IsPlace: true, Value: LocalVariable { IsRef: false } } && ReferenceEquals(KeyOf(local), KeyOf(body.Value)));
     }
 
-    public T Under<T>(Func<LocalReferenceExpression, bool> held, Func<T> read)
+    public object? SharedOf(Expression expression, Lookup lookup)
     {
-        var outer = holds;
-        holds = held;
-        try
-        {
-            return read();
-        }
-        finally
-        {
-            holds = outer;
-        }
+        return OwnedTypes.IsStructStorage(Operands.Unwrapped(expression).Type) ? null : ValueOf(expression, lookup);
     }
 
-    public object? SharedOf(Expression expression)
-    {
-        return OwnedTypes.IsStructStorage(Operands.Unwrapped(expression).Type) ? null : ValueOf(expression);
-    }
-
-    private object? ValueOf(Expression? expression)
+    private object? ValueOf(Expression? expression, Lookup lookup)
     {
         return expression is null ? body.Value is null ? body.Root : null
-            : ConstrainedBy(expression.Type) ?? Operands.Selected(expression).Select(SelectedValue).FirstOrDefault(owner => owner is not null);
+            : ConstrainedBy(expression.Type) ?? Operands.Selected(expression).Select(value => SelectedValue(value, lookup)).FirstOrDefault(owner => owner is not null);
     }
 
-    private object? SelectedValue(Expression expression)
+    private object? SelectedValue(Expression expression, Lookup lookup)
     {
         return ConstrainedBy(expression.Type) ?? expression switch
         {
-            ThisExpression => ValueOf(null),
-            LocalReferenceExpression local => !IsPlace(local.Local) || OwnedTypes.IsStructStorage(local.Local.Type) ? OwnerOf(local) : null,
-            AsyncExpression started => ValueOf(started.Operand),
-            AssignmentExpression stored => SharedOf(stored.Value) ?? (stored.IsCoalescing ? SharedOf(stored.Target) : null),
-            _ when TaskResult.Dropped(expression) is { } task => ValueOf(task),
-            _ when !OwnedTypes.IsValueHolder(expression.Type) => ReturnedBy(expression, byReference: false),
-            FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => PlaceOf(expression),
-            _ => ReturnedBy(expression),
+            ThisExpression => ValueOf(null, lookup),
+            LocalReferenceExpression local => !IsPlace(local.Local) || OwnedTypes.IsStructStorage(local.Local.Type) ? OwnerOf(local, lookup) : null,
+            AsyncExpression started => ValueOf(started.Operand, lookup),
+            AssignmentExpression stored => SharedOf(stored.Value, lookup) ?? (stored.IsCoalescing ? SharedOf(stored.Target, lookup) : null),
+            _ when TaskResult.Dropped(expression) is { } task => ValueOf(task, lookup),
+            _ when !OwnedTypes.IsValueHolder(expression.Type) => ReturnedBy(expression, lookup, byReference: false),
+            _ when SourcePlace.Of(expression) is { Field: not null } or { Backing: not null } => PlaceOf(expression, lookup),
+            _ => ReturnedBy(expression, lookup),
         };
     }
 
-    private object? ReturnedWithin(Method function, bool byReference)
+    private object? Under(Lookup caller, Method function, Expression access, bool byReference)
     {
         var declaration = function.SourceDeclaration ?? function;
-        if(declaration.Body is not { } run || !returning.Add(declaration))
+        if(declaration.Body is not { } run)
         {
             return null;
         }
 
-        var owner = BodyWalker.Returned(run, byReference).Select(value => NamedBy(value, byReference)).FirstOrDefault(named => named is not null);
-        _ = returning.Remove(declaration);
-        return owner;
+        for(var current = caller; current.Caller is not null; current = current.Caller)
+        {
+            if(ReferenceEquals(current.Function, declaration))
+            {
+                return null;
+            }
+        }
+
+        // A step's state describes its own locals. Only restrictions from enclosing returns also apply inside the callee.
+        bool held(LocalReferenceExpression reference)
+        {
+            return (caller.Caller is null || caller.Holds(reference)) && caller.Flow?.HoldsAt(access, reference) != false;
+        }
+
+        var inner = new Lookup(declaration, held, caller.Flow, caller);
+        return BodyWalker.Returned(run, byReference).Select(value => NamedBy(value, byReference, inner)).FirstOrDefault(named => named is not null);
     }
 
     private object? ConstrainedBy(IMistType type)
@@ -280,21 +294,20 @@ internal sealed class ValueNames
         return body.Value is { } value && ReferenceEquals(KeyOf(local), KeyOf(value)) ? body.IsPlace : local.IsRef;
     }
 
-    private object? OwnerOf(LocalReferenceExpression reference)
+    private object? OwnerOf(LocalReferenceExpression reference, Lookup lookup)
     {
-        return owners.TryGetValue(KeyOf(reference.Local), out var owner) && holds(reference) ? owner : null;
+        return owners.TryGetValue(KeyOf(reference.Local), out var owner) && lookup.Holds(reference) ? owner : null;
     }
 
-    private IEnumerable<(LocalVariable, object?)> Stored(IEnumerable<(Expression Target, Expression Value)> stores)
+    private IEnumerable<(LocalVariable, object?)> Stored(IEnumerable<(Expression Target, Expression Value)> stores, Lookup lookup)
     {
         return stores.Where(store => store.Target is LocalReferenceExpression { Local.IsRef: false })
-            .Select(store => (((LocalReferenceExpression)store.Target).Local, SharedOf(store.Value)));
+            .Select(store => (((LocalReferenceExpression)store.Target).Local, SharedOf(store.Value, lookup)));
     }
 
-    private static IEnumerable<(LocalVariable, object?)> Filled(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
+    private static IEnumerable<(LocalVariable, object?)> Filled(InvocationExpression call)
     {
-        return arguments.Zip(parameters)
-            .Where(pair => pair.Second.Modifier.Direction is ByRefDirection.Out && pair.First is LocalReferenceExpression { Local.IsRef: false })
-            .Select(pair => (((LocalReferenceExpression)pair.First).Local, (object?)null));
+        return ArgumentInput.Outputs(call).OfType<LocalReferenceExpression>().Where(reference => !reference.Local.IsRef)
+            .Select(reference => (reference.Local, (object?)null));
     }
 }

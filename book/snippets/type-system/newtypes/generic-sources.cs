@@ -1,173 +1,136 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Box<T>
-{
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private T item;
-
-    public Box(T item)
-    {
-        MistǀReceiver<T>.Rebind(ref this.item, item);
-    }
-
-    public T Get()
-    {
-        return this.item;
-    }
-
-    public Box<T> Again()
-    {
-        return new Box<T>(this.item);
-    }
-
-    public Box<string> Label()
-    {
-        return new Box<string>($"<{MistInvariant.Text(this.item)}>");
-    }
-}
-
-internal class IntBox
-{
-    private int item;
-
-    public IntBox(int item)
-    {
-        this.item = default(int);
-        this.item = item;
-    }
-
-    public int Get()
-    {
-        return this.item;
-    }
-
-    public IntBox Again()
-    {
-        return new IntBox(this.item);
-    }
-
-    public Box<string> Label()
-    {
-        return new Box<string>(System.FormattableString.Invariant($"<{this.item}>"));
-    }
-
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator Box<int>?(IntBox? value)
-    {
-        if(value is null)
-        {
-            return null;
-        }
-
-        var copy = (Box<int>)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Box<int>));
-        __Snippet_Box_Access<int>.__item(copy) = __Snippet_IntBox_item(value);
-        return copy;
-    }
-
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
-    private static extern ref int __Snippet_IntBox_item(IntBox target);
-
-    private static class __Snippet_Box_Access<T>
-    {
-        [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
-        public static extern ref T __item(Box<T> target);
-    }
-
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator IntBox?(Box<int>? value)
-    {
-        if(value is null)
-        {
-            return null;
-        }
-
-        var copy = (IntBox)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(IntBox));
-        __Snippet_IntBox_item(copy) = __Snippet_Box_Access<int>.__item(value);
-        return copy;
-    }
-}
-
-internal class Boxed<T>
-{
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private T item;
-
-    public Boxed(T item)
-    {
-        MistǀReceiver<T>.Rebind(ref this.item, item);
-    }
-
-    public T Get()
-    {
-        return this.item;
-    }
-
-    public Boxed<T> Again()
-    {
-        return new Boxed<T>(this.item);
-    }
-
-    public Boxed<string> Label()
-    {
-        return new Boxed<string>($"<{MistInvariant.Text(this.item)}>");
-    }
-
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator Box<T>?(Boxed<T>? value)
-    {
-        if(value is null)
-        {
-            return null;
-        }
-
-        var copy = (Box<T>)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Box<T>));
-        __Snippet_Boxed_1__Snippet_Box_Access<T>.__item(copy) = __Snippet_Boxed_item(value);
-        return copy;
-    }
-
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
-    private static extern ref T __Snippet_Boxed_item(Boxed<T> target);
-
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator Boxed<T>?(Box<T>? value)
-    {
-        if(value is null)
-        {
-            return null;
-        }
-
-        var copy = (Boxed<T>)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Boxed<T>));
-        __Snippet_Boxed_item(copy) = __Snippet_Boxed_1__Snippet_Box_Access<T>.__item(value);
-        return copy;
-    }
-}
-
-file static class __Snippet_Boxed_1__Snippet_Box_Access<T>
-{
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
-    public static extern ref T __item(Box<T> target);
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         IntBox box = new IntBox(5);
         IntBox again = box.Again();
-        Box<string> label = box.Label();
-        Boxed<bool> boxed = new Boxed<bool>(true);
-        Boxed<string> relabelled = boxed.Label();
-        System.Console.WriteLine(System.FormattableString.Invariant($"again={again.Get()} label={label.Get()} relabelled={relabelled.Get()}"));
+        Box_Of_String label = box.Label();
+        Boxed_Of_Boolean boxed = new Boxed_Of_Boolean(true);
+        Boxed_Of_String relabelled = boxed.Label();
+        string t6 = MistText.Format(again.Get());
+        string t8 = label.Get();
+        string t10 = relabelled.Get();
+        Console.WriteLine(((((("again=" + t6) + " label=") + t8) + " relabelled=") + t10));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+internal class IntBox
+{
+    private int item;
+    public IntBox(int item)
+    {
+        this.item = item;
+    }
+    public int Get()
+    {
+        return this.item;
+    }
+    public IntBox Again()
+    {
+        return new IntBox(this.item);
+    }
+    public Box_Of_String Label()
+    {
+        return new Box_Of_String((("<" + MistText.Format(this.item)) + ">"));
+    }
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator Box_Of_Int32?(IntBox? value)
+    {
+        if ((value is null))
+        {
+            return default(Box_Of_Int32);
+        }
+        return new Box_Of_Int32(default(System.ValueTuple), value.item);
+    }
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator IntBox?(Box_Of_Int32? value)
+    {
+        if ((value is null))
+        {
+            return default(IntBox);
+        }
+        return new IntBox(default(System.ValueTuple), value.__copy_item);
+    }
+    internal IntBox(System.ValueTuple arg0, int arg1)
+    {
+        this.item = arg1;
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Box_Of_String
+{
+    private string item;
+    public Box_Of_String(string item)
+    {
+        this.item = item;
+    }
+    public string Get()
+    {
+        return this.item;
+    }
+    internal string __copy_item
+    {
+        get
+        {
+            return this.item;
+        }
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Box_Of_Int32
+{
+    private int item;
+    internal int __copy_item
+    {
+        get
+        {
+            return this.item;
+        }
+    }
+    public Box_Of_Int32()
     {
     }
-
-    public static Program __CreateDefault()
+    internal Box_Of_Int32(System.ValueTuple arg0, int arg1)
     {
-        return new Program();
+        this.item = arg1;
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal class Boxed_Of_Boolean
+{
+    private bool item;
+    public Boxed_Of_Boolean(bool item)
+    {
+        this.item = item;
+    }
+    public Boxed_Of_String Label()
+    {
+        return new Boxed_Of_String((("<" + MistText.Format(this.item)) + ">"));
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal class Boxed_Of_String
+{
+    private string item;
+    public Boxed_Of_String(string item)
+    {
+        this.item = item;
+    }
+    public string Get()
+    {
+        return this.item;
     }
 }

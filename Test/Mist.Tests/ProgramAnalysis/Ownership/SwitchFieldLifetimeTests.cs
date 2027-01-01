@@ -155,20 +155,18 @@ public sealed class SwitchFieldLifetimeTests
             Arm(Any(slots.Engine), HandBuiltModel.Literal(slots.Int32, 1L)));
         _ = c.Static("Outer", [], new LocalDeclarationStatement(new LocalVariable("n", slots.Int32), choice));
 
-        using(FlowGraphs.Enter(slots.Model.Model))
-        {
-            Assert.Same(made, c.Results(_ => Promise.None).SwitchFieldOwner(choice));
-            Assert.NotEmpty(LentValues.HeldReceivers(Run(choice)));
-            Assert.Empty(LentValues.Within(choice));
-            Assert.Empty(LentValues.Initializing(choice));
-            Assert.Empty(LentValues.InitializerReceivers(choice));
-        }
+        var graphs = new FlowGraphs(slots.Model.Model);
+        Assert.Same(made, c.Results(_ => Promise.None, graphs).SwitchFieldOwner(choice));
+        Assert.NotEmpty(LentValues.HeldReceivers(graphs, Run(choice)));
+        Assert.Empty(LentValues.Within(graphs, choice));
+        Assert.Empty(LentValues.Initializing(graphs, choice));
+        Assert.Empty(LentValues.InitializerReceivers(graphs, choice));
     }
 
     private BodyFindings Check(Block body)
     {
         var view = patterns.U.View(body);
-        return BodyCheck.Check(new CheckedBody(body, [body], Holder.Owner) { Body = body }, view.Signatures, view.Clones);
+        return BodyCheck.Check(new FlowGraphs(), new CheckedBody(body, [body], Holder.Owner) { Body = body }, view.Signatures, view.Clones);
     }
 
     private LiteralExpression Number()

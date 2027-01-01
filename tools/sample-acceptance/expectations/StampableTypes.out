@@ -17,4 +17,7 @@ newtype.Items=0,80
 struct.Items=Idle,0,0
 generic.Items=Idle,0,0
 genericStack.Enum=Active
+stamped sizes: heap=4 stack=4 readonly=4
+stamped sizes: heap=6 stack=6 readonly=6
+stack length=2 calls=1 updated=9 blank 0 0
 === Stampable Types Done ===

@@ -1,28 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Counter
-{
-    public int Value;
-
-    public Counter(int value)
-    {
-        this.Value = default(int);
-        this.Value = value;
-    }
-
-    public void Increment()
-    {
-        this.Value = this.Value + 1;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Counter({this.Value})");
-    }
-}
-
 public class SharedReferenceDemo
 {
     public static void Main()
@@ -30,15 +8,28 @@ public class SharedReferenceDemo
         Counter c1 = new Counter(10);
         Counter c2 = c1;
         c2.Increment();
-        System.Console.WriteLine($"c1={c1.Describe()}, c2={c2.Describe()}");
+        string t3 = c1.Describe();
+        string t5 = c2.Describe();
+        Console.WriteLine(((("c1=" + t3) + ", c2=") + t5));
     }
+}
 
-    public SharedReferenceDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Counter
+{
+    public int Value;
+    public Counter(int value)
     {
+        this.Value = value;
     }
-
-    public static SharedReferenceDemo __CreateDefault()
+    public void Increment()
     {
-        return new SharedReferenceDemo();
+        int t2 = (this.Value + 1);
+        this.Value = t2;
+    }
+    public string Describe()
+    {
+        return (("Counter(" + MistText.Format(this.Value)) + ")");
     }
 }

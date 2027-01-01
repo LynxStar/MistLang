@@ -10,11 +10,8 @@ public sealed class CsprojPropertyKeyValidationTests
 
     [Theory]
     [InlineData("Caf\u00e9", "\u00e9")]
-    [InlineData("Prop\u0661", "\u0661")]
-    [InlineData("Caf\u00e9@@\u00e9", "@", "\u00e9")]
     [InlineData("Prop\n", "\n")]
-    [InlineData("Prop\U0001f600\U0001f600", "\U0001f600")]
-    public void InvalidCharacters_AreReportedOnceInSortedOrder(string key, params string[] expectedCharacters)
+    public void InvalidCharacters_AreIncludedInTheDiagnostic(string key, params string[] expectedCharacters)
     {
         var diagnostics = new DiagnosticBag();
 

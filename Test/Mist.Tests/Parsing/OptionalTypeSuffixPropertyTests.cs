@@ -6,8 +6,7 @@ using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -52,9 +51,6 @@ public sealed class TypePositionScenario
 
 public sealed class OptionalTypeSuffixPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     private static readonly string[] PrimitiveTypes =
         ["int", "string", "bool", "float", "double", "long", "short", "byte", "char", "decimal"];
 
@@ -104,30 +100,9 @@ public sealed class OptionalTypeSuffixPropertyTests
         return gen.ToArbitrary();
     }
 
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
-    }
-
     private static TypeReferenceNode GetVariableTypeRef(string source)
     {
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
         var typeDecl = (BodyTypeTypeDeclarationNode)cu.GetTypes()[0];
         var methodMember = (MethodMemberMemberDeclarationNode)typeDecl.TypeBody.Members[0];
         var block = methodMember.Method.Body.GetBlock()
@@ -143,6 +118,7 @@ public sealed class OptionalTypeSuffixPropertyTests
     // **Validates: Requirements 1.1, 1.2**
     // ═══════════════════════════════════════════════════════════════════════
 
+    [Trait("Tier", "2")]
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(OptionalTypeSuffixPropertyTests) })]
     public Property OptionalSuffix_SetsOptionalField(OptionalTypeSuffixScenario scenario)
     {
@@ -172,13 +148,11 @@ public sealed class OptionalTypeSuffixPropertyTests
     // **Validates: Requirements 1.4**
     // ═══════════════════════════════════════════════════════════════════════
 
+    [Trait("Tier", "2")]
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(OptionalTypeSuffixPropertyTests) })]
     public Property OptionalSuffix_ParsesInAllTypePositions(TypePositionScenario scenario)
     {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", scenario.Source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(scenario.Source, "test.mist");
 
         var errors = bag.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -196,6 +170,7 @@ public sealed class OptionalTypeSuffixPropertyTests
     // **Validates: Requirements 1.6**
     // ═══════════════════════════════════════════════════════════════════════
 
+    [Trait("Tier", "2")]
     [Theory]
     [InlineData("int")]
     [InlineData("string")]
@@ -212,6 +187,7 @@ public sealed class OptionalTypeSuffixPropertyTests
         _ = Assert.NotNull(primitiveRef.Optional);
     }
 
+    [Trait("Tier", "2")]
     [Theory]
     [InlineData("int", "string")]
     [InlineData("bool", "int")]
@@ -228,6 +204,7 @@ public sealed class OptionalTypeSuffixPropertyTests
         _ = Assert.NotNull(primSingle.Optional);
     }
 
+    [Trait("Tier", "2")]
     [Theory]
     [InlineData("MyClass")]
     [InlineData("Foo")]
@@ -248,9 +225,10 @@ public sealed class OptionalTypeSuffixPropertyTests
     //
     // The lexer tokenizes `??` as one QUESTION_QUESTION token, which the grammar's
     // `optional:QUESTION?` field cannot match, so `T??` never sets the optional field. A
-    // double optional such as `(T?)?` is diagnosed by the semantic model builder instead.
+    // double optional such as `(T?)?` parses, and program analysis refuses it (MIST0213).
     // ═══════════════════════════════════════════════════════════════════════
 
+    [Trait("Tier", "2")]
     [Theory]
     [InlineData("int")]
     [InlineData("string")]
@@ -265,6 +243,7 @@ public sealed class OptionalTypeSuffixPropertyTests
         Assert.Equal("?", primRefOptional.Optional!.Value.Lexeme);
     }
 
+    [Trait("Tier", "2")]
     [Theory]
     [InlineData("int")]
     [InlineData("string")]
@@ -275,8 +254,7 @@ public sealed class OptionalTypeSuffixPropertyTests
     {
         var source = $"{typeName}??";
         var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
+        var tokens = LexedText.Scan(sourceText, new DiagnosticBag());
 
         var questionTokens = tokens.DefaultChannelTokens
             .Where(t => t.Lexeme is "??" or "?")

@@ -1,9 +1,6 @@
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -15,8 +12,8 @@ public sealed class ExpressionFormPrintingTests
     {
         const string source = "class Probe { public int Count { get; private init => Store(value); } }";
 
-        var printed = MistPrettyPrinter.Print(Parse(source), source);
-        var accessor = Assert.Single(Descendants(Parse(printed)).OfType<ExpressionInitAccessorAccessorDeclarationNode>());
+        var printed = MistPrettyPrinter.Print(ParsedSyntax.ParseFileOrFail(source, "probe.mist"), source);
+        var accessor = Assert.Single(Descendants(ParsedSyntax.ParseFileOrFail(printed, "probe.mist")).OfType<ExpressionInitAccessorAccessorDeclarationNode>());
 
         Assert.Contains("private init => Store(value);", printed, StringComparison.Ordinal);
         _ = Assert.IsType<PrivateModifierModifierNode>(accessor.AccessorModifier);
@@ -29,22 +26,12 @@ public sealed class ExpressionFormPrintingTests
     {
         var source = $"class Probe {{ void Run() {{ for({initializer}; {condition}; i = i + 1) {{ }} }} }}";
 
-        var printed = MistPrettyPrinter.Print(Parse(source), source);
-        var loop = Assert.Single(Descendants(Parse(printed)).OfType<ForStatementNode>());
+        var printed = MistPrettyPrinter.Print(ParsedSyntax.ParseFileOrFail(source, "probe.mist"), source);
+        var loop = Assert.Single(Descendants(ParsedSyntax.ParseFileOrFail(printed, "probe.mist")).OfType<ForStatementNode>());
 
         Assert.Contains($"for ({initializer}; {condition}; i = i + 1)", printed, StringComparison.Ordinal);
         _ = Assert.IsType<ForInitializerExpressionForInitializerNode>(loop.Initializer);
         Assert.Equal(condition.Length == 0, loop.Condition is null);
-    }
-
-    private static Storm.Runtime.SyntaxNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var result = new MistParser().Parse(new MistLexer().Lex(new SourceText("probe.mist", source), diagnostics), diagnostics);
-
-        Assert.DoesNotContain(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-
-        return Assert.IsAssignableFrom<Storm.Runtime.SyntaxNode>(result.Root);
     }
 
     private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)

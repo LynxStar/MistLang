@@ -35,7 +35,7 @@ internal static partial class OperatorBinder
     private static Expression FlagOperand(Expression operand, BindingContext ctx, BuilderContext context)
     {
         return operand is UnresolvedExpression { Node: IdentifierExpressionPrimaryNode { Name.Lexeme: var name } node }
-            && ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node)) is EnumMemberResult { DeclaringType: var type }
+            && ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node, context.Diagnostics)) is EnumMemberResult { DeclaringType: var type }
             ? PostfixBinder.BindMemberAccess(node, new TypeReferenceExpression(node, type), name, ctx, context) : operand;
     }
 

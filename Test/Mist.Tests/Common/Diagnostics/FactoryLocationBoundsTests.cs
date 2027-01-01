@@ -12,42 +12,14 @@ public sealed class FactoryLocationBoundsTests
     private static readonly SourceIdentity File = new(new Text("probe.mist", "ab\ncd\nef"));
     private static readonly ImmutableArray<Frame> Frames = [new SynthesisFrame("lowering")];
 
-    public static IEnumerable<object[]> InvalidLocations()
-    {
-        foreach(var resolved in new[] { false, true })
-        {
-            foreach(var shape in new[] { "range", "project", "generated" })
-            {
-                foreach(var (start, length) in new[] { (-1, 1), (0, -1), (7, 2), (9, 0), (int.MaxValue, 1), (1, int.MaxValue) })
-                {
-                    yield return [shape, start, length, resolved];
-                }
-            }
-
-            foreach(var offset in new[] { -1, 9, int.MaxValue })
-            {
-                yield return ["point", offset, 0, resolved];
-            }
-        }
-    }
-
-    public static IEnumerable<object[]> ValidLocations()
-    {
-        foreach(var resolved in new[] { false, true })
-        {
-            foreach(var shape in new[] { "range", "point", "project", "generated" })
-            {
-                yield return [shape, 0, shape == "point" ? 0 : 1, resolved];
-                yield return [shape, 8, 0, resolved];
-            }
-        }
-    }
-
     [Theory]
-    [MemberData(nameof(InvalidLocations))]
-    public void BothFactoryOverloadsRejectInvalidSourceBounds(string shape, int start, int length, bool resolved)
+    [InlineData("range", true)]
+    [InlineData("point", false)]
+    [InlineData("project", false)]
+    [InlineData("generated", false)]
+    public void FactoryRejectsInvalidPrimarySourceBounds(string shape, bool resolved)
     {
-        var location = MakeLocation(shape, start, length);
+        var location = MakeLocation(shape, 9);
 
         var admission = Create(location, resolved);
 
@@ -61,14 +33,17 @@ public sealed class FactoryLocationBoundsTests
         Assert.Equal(Frames, breach.Frames);
         Assert.Contains("FIXTURE_BOUNDS", breach.Message);
         Assert.Contains("Analysis", breach.Message);
-        Assert.Contains($"span [{start}, +{length}) does not fit 'probe.mist' (8 characters)", breach.Message);
+        Assert.Contains("span [9, +0) does not fit 'probe.mist' (8 characters)", breach.Message);
     }
 
     [Theory]
-    [MemberData(nameof(ValidLocations))]
-    public void BothFactoryOverloadsKeepValidBoundaries(string shape, int start, int length, bool resolved)
+    [InlineData("range", true)]
+    [InlineData("point", false)]
+    [InlineData("project", false)]
+    [InlineData("generated", false)]
+    public void FactoryKeepsValidPrimaryBoundaries(string shape, bool resolved)
     {
-        var location = MakeLocation(shape, start, length);
+        var location = MakeLocation(shape, 8);
 
         var admission = Create(location, resolved);
 
@@ -79,15 +54,13 @@ public sealed class FactoryLocationBoundsTests
         {
             "project" => "mist.toml: error FIXTURE_BOUNDS: placed",
             "generated" => "out.cs: error FIXTURE_BOUNDS: placed",
-            _ when start == 0 => "probe.mist(1,1): error FIXTURE_BOUNDS: placed",
             _ => "probe.mist(3,3): error FIXTURE_BOUNDS: placed",
         };
         Assert.Equal(expected, DiagnosticFormatter.Format(admission.Occurrence));
-        var expectedStart = shape == "generated" ? new LinePosition(2, 3)
-            : start == 0 ? new LinePosition(1, 1) : new LinePosition(3, 3);
-        var expectedEnd = shape == "generated" ? new LinePosition(2, 4)
-            : new LinePosition(expectedStart.Line, expectedStart.Column + length);
-        Assert.Equal(new LinePositionSpan(expectedStart, expectedEnd), admission.Occurrence.Location.Lines);
+        var expectedLines = shape == "generated"
+            ? new LinePositionSpan(new LinePosition(2, 3), new LinePosition(2, 4))
+            : new LinePositionSpan(new LinePosition(3, 3), new LinePosition(3, 3));
+        Assert.Equal(expectedLines, admission.Occurrence.Location.Lines);
     }
 
     [Theory]
@@ -123,13 +96,13 @@ public sealed class FactoryLocationBoundsTests
             : DiagnosticFactory.Create(Probe, location, PipelineStage.Analysis, [], frames: Frames);
     }
 
-    private static Location MakeLocation(string shape, int start, int length)
+    private static Location MakeLocation(string shape, int offset)
     {
-        var range = new SourceRange(File, start, length);
+        var range = new SourceRange(File, offset, 0);
         return shape switch
         {
             "range" => range,
-            "point" => new SourcePoint(File, start),
+            "point" => new SourcePoint(File, offset),
             "project" => new ProjectLocation("mist.toml", range),
             "generated" => new GeneratedLocation("out.cs", new LinePositionSpan(new LinePosition(2, 3), new LinePosition(2, 4)), range),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),

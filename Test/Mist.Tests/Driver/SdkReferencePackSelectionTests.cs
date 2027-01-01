@@ -36,22 +36,14 @@ public sealed class SdkReferencePackSelectionTests : IDisposable
         Assert.Null(SdkDiscovery.FindHighestVersionRefPath(root, "net10.0"));
     }
 
-    [Fact]
-    public void APackOfAnotherMajor_IsPassedOver_EvenWhenItHoldsTheTfmFolder()
+    [Theory]
+    [InlineData("10.0.5", "11.0.0", "9.0.20")]
+    [InlineData("10.0.1", "10.0.2-rc.1.25451.107", "latest")]
+    public void ReferencePackSelection_SkipsIneligibleVersions(string eligible, string firstIneligible, string secondIneligible)
     {
-        var expected = AddCorePack("10.0.5", "net10.0");
-        _ = AddCorePack("11.0.0", "net10.0");
-        _ = AddCorePack("9.0.20", "net10.0");
-
-        Assert.Equal(expected, SdkDiscovery.FindHighestVersionRefPath(root, "net10.0"));
-    }
-
-    [Fact]
-    public void AFolderNotNamedAsAVersion_IsPassedOver()
-    {
-        var expected = AddCorePack("10.0.1", "net10.0");
-        _ = AddCorePack("10.0.2-rc.1.25451.107", "net10.0");
-        _ = AddCorePack("latest", "net10.0");
+        var expected = AddCorePack(eligible, "net10.0");
+        _ = AddCorePack(firstIneligible, "net10.0");
+        _ = AddCorePack(secondIneligible, "net10.0");
 
         Assert.Equal(expected, SdkDiscovery.FindHighestVersionRefPath(root, "net10.0"));
     }

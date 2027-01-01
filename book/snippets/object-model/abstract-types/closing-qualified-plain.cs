@@ -1,54 +1,48 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface INamed<T>
-{
-    string Name();
-}
-
-public class Mixed : INamed<int>, INamed<string>
-{
-    public string Nameǀǀ0()
-    {
-        return "plain";
-    }
-
-    public string __Name_Mixed0()
-    {
-        return "qualified for int";
-    }
-
-    string INamed<int>.Name() => this.__Name_Mixed0();
-
-    public Mixed()
-    {
-    }
-
-    public static Mixed __CreateDefault()
-    {
-        return new Mixed();
-    }
-
-    string INamed<string>.Name() => this.Nameǀǀ0();
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Mixed mixed = new Mixed();
-        INamed<int> ints = mixed;
-        INamed<string> strings = mixed;
-        System.Console.WriteLine($"{mixed.Nameǀǀ0()}, {ints.Name()}, {strings.Name()}");
+        INamed_Of_Int32 ints = ((INamed_Of_Int32)mixed);
+        INamed_Of_String strings = ((INamed_Of_String)mixed);
+        string t2 = mixed.Name();
+        string t4 = ints.Name();
+        string t6 = strings.Name();
+        Console.WriteLine(((((t2 + ", ") + t4) + ", ") + t6));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Mixed : INamed_Of_Int32, INamed_Of_String
+{
+    public string Name()
     {
+        return "plain";
     }
+    internal string Name__1()
+    {
+        return "qualified for int";
+    }
+    string INamed_Of_Int32.Name()
+    {
+        return this.Name__1();
+    }
+}
 
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
+#nullable enable annotations
+namespace Snippet;
+public interface INamed_Of_Int32
+{
+    public string Name();
+}
+
+#nullable enable annotations
+namespace Snippet;
+public interface INamed_Of_String
+{
+    public string Name();
 }

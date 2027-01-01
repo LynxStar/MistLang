@@ -49,4 +49,5 @@ tag=copied is-Caption=True is-Subtitle=False
 shelf=own=u own=u 1,u 1,u | own=7 own=7 1,7 1,7 rack=r,2 r,2
 --- Optional newtype to optional source ---
 absent=absent held=GBP,9
+private copy=42 original=10 constructions=1 point=(8, 6)
 === Newtype Clones Done ===

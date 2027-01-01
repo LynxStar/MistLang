@@ -1,6 +1,6 @@
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Generated;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.Tests.Helpers;
-using SourceSpan = Storm.Runtime.SourceSpan;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Semantics;
@@ -27,7 +26,7 @@ public sealed class ExtensionFallbackTests
     [Fact]
     public void ACallTheMostSpecificBlocksAnswerIsBoundOnceHoweverDeepItIsNested()
     {
-        _ = Nested(0, _ => true);
+        _ = Nested(0, fragments.Binding, fragments.Builder, _ => true);
 
         Assert.Equal(Depth, bindings);
     }
@@ -35,7 +34,7 @@ public sealed class ExtensionFallbackTests
     [Fact]
     public void CallsOnlyALessSpecificBlockAnswersDoNotDoubleWithEachLevel()
     {
-        _ = Nested(0, widened => widened);
+        _ = Nested(0, fragments.Binding, fragments.Builder, widened => widened);
 
         Assert.InRange(bindings, 2 * Depth, Depth * Depth);
     }
@@ -43,7 +42,7 @@ public sealed class ExtensionFallbackTests
     [Fact]
     public void CallsNothingAnswersDoNotDoubleWithEachLevel()
     {
-        _ = Nested(0, _ => false);
+        _ = Nested(0, fragments.Binding, fragments.Builder, _ => false);
 
         Assert.InRange(bindings, 2 * Depth, Depth * Depth);
     }
@@ -65,7 +64,7 @@ public sealed class ExtensionFallbackTests
             fragments.Binding.Scope = scope;
             var widest = 0;
 
-            _ = Bind(0, group =>
+            _ = Bind(0, fragments.Binding, fragments.Builder, (group, _, _) =>
             {
                 widest = group.Candidates.Count;
                 return ReferenceEquals(type, number) || widest > 1;
@@ -81,7 +80,7 @@ public sealed class ExtensionFallbackTests
     [InlineData("a.Put()", 4)]
     public void ALocalTheCallDoesNotNameLeavesItsAnswerStanding(string written, int expected)
     {
-        calls[0].Parent = new PostfixNode { Span = new SourceSpan(0, written.Length), Origin = new ParsedOrigin(new SourceText("call.mist", written)) };
+        calls[0].Parent = ParsedSyntax.Postfix(written);
 
         foreach(var type in new[] { "Int32", "String" })
         {
@@ -89,7 +88,7 @@ public sealed class ExtensionFallbackTests
             var scope = new BodyScope(enclosing);
             scope.DeclareLocal(new LocalVariable("a", fragments.Built.Type(type)), calls[0], fragments.Diagnostics);
             fragments.Binding.Scope = scope;
-            _ = Bind(0, group => group.Candidates.Count > 1);
+            _ = Bind(0, fragments.Binding, fragments.Builder, (group, _, _) => group.Candidates.Count > 1);
             fragments.Binding.Scope = enclosing;
         }
 
@@ -103,10 +102,10 @@ public sealed class ExtensionFallbackTests
     {
         var inner = fragments.Built.Type("Int32");
 
-        _ = Bind(0, group =>
+        _ = Bind(0, fragments.Binding, fragments.Builder, (group, _, builder) =>
         {
-            fragments.Builder.ProgramModel.OptionalApplications.Record(inner, calls[0]);
-            fragments.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.GlobalUsingUndefinedNamespace, calls[0], null, new NameValue("Missing"), new NameValue("Probe"));
+            builder.ProgramModel.OptionalApplications.Record(inner, calls[0]);
+            builder.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.GlobalUsingUndefinedNamespace, calls[0], null, new NameValue("Missing"), new NameValue("Probe"));
             return !lessSpecific || group.Candidates.Count > 1;
         });
 
@@ -119,9 +118,9 @@ public sealed class ExtensionFallbackTests
     [InlineData(true)]
     public void ALocalTheArgumentsDeclareIsDeclaredInTheEnclosingScope(bool lessSpecific)
     {
-        _ = Bind(0, group =>
+        _ = Bind(0, fragments.Binding, fragments.Builder, (group, child, builder) =>
         {
-            fragments.Binding.Scope.DeclareLocal(new LocalVariable("found", fragments.Built.Type("Int32")), calls[0], fragments.Diagnostics);
+            Declare("found", child, builder);
             return !lessSpecific || group.Candidates.Count > 1;
         });
 
@@ -134,7 +133,7 @@ public sealed class ExtensionFallbackTests
     [InlineData(true, 2 * Depth, Depth * Depth)]
     public void CallsWhoseArgumentsDeclareALocalDoNotDoubleWithEachLevel(bool lessSpecific, int fewest, int most)
     {
-        _ = Nested(0, widened => !lessSpecific || widened, level => Declare($"a{level}"));
+        _ = Nested(0, fragments.Binding, fragments.Builder, widened => !lessSpecific || widened, (level, child, builder) => Declare($"a{level}", child, builder));
 
         Assert.InRange(bindings, fewest, most);
         Assert.Equal(Enumerable.Range(0, Depth).Select(level => $"a{level}"), fragments.Scope.Locals.Keys);
@@ -154,11 +153,11 @@ public sealed class ExtensionFallbackTests
             foreach(var (holder, name) in holders.Zip(["a", "b"]))
             {
                 fragments.Binding.Scope = scopes[holder];
-                Declare(name);
+                Declare(name, fragments.Binding, fragments.Builder);
             }
 
             fragments.Binding.Scope = scopes[1];
-            _ = Bind(0, group => group.Candidates.Count > 1);
+            _ = Bind(0, fragments.Binding, fragments.Builder, (group, _, _) => group.Candidates.Count > 1);
         }
 
         Assert.Equal(3, bindings);
@@ -172,11 +171,11 @@ public sealed class ExtensionFallbackTests
         var number = fragments.Built.Type("Int32");
         LocalVariable[] narrowed = [new("n0", number), new("n1", number)];
 
-        _ = Bind(0, group =>
+        _ = Bind(0, fragments.Binding, fragments.Builder, (group, child, builder) =>
         {
             var attempt = group.Candidates.Count - 1;
-            Declare($"a{attempt}");
-            fragments.Scope.Narrow(narrowed[attempt], number);
+            Declare($"a{attempt}", child, builder);
+            child.Scope.Narrow(narrowed[attempt], number);
             return answered && attempt == 1;
         });
 
@@ -184,27 +183,27 @@ public sealed class ExtensionFallbackTests
         Assert.Equal([!answered, answered], narrowed.Select(local => BodyScope.NarrowedIn(fragments.Scope, local) is not null));
     }
 
-    private void Declare(string name)
+    private void Declare(string name, BindingContext child, BuilderContext builder)
     {
-        fragments.Binding.Scope.DeclareLocal(new LocalVariable(name, fragments.Built.Type("Int32")), calls[0], fragments.Diagnostics);
+        child.Scope.DeclareLocal(new LocalVariable(name, fragments.Built.Type("Int32")), calls[0], builder.Diagnostics);
     }
 
-    private Expression Nested(int level, Func<bool, bool> answers, Action<int>? before = null)
+    private Expression Nested(int level, BindingContext ctx, BuilderContext context, Func<bool, bool> answers, Action<int, BindingContext, BuilderContext>? before = null)
     {
-        return Bind(level, group =>
+        return Bind(level, ctx, context, (group, child, builder) =>
         {
-            before?.Invoke(level);
+            before?.Invoke(level, child, builder);
 
             if(level + 1 < Depth)
             {
-                _ = Nested(level + 1, answers, before);
+                _ = Nested(level + 1, child, builder, answers, before);
             }
 
             return answers(group.Candidates.Count > 1);
         });
     }
 
-    private Expression Bind(int level, Func<MethodGroupExpression, bool> answers)
+    private Expression Bind(int level, BindingContext ctx, BuilderContext context, Func<MethodGroupExpression, BindingContext, BuilderContext, bool> answers)
     {
         var number = fragments.Built.Type("Int32");
         var group = new MethodGroupExpression(calls[level], receiver: null, "Put", [new Method("Put", number, [], default)], null)
@@ -212,10 +211,10 @@ public sealed class ExtensionFallbackTests
             LessSpecific = [new Method("Put", number, [], default)],
         };
 
-        return ExtensionFallback.Bind(calls[level], group, arguments: null, fragments.Binding, fragments.Builder, candidates =>
+        return ExtensionFallback.Bind(calls[level], group, arguments: null, ctx, context, (candidates, child, builder) =>
         {
             bindings++;
-            return answers(candidates) ? HandBuiltModel.Literal(number) : new ErrorExpression(calls[level]);
+            return answers(candidates, child, builder) ? HandBuiltModel.Literal(number) : new ErrorExpression(calls[level]);
         });
     }
 }

@@ -1,46 +1,35 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-public class Person
-{
-    public int Age;
-    public string Name;
-
-    public Person(string name)
-    {
-        this.Name = "";
-        this.Name = name;
-        this.Age = 18;
-    }
-}
-
 public class Program
 {
     private static string DescribeAge(int age)
     {
-        return System.FormattableString.Invariant($"Adult age is {age}");
+        return ("Adult age is " + MistText.Format(age));
     }
-
     private static int GetDefaultAge()
     {
-        return 25;
+        int t1 = ((int)25);
+        return t1;
     }
-
     public static void Main(string[] args)
     {
-        int score = 85;
+        int score = ((int)85);
         Person person = new Person("Alice");
         int defaultAge = Program.GetDefaultAge();
         string desc = Program.DescribeAge(defaultAge);
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Person
+{
+    public int Age;
+    public string Name;
+    public Person(string name)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        this.Name = name;
+        int t1 = ((int)18);
+        this.Age = t1;
     }
 }

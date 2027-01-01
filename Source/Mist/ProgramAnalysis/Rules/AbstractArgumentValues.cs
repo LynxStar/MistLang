@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -20,36 +21,38 @@ internal sealed class AbstractArgumentValues
     {
         foreach(var node in nodes)
         {
-            switch(node)
+            if(SourceBinding.Of(node) is { } binding)
             {
-                case LocalDeclarationStatement { Local: { IsRef: true } or { Ownership: OwnershipKind.Borrowed }, Initializer: { } aliased }:
-                    Expose(aliased);
-                    break;
-                case LocalDeclarationStatement { Local: var local, Initializer: { } initializer }:
-                    Add(local, initializer);
-                    break;
-                case AssignmentExpression { Target: LocalReferenceExpression { Local: var local }, Value: var value }:
-                    Add(local, value);
-                    break;
-                case CompoundAssignmentExpression compound:
-                    Expose(compound.Target);
-                    break;
-                case ReplaceExpression or SwapExpression:
-                    foreach(var location in Exchanges.Written(node))
+                if(binding.BindsReference || binding.Local.Ownership == OwnershipKind.Borrowed)
+                {
+                    Expose(binding.Source);
+                }
+                else
+                {
+                    Add(binding.Local, binding.Source);
+                }
+            }
+            else if(node is ReturnStatement && SourceBinding.Exposure(node) is { } location)
+            {
+                Expose(location);
+            }
+            else if(node is InvocationExpression or NewExpression)
+            {
+                MarkReferences((Expression)node);
+            }
+            else
+            {
+                foreach(var write in SourceWrite.Direct(node))
+                {
+                    if(write.Exchange || write.Kind == WriteKind.Compound)
                     {
-                        Expose(location);
+                        Expose(write.Target);
                     }
-
-                    break;
-                case ReturnStatement { IsRef: true, Value: { } location }:
-                    Expose(location);
-                    break;
-                case InvocationExpression call:
-                    MarkReferences(call.Arguments, call.Parameters, call.WrittenRef);
-                    break;
-                case NewExpression creation:
-                    MarkReferences(creation.Arguments, creation.Constructor?.ParametersList, creation.WrittenRef);
-                    break;
+                    else if(write.Target is LocalReferenceExpression local)
+                    {
+                        Add(local.Local, write.Value);
+                    }
+                }
             }
         }
     }
@@ -192,14 +195,13 @@ internal sealed class AbstractArgumentValues
         }
     }
 
-    private void MarkReferences(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> writtenRef)
+    private void MarkReferences(Expression site)
     {
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Of(site))
         {
-            if((i < writtenRef.Count && writtenRef[i])
-                || (parameters is not null && parameters.ElementAtOrDefault(ValuePack.SlotOf(parameters, arguments.Count, i)) is { } parameter && LendingConvention.PassesLocation(parameter)))
+            if(input.Exposed)
             {
-                Expose(arguments[i]);
+                Expose(input.Source);
             }
         }
     }

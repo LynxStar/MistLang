@@ -1,9 +1,5 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Packed;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -42,17 +38,6 @@ public sealed class PackedNumberCastTests
 
     [Fact]
     [Trait("Tier", "2")]
-    public void ARefinedOperandKeepsEveryBitOfTheNumberItNarrows()
-    {
-        var word = Word();
-        var refined = refinements.Between(refinements.Int, 0L, 100000L);
-        var cast = new CastExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("number", refined)), word, [], word);
-
-        Assert.EndsWith("PackedFrom(unchecked((ulong)(number)) & 0xFFFFFFFFUL)", BodyEmitter.Render(cast, new DiagnosticBag()), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
     public void ARefinedOperandMakesAnOptionalPackedValue()
     {
         var fragments = new FlagsFragments();
@@ -60,8 +45,8 @@ public sealed class PackedNumberCastTests
         fragments.Fragments.Register(word);
         _ = fragments.Fragments.Local("refined", refinements.Between(fragments.Integer, 0L, 100000L));
 
-        var plain = fragments.Bind(FlagsFragments.Cast("Word", FlagsFragments.Local("number")));
-        var refined = fragments.Bind(FlagsFragments.Cast("Word", FlagsFragments.Local("refined")));
+        var plain = fragments.Bind(ParsedSyntax.Expression("(Word)number"));
+        var refined = fragments.Bind(ParsedSyntax.Expression("(Word)refined"));
 
         Assert.Same(fragments.Optional(word), plain.Type);
         Assert.Same(plain.Type, refined.Type);

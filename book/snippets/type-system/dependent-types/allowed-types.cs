@@ -1,63 +1,57 @@
-using Standard;
-
-namespace Snippet;
-
-public class IntParam<TV>
-    where TV : IConstIntegral
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    public static int V => ((int)TV.Value);
+    public static int Main(string[] args)
+    {
+        Console.WriteLine(MistText.Format(((object)new Snippet.IntParam_Of_Runtime_Int32(3).GetValue())));
+        Console.WriteLine(new Snippet.BoolParam_Of_Runtime_Boolean(true).Describe());
+        Console.WriteLine(new Snippet.CharParam_Of_Runtime_Char('A').Describe());
+        return 0;
+    }
+}
 
+#nullable enable annotations
+namespace Snippet;
+public class IntParam_Of_Runtime_Int32
+{
+    internal int __value_Snippet_IntParam___V;
     public int GetValue()
     {
-        return ((int)TV.Value);
+        return this.__value_Snippet_IntParam___V;
     }
-
-    public IntParam()
+    public IntParam_Of_Runtime_Int32(int V)
     {
-    }
-
-    public static IntParam<TV> __CreateDefault()
-    {
-        return new IntParam<TV>();
+        this.__value_Snippet_IntParam___V = V;
     }
 }
 
-public class BoolParam<TV>
-    where TV : IConstBool
+#nullable enable annotations
+namespace Snippet;
+public class BoolParam_Of_Runtime_Boolean
 {
-    public static bool V => TV.Value;
-
+    internal bool __value_Snippet_BoolParam___V;
     public string Describe()
     {
-        return $"BoolParam<{TV.Value}>";
+        return (("BoolParam<" + MistText.Format(this.__value_Snippet_BoolParam___V)) + ">");
     }
-
-    public BoolParam()
+    public BoolParam_Of_Runtime_Boolean(bool V)
     {
-    }
-
-    public static BoolParam<TV> __CreateDefault()
-    {
-        return new BoolParam<TV>();
+        this.__value_Snippet_BoolParam___V = V;
     }
 }
 
-public class CharParam<TV>
-    where TV : IConstChar
+#nullable enable annotations
+namespace Snippet;
+public class CharParam_Of_Runtime_Char
 {
-    public static char V => TV.Value;
-
+    internal char __value_Snippet_CharParam___V;
     public string Describe()
     {
-        return $"CharParam<{TV.Value}>";
+        return (("CharParam<" + MistText.Format(this.__value_Snippet_CharParam___V)) + ">");
     }
-
-    public CharParam()
+    public CharParam_Of_Runtime_Char(char V)
     {
-    }
-
-    public static CharParam<TV> __CreateDefault()
-    {
-        return new CharParam<TV>();
+        this.__value_Snippet_CharParam___V = V;
     }
 }

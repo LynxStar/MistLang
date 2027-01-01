@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -73,13 +74,12 @@ internal static class PackedInheritedBodies
 
         void arguments(IReadOnlyList<Expression> values, IReadOnlyList<Parameter> parameters, Method? callee)
         {
-            for(var i = 0; i < values.Count; i++)
+            foreach(var input in ArgumentInput.Bind(values, parameters))
             {
-                var slot = ValuePack.SlotOf(parameters, values.Count, i);
-                if(slot < parameters.Count && PositionDecision.ByReferenceArgument(parameters[slot].Modifier) is { } position
-                    && !LentValues.ReadonlyTemporary(values[i], parameters[slot], callee, context.Model.Clones))
+                if(input.Formal is { } parameter && PositionDecision.ByReferenceArgument(input.Modifier) is { } position
+                    && !LentValues.ReadonlyTemporary(input.Source, parameter, callee, context.Model.Clones))
                 {
-                    reference(values[i], position);
+                    reference(input.Source, position);
                 }
             }
         }
@@ -94,24 +94,16 @@ internal static class PackedInheritedBodies
             {
                 arguments(creation.Arguments, constructor.ParametersList, constructor);
             }
-            else if(node is LocalDeclarationStatement { Local.IsRef: true, Initializer: { } initializer })
+            else if(SourceBinding.Exposure(node) is { } exposed)
             {
-                reference(initializer, "bound to a ref local");
-            }
-            else if(node is RefRebindStatement rebound)
-            {
-                reference(rebound.Source, "bound to a ref local");
-            }
-            else if(node is ReturnStatement { IsRef: true, Value: { } value })
-            {
-                reference(value, "returned by ref");
+                reference(exposed, node is ReturnStatement ? "returned by ref" : "bound to a ref local");
             }
 
             var mutable = node is Expression expression
-                ? ReadonlyLocalReceivers.MutableCall(expression, inference.IsReadonly, describe: describe)
-                    ?? ReadonlyLocalReceivers.MutableGetter(expression, context.DirectionOf(expression), inference.IsReadonlyGetter, inference.IsReadonlyGetter, describe: describe)
+                ? ReadonlyLocalReceivers.MutableCall(context.Graphs, expression, inference.IsReadonly, describe: describe)
+                    ?? ReadonlyLocalReceivers.MutableGetter(context.Graphs, expression, context.DirectionOf(expression), inference.IsReadonlyGetter, inference.IsReadonlyGetter, describe: describe)
                 : null;
-            mutable ??= ReadonlyLocalReceivers.MutableImplicitCall(node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, describe: describe);
+            mutable ??= ReadonlyLocalReceivers.MutableImplicitCall(context.Graphs, node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, describe: describe);
             if(mutable is { } hit)
             {
                 var at = node is Expression site ? site.Node : node is ForEachStatement loop ? loop.Collection.Node : null;
@@ -121,12 +113,7 @@ internal static class PackedInheritedBodies
                 }
             }
 
-            var target = node switch
-            {
-                AssignmentExpression assignment => assignment.Target,
-                CompoundAssignmentExpression compound => compound.Target,
-                _ => null,
-            };
+            var target = SourceWrite.Update(node)?.Target;
             if(target is not null && PackedComponents.Written(target, owner) is null
                 && StorageLocations.NotAssignable(target) is null
                 && PositionDecision.ReceiverSet(target) is { } receiver && describe(receiver) is { } packed
@@ -138,7 +125,7 @@ internal static class PackedInheritedBodies
 
             foreach(var child in BodyWalker.ChildrenOf(node))
             {
-                walk(child, ReadonlyLocalReceivers.PatternReceiver(node, child, scrutinee));
+                walk(child, PatternReads.ReceiverOf(node, child, scrutinee));
             }
         }
     }

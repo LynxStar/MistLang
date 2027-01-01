@@ -1,0 +1,165 @@
+using Mist.Backends.CSharpTranspiler.Emitter.Data;
+using Mist.Backends.CSharpTranspiler.Emitter.Storage;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter.Tree;
+
+internal sealed partial class TreeBuilder
+{
+    private CsDeclaration Pack(CsDeclaration declaration, TypeLayout layout)
+    {
+        var members = layout.Regions.SelectMany(region => region.Components).ToDictionary(component => component.Name);
+        var fields = declaration.Fields.Where(field => field.Static || !members.ContainsKey(field.Name)).ToList();
+        var methods = declaration.Methods.ToList();
+        var initial = declaration.Fields.Where(field => members.ContainsKey(field.Name) && field.Initial is not null)
+            .Select(field => new CsAssign(new CsMember(new CsThis(), field.Property?.Storage ?? field.Name), field.Initial!)).ToArray();
+        for(var i = 0; i < methods.Count && initial.Length != 0; i++)
+        {
+            var method = methods[i];
+            if(method.Signature is { Result: null, Static: false } && method.Initializer is null)
+            {
+                methods[i] = method with { Body = new CsBlock([.. initial, .. method.Body.Statements]) };
+            }
+        }
+
+        foreach(var (i, region) in layout.Regions.Index())
+        {
+            var prefix = $"__packed{i}_";
+            while(declaration.Fields.Any(field => field.Name.StartsWith(prefix, StringComparison.Ordinal)))
+            {
+                prefix += "_";
+            }
+
+            string name(int offset)
+            {
+                return prefix + offset;
+            }
+
+            var bytes = new SortedSet<int>();
+            CsMember cell(int offset)
+            {
+                _ = bytes.Add(offset);
+                return new CsMember(new CsThis(), name(offset));
+            }
+
+            foreach(var component in region.Components)
+            {
+                var field = declaration.Fields.First(field => field.Name == component.Name);
+                if(field.Property is { Storage: { } backing })
+                {
+                    field = field with { Name = backing, Access = Accessibility.Internal };
+                }
+
+                methods.Add(Component(declaration.Type, field, component, cell));
+            }
+
+            if(region.Whole)
+            {
+                methods.AddRange(PackedEquality(declaration.Type, region, layout.Packed!));
+                if(region.Numeric)
+                {
+                    methods.AddRange(PackedNumbers(declaration, region, name));
+                }
+            }
+            else
+            {
+                bytes.UnionWith(Enumerable.Range(0, region.Size));
+            }
+
+            fields.AddRange(bytes.Select(offset => new CsField(Accessibility.Private, false, layout.Readonly, ByteType, name(offset), null)
+            {
+                Offset = region.Whole ? offset : null,
+            }));
+        }
+
+        return declaration with { ExplicitSize = layout.Packed?.Size, Pack = layout.Packed?.Pack, Fields = [.. fields], Methods = [.. methods] };
+    }
+
+    private CsMethod Component(CsNamed owner, CsField field, PackedComponent component, Func<int, CsMember> cell)
+    {
+        var result = new CsLocal("result", component.Type, false);
+        var value = new CsLocal("value", component.Type, false);
+        var reads = new List<CsStatement> { new CsDeclarationStatement(result, new CsDefault(component.Type)) };
+        var writes = new List<CsStatement>();
+        var pieces = new Dictionary<CsExpression, CsVariable>();
+        var assemble = new Stack<CsStatement>();
+        foreach(var leaf in component.Leaves)
+        {
+            var target = new CsVariable(result);
+            foreach(var step in leaf.Path)
+            {
+                var member = new CsMember(target, step.Name);
+                if(!pieces.TryGetValue(member, out var part))
+                {
+                    var local = new CsLocal("part", step.Type, false);
+                    reads.Add(new CsDeclarationStatement(local, new CsDefault(step.Type)));
+                    part = new CsVariable(local);
+                    pieces.Add(member, part);
+                    assemble.Push(step.Wrapper is { } wrapper ? new CsAssign(target, new CsNew(wrapper, [part])) : new CsAssign(member, part));
+                }
+
+                target = part;
+            }
+
+            var input = PathOf(new CsVariable(value), leaf);
+            if(representation.Layouts.GetValueOrDefault(leaf.Source)?.Flags is { } flags)
+            {
+                var parts = new List<CsExpression>();
+                foreach(var offset in flags.Offsets)
+                {
+                    var start = leaf.Offset + 8 * offset;
+                    var width = Math.Min(8, leaf.Width - 8 * offset);
+                    parts.Add(new CsCast(ByteType, ReadBits(cell, start, width)));
+                    writes.AddRange(WriteBits(cell, start, width, new CsMember(input, $"__b{offset}")));
+                }
+
+                reads.Add(new CsAssign(target, new CsNew(leaf.Type, [.. parts])));
+            }
+            else
+            {
+                reads.Add(new CsAssign(target, Decode(leaf, ReadBits(cell, leaf.Offset, leaf.Width))));
+                writes.AddRange(WriteBits(cell, leaf.Offset, leaf.Width, Encode(leaf, input)));
+            }
+        }
+
+        reads.AddRange(assemble);
+        reads.Add(new CsReturn(new CsVariable(result)));
+        return new CsMethod(field.Access, new CsSignature(owner, field.Name, component.Type, false, []) { Attributes = field.Attributes }, [], null, new CsBlock([.. reads]), Getter: true)
+        {
+            Accessors = field.Readonly ? new AccessorLayout(field.Name, field.Access, null, null, true) { HasSetter = true } : null,
+            Setter = new CsBlock([.. writes]),
+        };
+    }
+
+    private static CsExpression PathOf(CsExpression value, PackedLeaf leaf)
+    {
+        return leaf.Path.Aggregate(value, (holder, step) => new CsMember(holder, step.Name));
+    }
+
+    private CsStatement Write(Store store)
+    {
+        var path = new Stack<string>();
+        for(var place = store.Target as MemberPlace; place is not null; place = place.Holder as MemberPlace)
+        {
+            var name = place.Field?.Name ?? place.Property?.Name;
+            if(name is null)
+            {
+                break;
+            }
+
+            if(path.Count > 0 && representation.Layouts.TryGetValue(place.Holder.Type, out var owner)
+                && owner.Regions.Any(region => region.Components.Any(component => component.Name == name)))
+            {
+                var copy = new CsLocal("component", representation.Types[place.Type], false);
+                var source = Value(place);
+                var value = new CsVariable(copy);
+                var part = path.Aggregate<string, CsExpression>(value, (holder, field) => new CsMember(holder, field));
+                return new CsBlock([new CsDeclarationStatement(copy, source), new CsAssign(part, Value(store.Value)), new CsAssign(source, value)]);
+            }
+
+            path.Push(name);
+        }
+
+        return new CsAssign(Value(store.Target), Value(store.Value));
+    }
+}

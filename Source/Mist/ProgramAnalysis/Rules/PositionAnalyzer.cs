@@ -1,9 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -54,9 +54,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            if(node is ExpressionStatement { Expression: AssignmentExpression { IsCoalescing: true } assignment })
+            if(node is ExpressionStatement statement)
             {
-                _ = statementLevel.Add(assignment);
+                _ = statementLevel.Add(statement.Expression);
             }
             else if(node is LocalFunctionStatement { Function.Modifiers.ReturnsReadonlyRef: true } function)
             {
@@ -64,85 +64,32 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             }
         }
 
+        var content = FlowContent.Open();
         foreach(var node in context.Nodes)
         {
-            if(node is Expression called && UnknownViewReferences.LostWrite(called) is { } lost)
+            if(node is Expression called)
             {
-                context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, called.Node, [called], new NameValue(lost.Copy), new EnumValue($"the receiver of '{lost.Member}', which writes to it"));
+                if(UnknownViewReferences.LostWrite(context.Graphs, called) is { } lost)
+                {
+                    context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, called.Node, [called], new NameValue(lost.Copy), new EnumValue($"the receiver of '{lost.Member}', which writes to it"));
+                }
+
+                foreach(var destination in content.Destinations(called))
+                {
+                    JudgeDestination(context, destination, statementLevel.Contains(called), storage);
+                }
             }
 
             switch(node)
             {
-                case AssignmentExpression assignment when ReadonlyLocalReceivers.WriteOf(assignment) is { } localWrite:
-                    localWrite.Report(context, "assigned to");
-                    break;
-
-                case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
-                    context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
-                    break;
-
-                case AssignmentExpression { IsCoalescing: true } coalescing when PositionDecision.Coalescing(statementLevel.Contains(coalescing)) is { } positional:
-                    context.Report(positional, coalescing.Node, [coalescing.Target]);
-                    break;
-
-                case AssignmentExpression { Target: LocalReferenceExpression target } assignment
-                    when PositionDecision.Reassignment(target.Local, context.MemberOf(target), context.Model.Clones) is { } reassigned:
-                    ReportReadonly(context, reassigned, assignment.Node, target, "reassigned");
-                    break;
-
-                case AssignmentExpression { Target: not LocalReferenceExpression and var target } assignment
-                    when PositionDecision.ReadonlyReference(target) is { } through:
-                    context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
-                    break;
-
-                case AssignmentExpression { Target: var target } when HolderOf(context, target, storage) is { } held:
-                    held.Report(context, "assigned to");
-                    break;
-
-                case CompoundAssignmentExpression compound when ReadonlyLocalReceivers.WriteOf(compound) is { } localWrite:
-                    localWrite.Report(context, "assigned to");
-                    break;
-
-                case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
-                    context.Report(ProgramAnalysisDiagnostics.NotAssignable, compound.Target.Node, [compound.Target], new NameValue(value));
-                    break;
-
-                case CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound
-                    when PositionDecision.Reassignment(target.Local, context.MemberOf(target), context.Model.Clones) is { } reassigned:
-                    ReportReadonly(context, reassigned, compound.Node, target, "reassigned");
-                    break;
-
-                case CompoundAssignmentExpression { Target: not LocalReferenceExpression and var target } compound
-                    when PositionDecision.ReadonlyReference(target) is { } through:
-                    context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, compound.Node, [target], new NameValue(through), new EnumValue("assigned to"));
-                    break;
-
-                case CompoundAssignmentExpression { Target: var target } when HolderOf(context, target, storage) is { } held:
-                    held.Report(context, "assigned to");
-                    break;
-
-                case SwapExpression or ReplaceExpression:
-                    foreach(var written in Exchanges.Written(node))
-                    {
-                        JudgeExchanged(context, (Expression)node, written, storage);
-                    }
-
-                    break;
-
-                case RefRebindStatement rebind when rebind.Local is { } rebound:
+                case LocalDeclarationStatement or RefRebindStatement when SourceBinding.Of(node) is { BindsReference: true } binding:
                     JudgeReference(
-                        context, rebind.Source, $"bound to ref local '{rebound.Name}'", writable: !rebound.IsReadonly, storage,
-                        () => ValueWrites.ThroughReference(context.RootOf(rebind), rebind.Source));
+                        context, binding.Source, $"bound to ref local '{binding.Local.Name}'", writable: !binding.Local.IsReadonly, storage,
+                        () => ValueWrites.ThroughReference(context.Graphs, context.RootOf(node), binding.Source));
                     break;
 
                 case RefRebindStatement rebind when !context.HasFailure(rebind.Target):
                     context.Report(ProgramAnalysisDiagnostics.RefRebindRequiresLocal, rebind.Target.Node, [rebind.Target]);
-                    break;
-
-                case LocalDeclarationStatement { Local: { IsRef: true } local, Initializer: { } aliased }:
-                    JudgeReference(
-                        context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, storage,
-                        () => ValueWrites.ThroughReference(context.RootOf(node), aliased));
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: false } lease, Initializer: { } lent }
@@ -203,29 +150,46 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeExchanged(AnalysisContext context, Expression exchange, Expression written, StorageCheck storage)
+    private static void ReportNotAssignable(AnalysisContext context, Expression target, string value)
     {
-        var action = exchange switch
+        if(target is TupleLiteralExpression)
         {
-            SwapExpression => "swapped",
-            ReplaceExpression { IsTake: true } => "taken from",
-            _ => "replaced",
-        };
-
-        if(written is LocalReferenceExpression target)
-        {
-            if(PositionDecision.Reassignment(target.Local, context.MemberOf(exchange), context.Model.Clones) is { } reassigned)
-            {
-                ReportReadonly(context, reassigned, written.Node, target, action);
-            }
+            context.Refuse(target, ProgramAnalysisDiagnostics.NotAssignable, [target], new NameValue(value));
         }
-        else if(ReadonlyLocalReceivers.WriteThrough(written) is { } localWrite)
+        else
+        {
+            context.Report(ProgramAnalysisDiagnostics.NotAssignable, target.Node, [target], new NameValue(value));
+        }
+    }
+
+    private static void JudgeDestination(AnalysisContext context, SourceWrite write, bool statement, StorageCheck storage)
+    {
+        var written = write.Target;
+        var action = PositionDecision.WriteAction(write.Kind);
+        var at = write.Exchange ? written.Node : write.Site.Node;
+        if(ReadonlyLocalReceivers.WriteThrough(written) is { } localWrite)
         {
             localWrite.Report(context, action);
         }
+        else if(!write.Exchange && write.Peer is null && StorageLocations.NotAssignable(written) is { } reason)
+        {
+            ReportNotAssignable(context, written, reason);
+        }
+        else if(write.Coalescing && PositionDecision.Coalescing(statement) is { } positional)
+        {
+            context.Report(positional, at, [written]);
+        }
+        else if(written is LocalReferenceExpression target)
+        {
+            var member = context.MemberOf(write.Exchange ? write.Site : target);
+            if(PositionDecision.Reassignment(target.Local, member, context.Model.Clones) is { } reassigned)
+            {
+                ReportReadonly(context, reassigned, at, target, write.Exchange ? action : "reassigned");
+            }
+        }
         else if(PositionDecision.ReadonlyReference(written) is { } through)
         {
-            context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, written.Node, [written], new NameValue(through), new EnumValue(action));
+            context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, at, [written], new NameValue(through), new EnumValue(action));
         }
         else
         {
@@ -236,7 +200,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
     private static ReadonlyHit? HolderOf(AnalysisContext context, Expression target, StorageCheck storage)
     {
         var location = Operands.Unwrapped(target);
-        if(location is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
+        if(SourcePlace.Of(location).InstanceField is { } receiver)
         {
             return OwnedTypes.IsValueHolder(receiver.Type) ? storage(receiver, holdsPart: true) : null;
         }
@@ -250,13 +214,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeAccessor(AnalysisContext context, Expression access, Lazy<OwnershipResults> check, StorageCheck storage)
     {
-        var (receiver, member) = access switch
-        {
-            MemberAccessExpression { Member: PropertyResult property } memberAccess => (memberAccess.Receiver, (object)property.Property),
-            ExtensionPropertyAccessExpression extension => (extension.Receiver, extension.Property),
-            IndexExpression { Indexer: { } indexer } index => (index.Receiver, indexer),
-            _ => throw new InvalidOperationException(),
-        };
+        var slot = AccessorSlot.Of(access);
+        var receiver = slot.Receiver ?? throw new InvalidOperationException();
+        var member = slot.Owner ?? throw new InvalidOperationException();
         if(!HasOwnedValueReceiver(context, receiver))
         {
             return;
@@ -278,16 +238,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee, StorageCheck storage)
     {
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(slot >= parameters.Count)
-            {
-                continue;
-            }
-
-            var parameter = parameters[slot];
-            if(LentValues.ReadonlyTemporary(arguments[i], parameter, callee, context.Model.Clones))
+            if(input.Formal is not { } parameter || LentValues.ReadonlyTemporary(input.Source, parameter, callee, context.Model.Clones))
             {
                 continue;
             }
@@ -295,12 +248,12 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             if(PositionDecision.ByReferenceArgument(parameter.Modifier) is { } position)
             {
                 JudgeReference(
-                    context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, storage,
-                    () => ValueWrites.ThroughParameter(callee, slot));
+                    context, input.Source, position, writable: input.Writable, storage,
+                    () => ValueWrites.ThroughParameter(context.Graphs, callee, input.Ordinal));
             }
-            else if(LendingConvention.LendsOriginalStorage(parameter, arguments[i].Type))
+            else if(input.LendsOriginal)
             {
-                JudgeLocationLend(context, arguments[i], storage);
+                JudgeLocationLend(context, input.Source, storage);
             }
         }
     }
@@ -318,20 +271,20 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, receiver.Node, [receiver], new NameValue(value), new EnumValue(position));
         }
-        else if(ConstrainedReceiver(receiver, context.Model.Clones) is { } constrained)
+        else if(ConstrainedReceiver(context.Graphs, receiver, context.Model.Clones) is { } constrained)
         {
             constrained.Report(context, receiver);
         }
-        else if(ReadonlyLocalReceivers.MutableCall(call, static _ => false, includeDirectParameters: true, context.Model.Clones) is null)
+        else if(ReadonlyLocalReceivers.MutableCall(context.Graphs, call, static _ => false, includeDirectParameters: true, context.Model.Clones) is null)
         {
             ReadonlyStorage.Of(receiver, ReadonlyStorage.MemberOf(context, receiver), context.Model.Clones, level)?.Report(context, position);
         }
     }
 
-    private static ReadonlyParameterWrite? ConstrainedReceiver(Expression receiver, CloneDerivation clones)
+    private static ReadonlyParameterWrite? ConstrainedReceiver(FlowGraphs flowGraphs, Expression receiver, CloneDerivation clones)
     {
         return Operands.Selected(receiver).Where(leaf => StorageLocations.NotALocation(leaf) is null)
-            .Select(leaf => ReadonlyParameterReceivers.WriteThrough(leaf, clones, writableReference: true)).FirstOrDefault(write => write is { ByConstraint: true });
+            .Select(leaf => ReadonlyParameterReceivers.WriteThrough(flowGraphs, leaf, clones, writableReference: true)).FirstOrDefault(write => write is { ByConstraint: true });
     }
 
     private static void JudgeLocationLend(AnalysisContext context, Expression source, StorageCheck storage, object? access = null)
@@ -371,7 +324,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
-            if(ReadonlyParameterReceivers.WriteThrough(source, context.Model.Clones, writableReference: true) is { } parameterWrite
+            if(ReadonlyParameterReceivers.WriteThrough(context.Graphs, source, context.Model.Clones, writableReference: true) is { } parameterWrite
                 && (!parameterWrite.ByConstraint || writes?.Invoke() != false))
             {
                 parameterWrite.Report(context, source);

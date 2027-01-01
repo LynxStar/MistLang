@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -318,7 +319,7 @@ internal sealed class FormattingFragments
 
         analyzer.Analyze(new AnalysisContext(Model.Model, new AnalysisScope(types, roots, [], []), nodes, owners,
             new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance),
-            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, CloneConversionRefusals.None));
+            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, CloneConversionRefusals.None, new FlowGraphs()));
         return diagnostics.ToImmutableArray();
     }
 

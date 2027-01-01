@@ -52,4 +52,5 @@ after=tape[2+4]
 bare slice, no Slice call
 --- CLR sequences slice through their own Slice ---
 memory=2 segment=3
+memory lengths: literal=1 stored=2 open=3
 === Sliceable Types Done ===

@@ -9,4 +9,8 @@ decoded=Hi
 fileName=mist.exe
 fileExt=.exe
 efConfigured=True
+bucket capacity=3, count=1, index calls=1
+builder length=2, chars=A2
+scores first=2, count=3, empty=0
+filters one=2, two=1, quoted=True
 --- C# Interop V2 Done ---

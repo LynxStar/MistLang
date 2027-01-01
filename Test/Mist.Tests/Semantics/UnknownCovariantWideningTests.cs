@@ -1,116 +1,89 @@
-// Covariant widening at unknown generic argument positions and its C# spelling. The relation must
-// permit the widened receiver, while dynamic emission must let Roslyn accept that assignment. Model
-// and text assertions distinguish Mist's conversion decision from a conversion the generated C#
-// chooses.
-
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-public sealed class UnknownCovariantWideningTests : ProgramModelProbe
+public sealed class UnknownCovariantWideningTests
 {
-    public UnknownCovariantWideningTests()
-        : base("MistUnknownWidening_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class MyList<T>
-        {
-            public int count;
-            public T item0;
-
-            public MyList()
-            {
-                this.count = 0;
-            }
-
-            public int Size()
-            {
-                return this.count;
-            }
-
-            public T GetAt(int index)
-            {
-                return this.item0;
-            }
-
-            public void Add(T value)
-            {
-                this.item0 = value;
-            }
-        }
-
-        public struct MyBox<T>
-        {
-            public T item;
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        MyList<int> ints = new MyList<int>();
-        """;
-
     [Fact]
+    [Trait("Tier", "1")]
     public void AClassGenericWidensToItsUnknownArgumentForm()
     {
-        Assert.True(ConversionRelation.IsWithin(TypeOf("MyList<int>"), TypeOf("MyList<unknown>")));
+        var f = new Fixture();
+
+        Assert.True(ConversionRelation.IsWithin(f.Close(f.List, f.Integer), f.Close(f.List, UnknownType.Instance)));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void TheWideningIsKeyedOnUnknownAndNotOnOtherSupertypes()
     {
-        Assert.True(ConversionRelation.IsWithin(TypeOf("int"), TypeOf("long")));
-        Assert.False(ConversionRelation.IsWithin(TypeOf("MyList<int>"), TypeOf("MyList<long>")));
+        var f = new Fixture();
+        var wide = f.Built.Type("Int64");
+
+        Assert.True(ConversionRelation.IsWithin(f.Integer, wide));
+        Assert.False(ConversionRelation.IsWithin(f.Close(f.List, f.Integer), f.Close(f.List, wide)));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void TheWideningRunsOneWayOnly()
     {
-        Assert.False(ConversionRelation.IsWithin(TypeOf("MyList<unknown>"), TypeOf("MyList<int>")));
+        var f = new Fixture();
+
+        Assert.False(ConversionRelation.IsWithin(f.Close(f.List, UnknownType.Instance), f.Close(f.List, f.Integer)));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AStructGenericDoesNotWiden()
     {
-        Assert.False(ConversionRelation.IsWithin(TypeOf("MyBox<int>"), TypeOf("MyBox<unknown>")));
-    }
+        var f = new Fixture();
+        var box = new StructType("MyBox<>", "Probe", new Scope(null), null, null);
+        _ = DeclarationFragments.Parameter(box, box.Scope, "T");
 
-    [Fact]
-    public void AConstructionReachingUnknownIsSpelledDynamic()
-    {
-        Assert.Equal("dynamic", TypeNameEmitter.Emit(TypeOf("MyList<unknown>")));
-    }
-
-    [Fact]
-    public void NestingReachesTheRuleButABareUnknownStaysObject()
-    {
-        Assert.Equal("dynamic", TypeNameEmitter.Emit(TypeOf("MyList<MyList<unknown>>")));
-        Assert.Equal("object", TypeNameEmitter.Emit(TypeOf("unknown")));
+        Assert.False(ConversionRelation.IsWithin(f.Close(box, f.Integer), f.Close(box, UnknownType.Instance)));
     }
 
     /// <summary>
-    /// What makes a widened receiver useful: the type parameter is bound to <c>unknown</c> at the call
-    /// site, so a read-only member's result comes back as the top type rather than as the erased
-    /// original.
+    /// The widened receiver binds <c>T</c> to <c>unknown</c>, so the read yields the top type and not the
+    /// erased original.
     /// </summary>
     [Fact]
+    [Trait("Tier", "2")]
     public void AMemberReadThroughAWidenedReceiverYieldsUnknown()
     {
-        var call = InitializerOf<InvocationExpression>(
-            "var read = widened.GetAt(0);",
-            extraPreamble: "MyList<unknown> widened = ints;");
+        var f = new Fixture();
+        _ = BindingFragments.Member(f.List, "GetAt", f.List.TypeParametersList[0], f.Integer);
+        var types = new TypeResolutionFragments();
+        _ = types.Binding.Local("widened", f.Close(f.List, UnknownType.Instance));
+
+        var call = Assert.IsType<InvocationExpression>(types.Declare("var read = widened.GetAt(0);").Initializer);
 
         _ = Assert.IsType<UnknownType>(call.Type);
     }
 
-    private IMistType TypeOf(string typeName)
+    private sealed class Fixture
     {
-        return SingleLocal($"{typeName} probe_local = default({typeName});").Type;
+        public HandBuiltModel Built { get; } = new();
+
+        public ClassType List { get; }
+
+        public IMistType Integer => Built.Type("Int32");
+
+        public Fixture()
+        {
+            List = HandBuiltModel.Class("MyList<>");
+            _ = DeclarationFragments.Parameter(List, List.Scope, "T");
+        }
+
+        public IMistType Close(IMistType definition, IMistType argument)
+        {
+            return Built.Interner.GetOrCreateConstructedType(definition, [argument]);
+        }
     }
 }

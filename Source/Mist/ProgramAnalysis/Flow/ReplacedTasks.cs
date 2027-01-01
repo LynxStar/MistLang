@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -27,32 +28,34 @@ internal enum HeldTask
 /// </summary>
 internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 {
+    private readonly FlowGraphs flowGraphs;
     private readonly object holder;
     private readonly HashSet<object> watched;
 
-    private ReplacedTasks(object holder, HashSet<object> watched)
+    private ReplacedTasks(FlowGraphs flowGraphs, object holder, HashSet<object> watched)
     {
+        this.flowGraphs = flowGraphs;
         this.holder = holder;
         this.watched = watched;
     }
 
-    public static IReadOnlyDictionary<Expression, HeldTask> Owed(
+    public static IReadOnlyDictionary<Expression, HeldTask> Owed(FlowGraphs flowGraphs,
         LocalDeclarationStatement declaration, IEnumerable<Statement> later, LifetimeRelease release)
     {
-        return Owed(declaration.Local, [declaration, .. later], release, declaration.Initializer is null ? HeldTask.Nothing : HeldTask.Unread);
+        return Owed(flowGraphs, declaration.Local, [declaration, .. later], release, declaration.Initializer is null ? HeldTask.Nothing : HeldTask.Unread);
     }
 
-    public static IReadOnlyDictionary<Expression, HeldTask> Owed(
+    public static IReadOnlyDictionary<Expression, HeldTask> Owed(FlowGraphs flowGraphs,
         LocalVariable local, IEnumerable<Statement> statements, LifetimeRelease release, HeldTask first)
     {
         return local.IsRef || (release is LifetimeRelease.None && TaskHolders.HoldsValueTask(local.Type))
             ? new Dictionary<Expression, HeldTask>()
-            : Owed(local, local.Type, statements, first);
+            : Owed(flowGraphs, local, local.Type, statements, first);
     }
 
-    public static IReadOnlyDictionary<Expression, HeldTask> Owed(Parameter parameter, Block body)
+    public static IReadOnlyDictionary<Expression, HeldTask> Owed(FlowGraphs flowGraphs, Parameter parameter, Block body)
     {
-        return Stores(parameter) ? Owed(parameter, parameter.Type, body.Statements, HeldTask.Nothing) : new Dictionary<Expression, HeldTask>();
+        return Stores(parameter) ? Owed(flowGraphs, parameter, parameter.Type, body.Statements, HeldTask.Nothing) : new Dictionary<Expression, HeldTask>();
     }
 
     /// <summary>
@@ -68,26 +71,26 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 
         var nodes = statements.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         return nodes.Exists(node => TaskHolders.LentAt(node, holder).Any()
-                || (holder is Parameter && node is AssignmentExpression { IsCoalescing: true } assignment && TaskHolders.Names(assignment.Target, holder)))
+                || (holder is Parameter && SourceWrite.Assignment(node) is { Coalescing: true } assignment && TaskHolders.Names(assignment.Target, holder)))
             && !nodes.OfType<ReturnStatement>().Any(returned => returned.Value is { } value && Operands.Selected(value).Any(leaf => TaskHolders.Names(leaf, holder)));
     }
 
-    public static HeldTask AtEnd(object holder, object scope)
+    public static HeldTask AtEnd(FlowGraphs flowGraphs, object holder, object scope)
     {
-        var watched = Watched(PurityJudge.ScopeNodes(scope), holder);
+        var watched = Watched(flowGraphs, BodyWalker.ScopeNodes(scope), holder);
         if(scope is not Statement statement || !BodyWalker.DescendantsAndSelf(scope).Any(node => Replaces(node, holder)))
         {
             return watched.Count > 0 ? HeldTask.Watched : HeldTask.Read;
         }
 
         var graph = FlowGraphBuilder.Build(statement as Block ?? new Block(new BlockNode()) { Statements = [statement] });
-        var solution = FlowSolution<HeldTask>.Solve(graph, new ReplacedTasks(holder, watched), HeldTask.Unread);
+        var solution = FlowSolution<HeldTask>.Solve(graph, new ReplacedTasks(flowGraphs, holder, watched), HeldTask.Unread);
         return solution.ReachesExit ? solution.AtExit : HeldTask.Read;
     }
 
-    private static HashSet<object> Watched(IEnumerable<object> nodes, object holder)
+    private static HashSet<object> Watched(FlowGraphs flowGraphs, IEnumerable<object> nodes, object holder)
     {
-        return PassedTasks.PassedIn(nodes).Where(passed => passed.Held is HeldTask.Watched && TaskHolders.Names(passed.Argument, holder))
+        return PassedTasks.PassedIn(flowGraphs, nodes).Where(passed => passed.Held is HeldTask.Watched && TaskHolders.Names(passed.Argument, holder))
             .Select(passed => Operands.Unwrapped(passed.Argument)).ToHashSet<object>(ReferenceEqualityComparer.Instance);
     }
 
@@ -97,7 +100,7 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
             && TaskHolders.IsTaskReference(parameter.Type);
     }
 
-    private static Dictionary<Expression, HeldTask> Owed(object holder, IMistType type, IEnumerable<Statement> statements, HeldTask first)
+    private static Dictionary<Expression, HeldTask> Owed(FlowGraphs flowGraphs, object holder, IMistType type, IEnumerable<Statement> statements, HeldTask first)
     {
         var owed = new Dictionary<Expression, HeldTask>(ReferenceEqualityComparer.Instance);
         if(!TaskResult.Awaits(type))
@@ -116,9 +119,9 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
         var inside = nodes.Where(node => node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression).SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         var captured = inside.Exists(node => TaskHolders.Names(node, holder));
         first = captured && (first is not HeldTask.Nothing || inside.Exists(node => Replaces(node, holder))) ? HeldTask.Read : first;
-        var watched = Watched(nodes, holder);
-        var nested = nodes.Exists(node => HandsOn(node, holder)) ? HeldTask.HandedOn : watched.Count > 0 ? HeldTask.Watched : HeldTask.Read;
-        var lattice = new ReplacedTasks(holder, watched);
+        var watched = Watched(flowGraphs, nodes, holder);
+        var nested = nodes.Exists(node => HandsOn(flowGraphs, node, holder)) ? HeldTask.HandedOn : watched.Count > 0 ? HeldTask.Watched : HeldTask.Read;
+        var lattice = new ReplacedTasks(flowGraphs, holder, watched);
         solve(FlowGraphBuilder.Build(scope), first);
 
         return owed.Where(entry => entry.Value is not (HeldTask.Nothing or HeldTask.HandedOn)).ToDictionary(ReferenceEqualityComparer.Instance);
@@ -170,23 +173,23 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 
         if(TaskHolders.LentAt(step.Node, holder).Any())
         {
-            return Join(state, HandsOn(step.Node, holder) ? HeldTask.HandedOn : HeldTask.Read);
+            return Join(state, HandsOn(flowGraphs, step.Node, holder) ? HeldTask.HandedOn : HeldTask.Read);
         }
 
         return state is HeldTask.Nothing ? state
-            : HandsOn(step.Node, holder) ? HeldTask.HandedOn
+            : HandsOn(flowGraphs, step.Node, holder) ? HeldTask.HandedOn
             : watched.Contains(step.Node) ? Join(state, HeldTask.Watched)
-            : TaskHolders.Names(step.Node, holder) || Exchanges.Written(step.Node).Any(written => TaskHolders.Names(written, holder)) ? Join(state, HeldTask.Read)
+            : TaskHolders.Names(step.Node, holder) || SourceWrite.Exchanged(step.Node).Any(written => TaskHolders.Names(written, holder)) ? Join(state, HeldTask.Read)
             : state;
     }
 
-    private static bool HandsOn(object node, object holder)
+    private static bool HandsOn(FlowGraphs flowGraphs, object node, object holder)
     {
-        return node is not ReturnStatement && PurityJudge.Moves(node, moved => TaskHolders.Names(moved, holder));
+        return RelevantHandoffs.Direct(node).Any(move => move.Role != HandoffRole.Return && TaskHolders.Names(move.Value, holder) && move.Transfers(flowGraphs));
     }
 
     private static bool Replaces(object node, object holder)
     {
-        return node is AssignmentExpression { IsCoalescing: false } assignment && TaskHolders.Names(assignment.Target, holder);
+        return SourceWrite.Assignment(node) is { Coalescing: false } assignment && TaskHolders.Names(assignment.Target, holder);
     }
 }

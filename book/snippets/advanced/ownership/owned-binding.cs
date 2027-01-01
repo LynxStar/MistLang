@@ -1,40 +1,30 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Point
-{
-    public int X;
-    public int Y;
-
-    public Point(int x, int y)
-    {
-        this.X = default(int);
-        this.Y = default(int);
-        this.X = x;
-        this.Y = y;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Point({this.X}, {this.Y})");
-    }
-}
-
 public class OwnedBindingDemo
 {
     public static void Main()
     {
         Point p = new Point(3, 7);
-        System.Console.WriteLine($"owned binding={p.Describe()}");
+        Console.WriteLine(("owned binding=" + p.Describe()));
     }
+}
 
-    public OwnedBindingDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Point
+{
+    public int X;
+    public int Y;
+    public Point(int x, int y)
     {
+        this.X = x;
+        this.Y = y;
     }
-
-    public static OwnedBindingDemo __CreateDefault()
+    public string Describe()
     {
-        return new OwnedBindingDemo();
+        string t2 = MistText.Format(this.X);
+        string t4 = MistText.Format(this.Y);
+        return (((("Point(" + t2) + ", ") + t4) + ")");
     }
 }

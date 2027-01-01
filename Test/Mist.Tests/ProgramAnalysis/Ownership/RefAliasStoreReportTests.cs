@@ -95,7 +95,7 @@ public sealed class RefAliasStoreReportTests
         var body = Block([.. setup, new LocalDeclarationStatement(value, UsesFragments.New(u.F.Engine, null, [])), new ExpressionStatement(assignment), move]);
         var member = new Method("Store", u.F.Model.Type("Void"), [.. parameters.Select(parameter => parameter.Parameter!)], default) { DeclaringType = owner };
         var checkedBody = new CheckedBody(member, [body], Holder.ReadonlyRef) { Body = body, Parameters = [.. parameters] };
-        var findings = BodyCheck.Check(checkedBody, Signatures.Empty, u.View().Clones);
+        var findings = BodyCheck.Check(new FlowGraphs(), checkedBody, Signatures.Empty, u.View().Clones);
         var refused = Assert.Single(findings.Rows);
 
         Assert.Equal(RowReason.Shared, refused.Refusal.Reason);

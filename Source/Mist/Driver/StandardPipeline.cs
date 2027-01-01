@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -14,8 +14,8 @@ public sealed class StandardPipeline : ICompilationPipeline
 {
     private readonly ICompilationProgressReporter progressReporter;
     private readonly Func<PipelineInput, ModelBuild> build;
-    private readonly Func<IProgramModel, DiagnosticBag, AnalysisTimings, SlotRefinements> analyze;
-    private readonly Func<IProgramModel, SlotRefinements, Func<string, Type?>, PipelineInput, Emission> emit;
+    private readonly Func<IProgramModel, DiagnosticBag, AnalysisTimings, AnalysisPass> analyze;
+    private readonly Func<IProgramModel, AnalysisPass, PipelineInput, Emission> emit;
 
     public StandardPipeline(
         ICompilationProgressReporter progressReporter,
@@ -27,8 +27,8 @@ public sealed class StandardPipeline : ICompilationPipeline
     internal StandardPipeline(
         ICompilationProgressReporter progressReporter,
         Func<PipelineInput, ModelBuild> build,
-        Func<IProgramModel, DiagnosticBag, AnalysisTimings, SlotRefinements> analyze,
-        Func<IProgramModel, SlotRefinements, Func<string, Type?>, PipelineInput, Emission> emit)
+        Func<IProgramModel, DiagnosticBag, AnalysisTimings, AnalysisPass> analyze,
+        Func<IProgramModel, AnalysisPass, PipelineInput, Emission> emit)
     {
         this.progressReporter = progressReporter;
         this.build = build;
@@ -69,7 +69,7 @@ public sealed class StandardPipeline : ICompilationPipeline
         var analysisStopwatch = Stopwatch.StartNew();
         progressReporter.ReportStageStart("5", "Analysis");
         var timings = new AnalysisTimings();
-        var refinements = analyze(programModel, diagnostics, timings);
+        var analysis = analyze(programModel, diagnostics, timings);
         var analysisElapsed = analysisStopwatch.Elapsed;
         progressReporter.ReportStageComplete("5", analysisElapsed, StandardStageDetails.Analysis(timings, analysisElapsed));
 
@@ -82,7 +82,7 @@ public sealed class StandardPipeline : ICompilationPipeline
 
         var emitStopwatch = Stopwatch.StartNew();
         progressReporter.ReportStageStart("6", "Emit");
-        var emission = emit(programModel, refinements, built.ClrType, input);
+        var emission = emit(programModel, analysis, input);
         var emitElapsed = emitStopwatch.Elapsed;
         progressReporter.ReportStageComplete(
             "6", emitElapsed, StandardStageDetails.Emission(emission.FilesWritten, emission.Result.PrimaryOutputArtifactPath, emission.RuntimeAssetsDeployed));
@@ -90,10 +90,6 @@ public sealed class StandardPipeline : ICompilationPipeline
         return emission.Result;
     }
 
-    /// <summary>
-    /// The ambient types are created inside Stage 4 and live as long as the returned build, because emission
-    /// resolves CLR types through them.
-    /// </summary>
     private static ModelBuild Build(PipelineInput input, Func<PipelineInput, IAmbientTypeSource> ambientTypes)
     {
         var ambientProvider = ambientTypes(input);
@@ -106,7 +102,7 @@ public sealed class StandardPipeline : ICompilationPipeline
                 input.Diagnostics,
                 ambientProvider);
 
-            return new ModelBuild(programModel, ambientProvider.FindClrType, ambientProvider);
+            return new ModelBuild(programModel, ambientProvider);
         }
         catch
         {
@@ -128,33 +124,28 @@ public sealed class StandardPipeline : ICompilationPipeline
             composed.Select(project => project.Name));
     }
 
-    /// <summary>
-    /// Returns no verdict: the caller gates on Stages 4 and 5 together and reads that off the bag.
-    /// </summary>
-    private static SlotRefinements Analyze(IProgramModel programModel, DiagnosticBag diagnostics, AnalysisTimings timings)
+    private static AnalysisPass Analyze(IProgramModel programModel, DiagnosticBag diagnostics, AnalysisTimings timings)
     {
         var refinements = new SlotRefinements();
-        ProgramAnalysisRunner.Run((ProgramModelClass)programModel, diagnostics, timings, refinements);
-        return refinements;
+        var graphs = ProgramAnalysisRunner.Run((ProgramModelClass)programModel, diagnostics, timings, refinements);
+        return new AnalysisPass(graphs, refinements);
     }
 
-    private static Emission Emit(IProgramModel programModel, SlotRefinements refinements, Func<string, Type?> clrType, PipelineInput input)
+    private static Emission Emit(IProgramModel programModel, AnalysisPass analysis, PipelineInput input)
     {
-        var emitter = new CSharpEmitterV2(
-            programModel, input.Options, input.ResolvedAssemblyPaths, input.Diagnostics, clrType,
-            input.ExternalAssemblies, input.ComposedProjects, input.RuntimeIdentifiers, input.RuntimeAssets, refinements);
-        var result = emitter.Emit();
-
-        return new Emission(result, emitter.EmittedFileCount, emitter.RuntimeAssetsDeployed);
+        var censusPath = Environment.GetEnvironmentVariable("MIST_EMITTER_CENSUS");
+        return CSharpEmission.Emit(analysis.Graphs, (ProgramModelClass)programModel, input, censusPath, analysis.Refinements);
     }
 }
 
-internal sealed record ModelBuild(IProgramModel? Model, Func<string, Type?> ClrType, IDisposable? Lifetime = null) : IDisposable
+internal sealed record ModelBuild(IProgramModel? Model, IDisposable? Lifetime = null) : IDisposable
 {
     public void Dispose()
     {
         Lifetime?.Dispose();
     }
 }
+
+internal sealed record AnalysisPass(FlowGraphs Graphs, SlotRefinements Refinements);
 
 internal sealed record Emission(CompilerResult Result, int FilesWritten, int RuntimeAssetsDeployed = 0);

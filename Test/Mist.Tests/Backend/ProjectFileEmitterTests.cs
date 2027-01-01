@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using System.Xml.Linq;
 using Mist.Backends.Contracts;
-using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler;
 using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Backend;

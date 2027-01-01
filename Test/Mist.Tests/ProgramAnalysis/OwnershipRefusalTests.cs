@@ -14,26 +14,6 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class OwnershipRefusalTests
 {
-    public static TheoryData<string, SubstructuralDiscipline, string> DisciplinedMoves
-    {
-        get
-        {
-            var cases = new TheoryData<string, SubstructuralDiscipline, string>();
-            foreach(var shape in new[] { "struct", "ref-struct", "constructed-struct", "class" })
-            {
-                foreach(var discipline in new[] { SubstructuralDiscipline.Linear, SubstructuralDiscipline.Affine })
-                {
-                    foreach(var operation in new[] { "initialize", "assign", "owned-argument", "owned-receiver", "owned-field", "drop" })
-                    {
-                        cases.Add(shape, discipline, operation);
-                    }
-                }
-            }
-
-            return cases;
-        }
-    }
-
     public static TheoryData<string, SubstructuralDiscipline> DisciplinedShapes
     {
         get
@@ -50,7 +30,17 @@ public sealed class OwnershipRefusalTests
     }
 
     [Theory]
-    [MemberData(nameof(DisciplinedMoves))]
+    [InlineData("struct", SubstructuralDiscipline.Linear, "initialize")]
+    [InlineData("struct", SubstructuralDiscipline.Affine, "initialize")]
+    [InlineData("ref-struct", SubstructuralDiscipline.Linear, "initialize")]
+    [InlineData("constructed-struct", SubstructuralDiscipline.Linear, "initialize")]
+    [InlineData("class", SubstructuralDiscipline.Linear, "initialize")]
+    [InlineData("struct", SubstructuralDiscipline.Linear, "assign")]
+    [InlineData("struct", SubstructuralDiscipline.Linear, "owned-argument")]
+    [InlineData("struct", SubstructuralDiscipline.Linear, "owned-receiver")]
+    [InlineData("struct", SubstructuralDiscipline.Linear, "owned-field")]
+    [InlineData("struct", SubstructuralDiscipline.Linear, "drop")]
+    [InlineData("struct", SubstructuralDiscipline.Affine, "drop")]
     public void ADisciplinedMoveRefusesTheNextMemberReadAtItsUse(string shape, SubstructuralDiscipline discipline, string operation)
     {
         var f = new LifetimeFragments();

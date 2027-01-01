@@ -15,6 +15,21 @@ public sealed class ConstructedDefaultabilityTests
     private readonly GenericDefaultShapes shapes = new();
 
     [Fact]
+    public void ZeroNeededRevisitsADeclarationCutShortByACycle()
+    {
+        var first = shapes.Box(name: "First");
+        var second = shapes.Type("Second");
+        _ = Slot(first, "Next", Construct(second, first.TypeParametersList[0]));
+        _ = Slot(second, "Next", Construct(first, Parameter(second)));
+        var owner = shapes.Type("Owner");
+        var parameter = Parameter(owner);
+        _ = Slot(owner, "A", Construct(first, shapes.Integer));
+        _ = Slot(owner, "B", Construct(second, parameter));
+
+        Assert.Equal([parameter], Defaultability.ZeroNeeded(owner));
+    }
+
+    [Fact]
     public void ASpreadInsideATupleNewtypeRequiresTheDefaultsOfItsClosedElements()
     {
         var row = new TupleNewtype("Row", "Probe", new Scope(null), null);

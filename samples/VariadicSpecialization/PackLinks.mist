@@ -1,0 +1,121 @@
+using Standard;
+
+namespace VariadicSpecialization;
+
+public class Wrapped<T>
+{
+    public T Value;
+
+    public Wrapped(T value)
+    {
+        Value = value;
+    }
+}
+
+public class Layer<Type[1]:Ts>
+{
+    public Ts[0] Value;
+
+    public Layer(Ts[0] value)
+    {
+        Value = value;
+    }
+
+    public Layer<Wrapped<Ts[0]>> Next()
+    {
+        return new Layer<Wrapped<Ts[0]>>(new Wrapped<Ts[0]>(Value));
+    }
+}
+
+public class FixedLink<Type[2]:Ts>
+{
+    public Ts[0] | string Data;
+    public FixedLink<Wrapped<Ts[1]>, string>? Next;
+
+    public FixedLink(Ts[0] data)
+    {
+        Data = data;
+    }
+}
+
+public class Tail<params Ts>
+{
+    public Ts... Item;
+
+    public Tail(params Ts values)
+    {
+        Item... = values...;
+    }
+
+    public int Width()
+    {
+        return Ts.Length;
+    }
+}
+
+public class SpreadLink<T, params Ts>
+{
+    public T | string Data;
+    public SpreadLink<Tail<Ts...>>? Next;
+
+    public SpreadLink(T data)
+    {
+        Data = data;
+    }
+}
+
+public class PackLinks
+{
+    private static string Names<params Ts>(params Ts values)
+    {
+        Type[] types = Ts;
+        var names = $"{types.Length}";
+        foreach (var item in types)
+        {
+            names += $" {item.Name}";
+        }
+
+        return names;
+    }
+
+    private static void FollowFixed()
+    {
+        var start = new FixedLink<int, bool>(7);
+        var middle = new FixedLink<Wrapped<bool>, string>(new Wrapped<bool>(true));
+        start.Next = middle;
+        middle.Next = new FixedLink<Wrapped<string>, string>(new Wrapped<string>("end"));
+        if (start.Data is int first && start.Next is FixedLink<Wrapped<bool>, string> second
+            && second.Data is Wrapped<bool> flag && second.Next is FixedLink<Wrapped<string>, string> third
+            && third.Data is Wrapped<string> text)
+        {
+            Console.WriteLine($"[fixed links] {first} {flag.Value} {text.Value}");
+        }
+    }
+
+    private static void FollowSpread()
+    {
+        var start = new SpreadLink<int, int, string>(7);
+        var middle = new SpreadLink<Tail<int, string>>(new Tail<int, string>(4, "five"));
+        start.Next = middle;
+        middle.Next = new SpreadLink<Tail<[]>>(new Tail<[]>());
+        if (start.Data is int first && start.Next is SpreadLink<Tail<int, string>> second
+            && second.Data is Tail<int, string> pair && second.Next is SpreadLink<Tail<[]>> third
+            && third.Data is Tail<[]> empty)
+        {
+            Console.WriteLine($"[spread links] {first} width={pair.Width()} {pair.Item1} {pair.Item2} width={empty.Width()}");
+        }
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine($"[type arrays] {Names(5, "five")} | {Names()}");
+        unknown element = new Layer<int>(9).Next().Value;
+        if (element is Wrapped<int> wrapped)
+        {
+            Console.WriteLine($"[wrapped element] {wrapped.Value.GetType().Name} {wrapped.Value}");
+        }
+
+        FollowFixed();
+        FollowSpread();
+    }
+}

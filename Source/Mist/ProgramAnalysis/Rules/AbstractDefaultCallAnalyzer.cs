@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -62,13 +63,13 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 
             var held = receiver is null or ThisExpression ? context.OwnerOf(expression) ?? receiver?.Type : receiver.Type;
             IReadOnlyList<IMistType> closings;
-            if(AbstractClosingCalls.Judge(method, held) is { } ambiguity)
+            if(AbstractClosingCalls.Judge(context.Graphs.Clones, method, held) is { } ambiguity)
             {
                 (definition, closings) = ambiguity;
             }
             else
             {
-                closings = Rivals(method, held);
+                closings = Rivals(context.Graphs.Clones, method, held);
             }
 
             if(closings.Count > 1)
@@ -82,15 +83,15 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
         }
     }
 
-    public static IReadOnlyList<ConstructedType> Ambiguous(Method method, IMistType? held)
+    public static IReadOnlyList<ConstructedType> Ambiguous(CloneDerivation clones, Method method, IMistType? held)
     {
         var member = method.SourceDeclaration ?? method;
-        return AbstractClosingCalls.Judge(method, held) is { } result && ReferenceEquals(result.Definition, member.DeclaringType)
+        return AbstractClosingCalls.Judge(clones, method, held) is { } result && ReferenceEquals(result.Definition, member.DeclaringType)
             ? result.Closings
             : [];
     }
 
-    public static IReadOnlyList<IMistType> Rivals(Method method, IMistType? held)
+    public static IReadOnlyList<IMistType> Rivals(CloneDerivation clones, Method method, IMistType? held)
     {
         var member = method.SourceDeclaration ?? method;
 
@@ -100,7 +101,7 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
         }
 
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
-        var defaulted = Abstracts(concrete).Where(closing => ReferenceEquals(Definition(closing), definition) && Defaults(member, closing, fillers, concrete)).ToList();
+        var defaulted = Abstracts(concrete).Where(closing => ReferenceEquals(Definition(closing), definition) && Defaults(clones, member, closing, fillers, concrete)).ToList();
 
         if(defaulted.Count == 0)
         {
@@ -109,7 +110,7 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 
         var rivals = Abstracts(concrete).Where(closing => Definition(closing) is AbstractType other && !ReferenceEquals(other, definition))
             .Where(closing => ((AbstractType)Definition(closing)).MethodsList.Exists(rival => rival is { Body: not null, Modifiers.IsStatic: false } && rival.Name == member.Name
-                && Coincide(member, defaulted[0], rival, closing) && Defaults(rival, closing, fillers, concrete)))
+                && Coincide(member, defaulted[0], rival, closing) && Defaults(clones, rival, closing, fillers, concrete)))
             .ToList();
 
         return rivals.Count > 0 && (Dependent(definition) || rivals.Exists(rival => Dependent(Definition(rival))))
@@ -117,9 +118,9 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
             : [];
     }
 
-    private static bool Defaults(Method member, IMistType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete)
+    private static bool Defaults(CloneDerivation clones, Method member, IMistType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete)
     {
-        return ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing as ConstructedType), fillers, mappings: null, interner: null, concrete)?.Member is not { } answer
+        return ConformanceAnswers.Method(clones, member, TypeSubstitution.ForReceiver(closing as ConstructedType), fillers, mappings: null, interner: null, concrete)?.Member is not { } answer
             || ReferenceEquals(answer.SourceDeclaration ?? answer, member);
     }
 

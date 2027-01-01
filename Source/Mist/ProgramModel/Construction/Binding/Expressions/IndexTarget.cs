@@ -1,12 +1,10 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -58,13 +56,13 @@ internal static class IndexTarget
         if(ctx.TargetType is { } enclosing && !ReferenceEquals(enclosing, parameterType))
         {
             var known = ctx.IndexReadings.Known(expression, enclosing);
-            var stands = known ?? StandsAsThePositionHasIt(expression, receiverType, parameterType, ctx, context);
+            var readings = known is null ? PositionalReadings(expression, receiverType, parameterType, ctx, context) : null;
+            var stands = known ?? (readings is not null);
             ctx.IndexReadings.Made(expression, enclosing, stands);
             if(stands)
             {
-                return (known is null
-                    ? ctx.IndexReadings.AsTried(() => ExpressionBinder.BindExpression(expression, ctx, context))
-                    : ExpressionBinder.BindExpression(expression, ctx, context), null);
+                var binding = readings is null ? ctx : ctx.Replaying(readings);
+                return (ExpressionBinder.BindExpression(expression, binding, context), null);
             }
         }
 
@@ -99,7 +97,7 @@ internal static class IndexTarget
                 return (ExpressionBinder.BindExpression(expression, ctx, context), null);
             }
 
-            parameterType = HoldsSwitch(expression) ? Indexability.WrittenAgainst(choice, interner) : null;
+            parameterType = HoldsSwitch(expression) ? Indexability.WrittenAgainst(choice) : null;
         }
 
         using(ctx.PushTargetType(positional ? null : parameterType))
@@ -143,7 +141,7 @@ internal static class IndexTarget
 
         var reachable = ReceiverAccess.Reachable(indexers, indexer => indexer.Modifiers, receiverType, ctx.Scope);
         var choice = Select(reachable, receiverType, deferred, ctx, context);
-        if(Indexability.WrittenAgainst(choice, context.ProgramModel.TypeInterner) is not { } parameter)
+        if(Indexability.WrittenAgainst(choice) is not { } parameter)
         {
             return null;
         }
@@ -176,83 +174,62 @@ internal static class IndexTarget
     private static OverloadChoice<Indexer> Select(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression deferred, BindingContext ctx, BuilderContext context)
     {
-        return InAScopeOfItsOwn(ctx, () => ctx.IndexReadings.Trying(
-            () => Indexability.Select(indexers, receiverType, deferred, context, ctx), followed: false));
+        return ctx.Attempt(context, (child, builder) => Indexability.Select(indexers, receiverType, deferred, builder, child), nestedScope: true).Bound;
     }
 
-    private static bool StandsAsThePositionHasIt(
+    private static IndexReadings? PositionalReadings(
         ExpressionNode expression, IMistType receiverType, IMistType? parameterType, BindingContext ctx, BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
         var indexers = Indexability.Indexers(receiverType);
 
-        if(indexers.Count == 0
-            || Trial(expression, ctx, context, targeted: true, followed: true) is not { } targeted
-            || Indexability.WrittenAgainst(Indexability.Select(indexers, receiverType, targeted, context), interner) is not { } parameter
+        var attempt = indexers.Count == 0 ? null : BindTrial(expression, ctx, context, targeted: true);
+        if(attempt is not { Failed: false, Bound: var targeted } || PriorFailure.Of(targeted)
+            || Indexability.WrittenAgainst(Indexability.Select(indexers, receiverType, targeted, context)) is not { } parameter
             || !ConversionClassifier.IsImplicit(targeted.Type, parameter, interner))
         {
-            return false;
+            return null;
         }
 
         if(!HoldsAPartToMore(targeted, interner))
         {
-            return true;
+            return attempt.Indexes;
         }
 
         if(parameterType is null)
         {
-            return false;
+            return null;
         }
 
         using(ctx.PushTargetType(parameterType))
         {
-            return Trial(expression, ctx, context, targeted: true) is null;
+            return Trial(expression, ctx, context, targeted: true) is null ? attempt.Indexes : null;
         }
     }
 
     private static bool HoldsAPartToMore(Expression index, TypeInterner interner)
     {
-        return BodyWalker.DescendantsAndSelf(index).Any(part => part switch
-        {
-            SwitchExpression selection => selection.Arms.Any(arm => !ConversionClassifier.IsImplicit(arm.Result.Type, selection.Type, interner)),
-            ArrayLiteralExpression { IsTargetTyped: true } literal =>
-                literal.Elements.Any(element => !ConversionClassifier.IsImplicit(element.Type, literal.ElementType, interner)),
-            LambdaExpression { Result: { } result } lambda =>
-                ClosingSites.ResultTarget(lambda) is { } returned && !ConversionClassifier.IsImplicit(result.Type, returned, interner),
-            _ => false,
-        });
+        return BodyWalker.DescendantsAndSelf(index).SelectMany(ValueDestination.Of).Any(destination =>
+            (destination.Kind is DestinationKind.SwitchArm or DestinationKind.LambdaResult
+                || destination is { Kind: DestinationKind.ArrayElement, IsTargetTyped: true })
+            && !ConversionClassifier.IsImplicit(destination.Value.Type, destination.Type, interner));
     }
 
-    private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted, bool followed = false)
+    private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted)
     {
-        return InAScopeOfItsOwn(ctx, () =>
+        var attempt = BindTrial(expression, ctx, context, targeted);
+        return attempt.Failed || PriorFailure.Of(attempt.Bound) ? null : attempt.Bound;
+    }
+
+    private static BindingAttempt<Expression> BindTrial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted)
+    {
+        return ctx.Attempt(context, (child, builder) =>
         {
-            using(ctx.PushTargetType(targeted ? ctx.TargetType : null, targeted && ctx.TargetTypeIsFailed, targeted ? ctx.TupleTargetElements : null))
+            using(child.PushTargetType(targeted ? ctx.TargetType : null, targeted && ctx.TargetTypeIsFailed, targeted ? ctx.TupleTargetElements : null))
             {
-                Expression bound = null!;
-                var trial = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(
-                    () => ctx.IndexReadings.Trying(() => ExpressionBinder.BindExpression(expression, ctx, context), followed)));
-                var failed = trial.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) || PriorFailure.Of(bound);
-                trial.Discard();
-
-                return failed ? null : bound;
+                return ExpressionBinder.BindExpression(expression, child, builder);
             }
-        });
-    }
-
-    private static T InAScopeOfItsOwn<T>(BindingContext ctx, Func<T> bind)
-    {
-        var enclosing = ctx.Scope;
-        ctx.Scope = new BodyScope(enclosing);
-
-        try
-        {
-            return bind();
-        }
-        finally
-        {
-            ctx.Scope = enclosing;
-        }
+        }, nestedScope: true);
     }
 
     private static bool HoldsSwitch(SyntaxNode node)

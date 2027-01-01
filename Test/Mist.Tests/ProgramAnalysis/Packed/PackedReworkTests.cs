@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -167,7 +168,7 @@ public sealed class PackedReworkTests
         var seed = new CallableUse(new MemberClosing(wrapper.Scope, TypeSubstitution.ForMethod(wrapper, [Primitive("Int16")]), HandBuiltModel.Node()));
         var calls = new List<MemberClosing>();
 
-        _ = new DeclarationClosings(new ClosingDependencies([nested]), new TypeInterner()).Reach([seed], calls.Add).ToList();
+        _ = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies([nested]), new TypeInterner()).Reach([seed], calls.Add).ToList();
 
         var closing = Assert.Single(calls, call => ReferenceEquals(call.Target, target.Scope));
         Assert.Equal("Standard.Int16", closing.Substitution.Apply(t, null).FullyQualifiedName);

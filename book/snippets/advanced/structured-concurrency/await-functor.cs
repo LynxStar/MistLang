@@ -1,19 +1,27 @@
-using Standard;
-
-async System.Threading.Tasks.Task<int> ComputeValue()
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    return 42;
-}
-async System.Threading.Tasks.Task Main()
-{
-    System.Threading.Tasks.Task<int> task = ComputeValue();
-    try
+    public static int Main(string[] args)
     {
-        int result = await task;
-        System.Console.WriteLine(result.ToString(System.Globalization.CultureInfo.InvariantCulture));
-    }
-    finally
-    {
-        await task;
+        async System.Threading.Tasks.Task<int> ComputeValue()
+        {
+            return 42;
+        }
+        async System.Threading.Tasks.Task Main()
+        {
+            System.Threading.Tasks.Task<int> task = ComputeValue();
+            try
+            {
+                int t1 = await task;
+                int result = t1;
+                Console.WriteLine(MistText.Format(((object)result)));
+            }
+            finally
+            {
+                await task;
+            }
+        }
+        return 0;
     }
 }

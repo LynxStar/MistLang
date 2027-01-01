@@ -1,4 +1,6 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -13,6 +15,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        IReadOnlySet<AssignmentExpression>? selfTakes = null;
         foreach(var node in context.Nodes)
         {
             var located = true;
@@ -25,30 +28,31 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             switch(node)
             {
                 case SwapExpression swap:
-                    if(located && OwnedTypes.IsOwnedValue(swap.Left.Type, context.Model.Clones) && Overlaps(swap.Left, swap.Right))
+                    var (left, right) = SourceWrite.Sides(swap);
+                    if(located && OwnedTypes.IsOwnedValue(left.Type, context.Model.Clones) && Overlaps(left, right))
                     {
                         context.Report(
-                            ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther, swap.Node, [swap.Left, swap.Right], new EnumValue("swap"),
-                            new NameValue(Spelled(swap.Left)), new NameValue(Spelled(swap.Right)));
+                            ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther, swap.Node, [left, right], new EnumValue("swap"),
+                            new NameValue(Spelled(left)), new NameValue(Spelled(right)));
                     }
 
                     break;
 
-                case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
-                    if(!located || ExchangeDecision.NotAnOperand(take.Slot) is not null)
+                case AssignmentExpression assignment when SourceWrite.Of(assignment) is { Peer: { } source, Target: var destination }:
+                    if(!located || ExchangeDecision.NotAnOperand(source) is not null)
                     {
                         break;
                     }
 
-                    if(ExchangeDecision.SameLocation(assignment.Target, take.Slot))
+                    if(ExchangeDecision.SameLocation(destination, source) || (selfTakes ??= PlaceBindings.SelfTakes(context)).Contains(assignment))
                     {
-                        context.Report(ProgramAnalysisDiagnostics.TakeFromItself, assignment.Node, [assignment.Target, take.Slot], new NameValue($"'{Spelled(take.Slot)}'"));
+                        context.Report(ProgramAnalysisDiagnostics.TakeFromItself, assignment.Node, [destination, source], new NameValue($"'{Spelled(source)}'"));
                     }
-                    else if(ExchangeDecision.ReceiverReachedThroughSource(assignment.Target, take.Slot, context.Model.Clones))
+                    else if(ExchangeDecision.ReceiverReachedThroughSource(destination, source, context.Model.Clones))
                     {
                         context.Report(
-                            ProgramAnalysisDiagnostics.TakeIntoItsSource, assignment.Node, [assignment.Target, take.Slot],
-                            new NameValue(Spelled(take.Slot)), new NameValue(Spelled(assignment.Target)));
+                            ProgramAnalysisDiagnostics.TakeIntoItsSource, assignment.Node, [destination, source],
+                            new NameValue(Spelled(source)), new NameValue(Spelled(destination)));
                     }
 
                     break;

@@ -1,7 +1,9 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -39,6 +41,11 @@ internal sealed class LocalAssignmentSlots
     }
 
     public IReadOnlyList<object> All { get; }
+
+    public IAssignmentStorage? StorageOf(LocalVariable local)
+    {
+        return roots.GetValueOrDefault(local) is { Fields: not null } root ? root : null;
+    }
 
     public bool Tracks(LocalStoragePath path)
     {
@@ -113,12 +120,23 @@ internal sealed class LocalAssignmentSlots
         return receiver?.Fields?.GetValueOrDefault(path.Key!);
     }
 
-    private sealed class Slot(IMistType type)
+    private sealed class Slot(IMistType type) : IAssignmentStorage
     {
         private readonly List<Slot> hidden = [];
         private readonly List<object> opaque = [];
 
         public Dictionary<object, Slot>? Fields { get; private set; }
+
+        public IAssignmentStorage? Project(Field field)
+        {
+            var slot = this;
+            foreach(var key in LocalStoragePath.Keys(type, field))
+            {
+                slot = slot?.Fields?.GetValueOrDefault(key);
+            }
+
+            return slot;
+        }
 
         public void Expand()
         {

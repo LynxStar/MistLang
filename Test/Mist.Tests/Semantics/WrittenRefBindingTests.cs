@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -30,7 +31,7 @@ public sealed class WrittenRefBindingTests
         _ = f.Local("n", Optional);
         _ = f.Local("m", Int);
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("Clear"), Invoke(Lent("n"), Value("m"))));
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix("Clear(ref n, m)"), f.Binding, f.Builder));
         bool[] written = [true, false];
 
         Assert.Same(clear, call.Method);
@@ -44,13 +45,11 @@ public sealed class WrittenRefBindingTests
         bag.ConstructorsList.Add(new Constructor("Bag", bag, [RefParameter(Optional)], DeclarationFragments.Public) { DeclaringType = bag });
         f.Register(bag);
         _ = f.Local("n", Optional);
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>(40);
-        creation.Type = BindingFragments.Name("Bag");
-        creation.Arguments = new ArgumentListNode { Argument = Lent("n") };
+        var creation = ParsedSyntax.Postfix("new Bag(ref n)");
 
         bool[] written = [true];
 
-        Assert.Equal(written, Assert.IsType<NewExpression>(f.Bind(creation)).WrittenRef);
+        Assert.Equal(written, Assert.IsType<NewExpression>(PostfixBinder.BindPostfix(creation, f.Binding, f.Builder)).WrittenRef);
     }
 
     [Fact]
@@ -61,8 +60,7 @@ public sealed class WrittenRefBindingTests
         leaf.BaseType = root;
         var target = new Constructor("Root", root, [RefParameter(Optional), new Parameter("m", Int)], DeclarationFragments.Public) { DeclaringType = root };
         root.ConstructorsList.Add(target);
-        var chain = BindingFragments.At<BaseChainConstructorChainNode>(40);
-        chain.Arguments = new ArgumentListNode { Argument = Lent("s"), Arguments = [Value("m")] };
+        var chain = ParsedSyntax.Parse(": base(ref s, m)", MistParser.WithPositions.ParseConstructorChain);
         var constructor = new Constructor("Leaf", leaf, [new Parameter("s", Optional), new Parameter("m", Int)], DeclarationFragments.Public)
         {
             DeclaringType = leaf,
@@ -90,27 +88,5 @@ public sealed class WrittenRefBindingTests
     private static Parameter RefParameter(IMistType type)
     {
         return new Parameter("p", type, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
-    }
-
-    private static InvocationSuffixPostfixSuffixNode Invoke(ArgumentNode first, params ArgumentNode[] rest)
-    {
-        var suffix = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        suffix.Arguments = new ArgumentListNode { Argument = first, Arguments = [.. rest] };
-        return suffix;
-    }
-
-    private static ExpressionNode Name(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static RefArgumentArgumentNode Lent(string name)
-    {
-        return new RefArgumentArgumentNode { Expression = Name(name) };
-    }
-
-    private static ValueArgumentArgumentNode Value(string name)
-    {
-        return new ValueArgumentArgumentNode { Expression = Name(name) };
     }
 }

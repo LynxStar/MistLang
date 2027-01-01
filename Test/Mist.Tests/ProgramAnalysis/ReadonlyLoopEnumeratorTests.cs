@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -39,7 +40,7 @@ public sealed class ReadonlyLoopEnumeratorTests
         store.FieldsList.Add(field);
         var body = HandBuiltModel.Block(Loop(new FieldReferenceExpression(HandBuiltModel.Node(37), field), enumerator));
 
-        Assert.Equal(refused is null, new ReadonlyInference().IsReadonly(Peek(body, default)));
+        Assert.Equal(refused is null, new ReadonlyInference(new FlowGraphs()).IsReadonly(Peek(body, default)));
         Assert.Equal(
             refused is null ? [] : [$"Cannot call '{refused}' from readonly method 'Peek': it is not readonly. A non-readonly call requires a local member on an owned receiver."],
             Judge(new ReadonlyAnalyzer(), body, new MemberModifiers { IsReadonly = true }).Select(finding => finding.Message));
@@ -58,7 +59,7 @@ public sealed class ReadonlyLoopEnumeratorTests
             : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("walk", walk) { Parameter = new Parameter("walk", walk) });
         var body = HandBuiltModel.Block(Run(Advance(walk, receiver)));
 
-        Assert.False(new ReadonlyInference().IsReadonly(Peek(body, default)));
+        Assert.False(new ReadonlyInference(new FlowGraphs()).IsReadonly(Peek(body, default)));
         Assert.Equal("MIST0257", Assert.Single(Judge(new ReadonlyAnalyzer(), body, new MemberModifiers { IsReadonly = true })).Number.Value);
     }
 

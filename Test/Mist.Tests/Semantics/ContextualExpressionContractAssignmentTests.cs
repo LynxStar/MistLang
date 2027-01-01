@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -34,13 +35,13 @@ public sealed class ContextualExpressionContractAssignmentTests
         _ = f.Local("stored", storageType);
         var target = shape switch
         {
-            "field" => BindingFragments.Expression(BindingFragments.Identifier("holder"), Member("Field")),
-            "property" => BindingFragments.Expression(BindingFragments.Identifier("holder"), Member("Property")),
-            "index" => BindingFragments.Expression(BindingFragments.Identifier("holder"), new IndexSuffixPostfixSuffixNode { Index = Number() }),
-            _ => BindingFragments.Expression(BindingFragments.Identifier("stored")),
+            "field" => "holder.Field",
+            "property" => "holder.Property",
+            "index" => "holder[1]",
+            _ => "stored",
         };
 
-        var assignment = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(Assign(target, Number()), f.Binding, f.Builder));
+        var assignment = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression($"{target} = 1"), f.Binding, f.Builder));
 
         Assert.Same(storageType, assignment.Type);
         Assert.Same(storageType, assignment.Target.Type);
@@ -68,7 +69,7 @@ public sealed class ContextualExpressionContractAssignmentTests
         _ = f.Local("stored", destination);
 
         var assignment = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(
-            Assign(BindingFragments.Expression(BindingFragments.Identifier("stored")), BindingFragments.Expression(BindingFragments.Identifier("source"))),
+            ParsedSyntax.Expression("stored = source"),
             f.Binding, f.Builder));
 
         Assert.Same(destination, assignment.Type);
@@ -84,11 +85,11 @@ public sealed class ContextualExpressionContractAssignmentTests
     {
         var f = new BindingFragments();
         _ = f.Local("stored", f.Built.Type("Int64"));
-        var value = BindingFragments.At<StringLiteralExpressionPrimaryNode>(47);
-        value.StringLiteral = BindingFragments.Token("\"bad\"");
+        var syntax = ParsedSyntax.Expression("stored = \"bad\"");
+        var right = Assert.IsType<AssignmentFormExpressionNode>(syntax).Assignment.Group0!.Value.Value;
+        var value = Assert.IsType<PostfixExpressionUnaryNode>(MistAstGenerator.ExtractUnary(right)).Primary.Target;
 
-        var assignment = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(
-            Assign(BindingFragments.Expression(BindingFragments.Identifier("stored")), BindingFragments.Expression(value)), f.Binding, f.Builder));
+        var assignment = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder));
 
         Assert.Same(f.Built.Type("Int64"), assignment.Type);
         Assert.Same(f.Built.Type("String"), assignment.Value.Type);
@@ -103,25 +104,19 @@ public sealed class ContextualExpressionContractAssignmentTests
         var text = f.Built.Type("String");
         var optional = f.Built.Interner.GetOrCreateUnionType([text, f.Built.Type("Void")]);
         _ = f.Local("stored", optional);
-        var value = BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"present\"") });
-        var statement = Assert.IsType<ExpressionStatement>(StatementBinder.BindStatement(new ExpressionStatementStatementNode
-        {
-            ExpressionStatement = new ExpressionStatementNode
-            {
-                Expression = Assign(BindingFragments.Expression(BindingFragments.Identifier("stored")), value, "??="),
-            },
-        }, f.Binding, f.Builder));
+        var statement = Assert.IsType<ExpressionStatement>(StatementBinder.BindStatement(
+            ParsedSyntax.Statement("""stored ??= "present";"""), f.Binding, f.Builder));
 
         var assignment = Assert.IsType<AssignmentExpression>(statement.Expression);
         Assert.True(assignment.IsCoalescing);
         Assert.Same(optional, assignment.Target.Type);
         Assert.Same(text, assignment.Type);
-        var read = Assert.IsType<LocalReferenceExpression>(f.Bind(BindingFragments.Identifier("stored")));
+        var read = Assert.IsType<LocalReferenceExpression>(f.BindPostfix("stored", f.Binding));
         Assert.True(read.IsNarrowed);
         Assert.Same(text, read.Type);
 
         var reset = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(
-            Assign(BindingFragments.Expression(BindingFragments.Identifier("stored")), value), f.Binding, f.Builder));
+            ParsedSyntax.Expression("stored = \"present\""), f.Binding, f.Builder));
         Assert.Same(optional, reset.Target.Type);
         Assert.Same(optional, reset.Type);
         Assert.False(Assert.IsType<LocalReferenceExpression>(reset.Target).IsNarrowed);
@@ -135,9 +130,8 @@ public sealed class ContextualExpressionContractAssignmentTests
         _ = f.Local("stored", f.Built.Type("Int64"));
         var take = f.Function("Take", f.Built.Type("Void"), f.Built.Type("Boolean"));
         f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), take, f.Diagnostics);
-        var assignment = Assign(BindingFragments.Expression(BindingFragments.Identifier("stored")), BindingFragments.Expression(BindingFragments.Identifier("missing")));
 
-        var call = f.Bind(BindingFragments.Identifier("Take"), new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(assignment) });
+        var call = f.BindPostfix("Take(stored = missing)", f.Binding);
 
         Assert.True(PriorFailure.Of(call));
         Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -181,16 +175,16 @@ public sealed class ContextualExpressionContractAssignmentTests
         };
         var target = shape switch
         {
-            "bare field" => BindingFragments.Expression(BindingFragments.Identifier("Field")),
-            "bare property" => BindingFragments.Expression(BindingFragments.Identifier("Property")),
-            "field" => BindingFragments.Expression(BindingFragments.Identifier("holder"), Member("Field")),
-            "property" => BindingFragments.Expression(BindingFragments.Identifier("holder"), Member("Property")),
-            "backing field" => BindingFragments.Expression(new FieldKeywordExpressionPrimaryNode()),
-            "index" => BindingFragments.Expression(BindingFragments.Identifier("holder"), new IndexSuffixPostfixSuffixNode { Index = Number() }),
-            _ => BindingFragments.Expression(BindingFragments.Identifier("stored")),
+            "bare field" => "Field",
+            "bare property" => "Property",
+            "field" => "holder.Field",
+            "property" => "holder.Property",
+            "backing field" => "field",
+            "index" => "holder[1]",
+            _ => "stored",
         };
 
-        var bound = ExpressionBinder.BindExpression(Assign(target, ImplicitLambda(), operation), binding, f.Builder);
+        var bound = ExpressionBinder.BindExpression(ParsedSyntax.Expression($"{target} {operation} x => x"), binding, f.Builder);
 
         var value = bound switch
         {
@@ -211,10 +205,9 @@ public sealed class ContextualExpressionContractAssignmentTests
     {
         var f = new BindingFragments();
         _ = f.Local("stored", failedInitializer ? f.Built.Type("Int32") : ErrorType.Instance, failed: failedInitializer);
-        var target = BindingFragments.Expression(BindingFragments.Identifier("stored"));
 
         var assignment = Assert.IsType<AssignmentExpression>(
-            ExpressionBinder.BindExpression(Assign(target, ImplicitLambda()), f.Binding, f.Builder));
+            ExpressionBinder.BindExpression(ParsedSyntax.Expression("stored = x => x"), f.Binding, f.Builder));
 
         _ = Assert.IsType<ErrorExpression>(assignment.Value);
         Assert.Same(ProgramModelDiagnostics.LambdaParameterNeedsAType, Assert.Single(f.Diagnostics.Admitted).Descriptor);
@@ -230,9 +223,9 @@ public sealed class ContextualExpressionContractAssignmentTests
         f.Register(f.Built.Type("Array<,>"));
         IMistType elementType = failedElement ? ErrorType.Instance : f.Built.Type("Int32");
         _ = f.Local("slots", f.Builder.Resolver.ConstructArray(elementType, length: 1), failed: reported);
-        var target = BindingFragments.Expression(BindingFragments.Identifier("slots"), new IndexSuffixPostfixSuffixNode { Index = Number() });
 
-        var bound = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(Assign(target, ImplicitLambda()), f.Binding, f.Builder));
+        var bound = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(
+            ParsedSyntax.Expression("slots[1] = x => x"), f.Binding, f.Builder));
 
         _ = Assert.IsType<ErrorExpression>(bound.Value);
         if(reported && failedElement)
@@ -266,16 +259,11 @@ public sealed class ContextualExpressionContractAssignmentTests
 
         var local = new LocalVariable("slots", receiver) { TypeIsFailed = true };
         f.Scope.DeclareLocal(local, BindingFragments.At<UninitializedVariableDeclarationNode>(), f.Diagnostics);
-        var suffixes = Enumerable.Range(0, indexCount)
-            .Select(_ => (PostfixSuffixNode)new IndexSuffixPostfixSuffixNode { Index = Number() }).ToArray();
-        var target = BindingFragments.Expression(BindingFragments.Identifier("slots"), suffixes);
-        var value = array ? BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode
-        {
-            Elements = new ArrayElementListNode { First = ImplicitLambda() },
-        }) : TupleLiteral(ImplicitLambda(), siblingLambda ? ImplicitLambda("independent") : Number());
+        var target = "slots" + string.Concat(Enumerable.Repeat("[1]", indexCount));
+        var value = array ? "[x => x]" : siblingLambda ? "(x => x, independent => independent)" : "(x => x, 1)";
 
         var assignment = Assert.IsType<AssignmentExpression>(
-            ExpressionBinder.BindExpression(Assign(target, value), f.Binding, f.Builder));
+            ExpressionBinder.BindExpression(ParsedSyntax.Expression($"{target} = {value}"), f.Binding, f.Builder));
 
         Assert.Same(element, Assert.IsType<ErrorExpression>(assignment.Target).FailedStorageType);
         if(siblingLambda)
@@ -296,9 +284,7 @@ public sealed class ContextualExpressionContractAssignmentTests
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
         var parameterType = f.Built.Interner.GetOrCreateTupleType([ErrorType.Instance, integer]);
-        var target = BindingFragments.Expression(BindingFragments.Identifier("x"));
-        var assignment = Assign(target, TupleLiteral(ImplicitLambda("nested"), Number()));
-        var syntax = BindingFragments.Lambda(assignment);
+        var syntax = ParsedSyntax.Parse("x => x = (nested => nested, 1)", MistParser.WithPositions.ParseLambdaExpression);
         var signature = f.Built.Interner.GetOrCreateFunctionType([parameterType], parameterType);
 
         using(f.Binding.PushTargetType(signature, isFailed: true))
@@ -321,34 +307,17 @@ public sealed class ContextualExpressionContractAssignmentTests
     {
         var f = new BindingFragments();
         f.Register(f.Built.Type("Array<,>"));
-        var failedType = BindingFragments.TypeName("Missing");
-        if(array)
-        {
-            ((NamedSingleTypeRefSingleTypeRefNode)failedType.First).ArrayRank =
-                new SizedArrayRankArrayRankSuffixNode { Size = BindingFragments.Token("1") };
-        }
-
-        var declaration = new UninitializedVariableStatementStatementNode
-        {
-            UninitializedVariable = new UninitializedVariableDeclarationNode
-            {
-                Type = array ? failedType : TupleTypeSyntax(failedType),
-                Name = BindingFragments.Token("stored"),
-            },
-        };
+        var declaration = ParsedSyntax.Statement(array ? "Missing[1] stored;" : "(Missing, Int32) stored;");
         _ = StatementBinder.BindStatement(declaration, f.Binding, f.Builder);
 
-        var value = (array, wholeValueLambda) switch
+        var value = (array, wholeValueLambda, siblingLambda) switch
         {
-            (_, true) => ImplicitLambda("independent"),
-            (true, false) => BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode
-            {
-                Elements = new ArrayElementListNode { First = ImplicitLambda() },
-            }),
-            _ => TupleLiteral(ImplicitLambda(), siblingLambda ? ImplicitLambda("independent") : Number()),
+            (_, true, _) => "independent => independent",
+            (true, false, _) => "[x => x]",
+            (_, false, true) => "(x => x, independent => independent)",
+            _ => "(x => x, 1)",
         };
-        var target = BindingFragments.Expression(BindingFragments.Identifier("stored"));
-        _ = ExpressionBinder.BindExpression(Assign(target, value), f.Binding, f.Builder);
+        _ = ExpressionBinder.BindExpression(ParsedSyntax.Expression($"stored = {value}"), f.Binding, f.Builder);
 
         var diagnostics = f.Diagnostics.Admitted;
         var independent = siblingLambda || wholeValueLambda;
@@ -366,19 +335,10 @@ public sealed class ContextualExpressionContractAssignmentTests
     {
         var f = new BindingFragments();
         f.Types.DeclareTopLevelType("Unfinished", ErrorType.Instance);
-        var declaration = new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-            {
-                Type = TupleTypeSyntax(BindingFragments.TypeName("Unfinished")),
-                Name = BindingFragments.Token("stored"),
-                Initializer = BindingFragments.Expression(BindingFragments.Identifier("missing")),
-            },
-        };
+        var declaration = ParsedSyntax.Statement("(Unfinished, Int32) stored = missing;");
         _ = StatementBinder.BindStatement(declaration, f.Binding, f.Builder);
-        var target = BindingFragments.Expression(BindingFragments.Identifier("stored"));
 
-        _ = ExpressionBinder.BindExpression(Assign(target, TupleLiteral(ImplicitLambda(), Number())), f.Binding, f.Builder);
+        _ = ExpressionBinder.BindExpression(ParsedSyntax.Expression("stored = (x => x, 1)"), f.Binding, f.Builder);
 
         Assert.Equal(["MIST0296", "MIST0360"], f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Number.Value));
     }
@@ -391,81 +351,15 @@ public sealed class ContextualExpressionContractAssignmentTests
     {
         var f = new BindingFragments();
         f.Register(f.Built.Type("Array<,>"));
-        var failedType = BindingFragments.TypeName("Missing");
-        if(shape == "union")
+        var declaration = ParsedSyntax.Statement(shape switch
         {
-            failedType.SingleTypeRefs = [BindingFragments.TypeName("Int32").First];
-        }
-
-        var array = shape == "array";
-        var tuple = TupleTypeSyntax(failedType);
-        var value = TupleLiteral(ImplicitLambda(), Number());
-        var declaration = new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-            {
-                Type = array ? new TypeReferenceNode
-                {
-                    First = new ParenthesizedTypeRefSingleTypeRefNode
-                    {
-                        Inner = tuple,
-                        ArrayRank = new SizedArrayRankArrayRankSuffixNode { Size = BindingFragments.Token("1") },
-                    },
-                } : TupleTypeSyntax(tuple),
-                Name = BindingFragments.Token("stored"),
-                Initializer = array
-                    ? BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode { Elements = new ArrayElementListNode { First = value } })
-                    : TupleLiteral(value, Number()),
-            },
-        };
+            "array" => "((Missing, Int32))[1] stored = [(x => x, 1)];",
+            "union" => "((Missing | Int32, Int32), Int32) stored = ((x => x, 1), 1);",
+            _ => "((Missing, Int32), Int32) stored = ((x => x, 1), 1);",
+        });
 
         _ = StatementBinder.BindStatement(declaration, f.Binding, f.Builder);
 
         Assert.Equal("MIST0298", Assert.Single(f.Diagnostics.Admitted).Number.Value);
-    }
-
-    private static TypeReferenceNode TupleTypeSyntax(TypeReferenceNode first)
-    {
-        return new TypeReferenceNode
-        {
-            First = new TupleSingleTypeRefSingleTypeRefNode
-            {
-                First = new TupleTypeElementNode { Type = first },
-                Rest = new TupleTypeElementNode { Type = BindingFragments.TypeName("Int32") },
-            },
-        };
-    }
-
-    private static ExpressionNode TupleLiteral(ExpressionNode first, ExpressionNode second)
-    {
-        return BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
-        {
-            First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = first },
-            Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = second },
-        });
-    }
-
-    private static ExpressionNode ImplicitLambda(string parameterName = "x")
-    {
-        var lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier(parameterName)));
-        ((SingleImplicitParamLambdaParameterListNode)lambda.Params).Name = BindingFragments.Token(parameterName);
-        return new LambdaFormExpressionNode { Lambda = lambda };
-    }
-
-    private static ExpressionNode Number()
-    {
-        return BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1") });
-    }
-
-    private static AssignmentFormExpressionNode Assign(ExpressionNode target, ExpressionNode value, string operation = "=")
-    {
-        var assignment = (AssignmentFormExpressionNode)target;
-        assignment.Assignment.Group0 = new() { Operator = BindingFragments.Token(operation), Value = value };
-        return assignment;
-    }
-
-    private static MemberAccessSuffixPostfixSuffixNode Member(string name)
-    {
-        return new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token(name) };
     }
 }

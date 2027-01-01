@@ -1,34 +1,23 @@
-using Standard;
-using System.IO;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippets;
-
 public class Program
 {
     public static void Main()
     {
+        System.IO.MemoryStream ms = new System.IO.MemoryStream();
+        System.IO.MemoryStream t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = ms;
+        try
         {
-            var ms = new MemoryStream();
-            MistContext.Push<MemoryStream>(ms);
-            try
-            {
-                ms.WriteByte(42);
-                System.Console.WriteLine(System.FormattableString.Invariant($"length={ms.Length}"));
-            }
-            finally
-            {
-                MistContext.Pop<MemoryStream>();
-                ms.Dispose();
-            }
+            System.IO.MemoryStream t2 = ms;
+            byte t3 = unchecked((byte)42);
+            t2.WriteByte(t3);
+            Console.WriteLine(("length=" + MistText.Format(ms.Length)));
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        finally
+        {
+            MistContext.slot0.Value = t1;
+        }
     }
 }

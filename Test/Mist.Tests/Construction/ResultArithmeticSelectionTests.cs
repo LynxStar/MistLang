@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -91,6 +92,130 @@ public sealed class ResultArithmeticSelectionTests
         weight.OperatorsList.Add(declared);
 
         Assert.Same(declared, OperatorSelection.Select(OperatorKind.Plus, operands, null, f.Shapes.Built.Interner).Selected?.Declaration);
+    }
+
+    [Theory]
+    [InlineData("Int32", "Plus", "Exception", "-", "Exception")]
+    [InlineData("Int32", "Plus", "-", "MessageError", "MessageError")]
+    [InlineData("Int32", "Plus", "MessageError", "DivisionError", "DivisionError|MessageError")]
+    [InlineData("Int32", "Minus", "Error", "DivisionError", "DivisionError|Error")]
+    [InlineData("Int32", "Slash", "Error", "-", "Error")]
+    [InlineData("Int32", "Modulo", "Error", "Error", "Error")]
+    [InlineData("Byte", "Modulo", "-", "MessageError", "DivisionError|MessageError")]
+    [InlineData("Double", "Slash", "MessageError", "-", "MessageError")]
+    [InlineData("Decimal", "Plus", "Exception", "-", "Exception")]
+    [InlineData("Decimal", "Plus", "Error", "-", "Error")]
+    public void AnArithmeticResultHasTheErrorsItsOperandsAndItsOperationCanProduce(
+        string numeric, string operation, string left, string right, string expected)
+    {
+        var shapes = new ResultModel();
+        var payload = shapes.Built.Type(numeric);
+        var kind = Enum.Parse<OperatorKind>(operation);
+        var contract = new AbstractType("IError", "Standard", payload.Scope, null, null);
+        var error = new StructType("Error", "Standard", payload.Scope, null, null);
+        var division = new StructType("DivisionError", "Standard", payload.Scope, null, null);
+        var message = HandBuiltModel.Struct("MessageError");
+        var exception = new ClassType("Exception", "System", payload.Scope, null, null);
+        error.BaseAbstractTypes.Add(contract);
+        division.BaseAbstractTypes.Add(contract);
+        message.BaseAbstractTypes.Add(contract);
+        _ = HandBuiltModel.Conversion(error, exception, error);
+        _ = HandBuiltModel.Conversion(error, division, error);
+        IMistType? nativeFailure = numeric == "Decimal" ? exception
+            : numeric != "Double" && kind is OperatorKind.Slash or OperatorKind.Modulo ? division
+            : null;
+        IMistType argument(string name)
+        {
+            return name switch
+            {
+                "-" => payload,
+                "Exception" => shapes.Result(payload, exception),
+                "MessageError" => shapes.Result(payload, message),
+                "DivisionError" => shapes.Result(payload, division),
+                "Error" => shapes.Result(payload, error),
+                _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
+            };
+        }
+
+        AddArithmeticOperator(shapes, payload, kind, leftResult: false, rightResult: false, nativeFailure, error, concrete: false);
+        foreach(var (leftResult, rightResult) in new[] { (true, false), (false, true), (true, true) })
+        {
+            AddArithmeticOperator(shapes, payload, kind, leftResult, rightResult, nativeFailure, error, concrete: false);
+            if(nativeFailure is not null)
+            {
+                AddArithmeticOperator(shapes, payload, kind, leftResult, rightResult, nativeFailure, error, concrete: true);
+            }
+        }
+
+        var selected = OperatorSelection.Select(kind, [argument(left), argument(right)], null, shapes.Built.Interner).Selected;
+
+        Assert.NotNull(selected);
+        Assert.Equal(expected, StandardResultArithmeticFixture.Errors(selected.ReturnType));
+        Assert.Same(payload, ResultTypes.Of(selected.ReturnType)!.Success);
+    }
+
+    private static void AddArithmeticOperator(
+        ResultModel shapes, ClassType payload, OperatorKind kind, bool leftResult, bool rightResult,
+        IMistType? nativeFailure, IMistType concreteFailure, bool concrete)
+    {
+        var parameters = new List<TypeParameter>();
+        IMistType parameterError(string name)
+        {
+            if(concrete)
+            {
+                return concreteFailure;
+            }
+
+            var parameter = new TypeParameter(name, parameters.Count, payload.Scope, null);
+            parameters.Add(parameter);
+            return parameter;
+        }
+
+        var failures = new List<IMistType>();
+        if(nativeFailure is not null)
+        {
+            failures.Add(nativeFailure);
+        }
+
+        IMistType operand(bool result, string slot)
+        {
+            if(!result)
+            {
+                return payload;
+            }
+
+            var failure = parameterError(slot);
+            failures.Add(failure);
+            return shapes.Result(payload, failure);
+        }
+
+        var left = operand(leftResult, "E");
+        var right = operand(rightResult, "F");
+        IMistType returns = failures.Count == 0 ? payload
+            : shapes.Result(payload, concrete ? concreteFailure : shapes.Built.Interner.GetOrCreateUnionType(failures));
+        var symbol = kind switch
+        {
+            OperatorKind.Plus => "+",
+            OperatorKind.Minus => "-",
+            OperatorKind.Slash => "/",
+            OperatorKind.Modulo => "%",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+        };
+        var syntax = ParsedSyntax.Parse($"public static int operator {symbol}(int a, int b) {{ return a; }}",
+            MistParser.WithPositions.ParseOperatorDeclaration);
+        var op = new Operator(kind, returns, [new Parameter("a", left), new Parameter("b", right)],
+            DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = payload,
+            DeclarationNode = syntax,
+        };
+        foreach(var parameter in parameters)
+        {
+            parameter.DeclaringMethod = op;
+            op.TypeParametersList.Add(parameter);
+        }
+
+        payload.OperatorsList.Add(op);
     }
 
     private sealed class Fixture

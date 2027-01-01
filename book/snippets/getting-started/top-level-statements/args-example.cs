@@ -1,7 +1,14 @@
-using Standard;
-
-System.Console.WriteLine(System.FormattableString.Invariant($"Received {args.Length} arguments"));
-if (args.Length > 0)
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    System.Console.WriteLine($"First argument: {args[0]}");
+    public static int Main(string[] args)
+    {
+        Console.WriteLine((("Received " + MistText.Format(args.Length)) + " arguments"));
+        if ((args.Length > 0))
+        {
+            Console.WriteLine(("First argument: " + args[0]));
+        }
+        return 0;
+    }
 }

@@ -12,7 +12,7 @@ namespace Mist.ProgramAnalysis;
 
 internal static class ConformanceAnswers
 {
-    public static bool FillsSlot(IMistType receiver, Method member, IReadOnlyList<ConformanceAnalyzer.Filler>? fillers = null)
+    public static bool FillsSlot(CloneDerivation clones, IMistType receiver, Method member, IReadOnlyList<ConformanceAnalyzer.Filler>? fillers = null)
     {
         member = member.SourceDeclaration ?? member;
         if(member is not { Modifiers: { Accessibility: Accessibility.Public, IsStatic: false }, ImplementedClosing: null, DeclaringType: ConcreteType })
@@ -24,68 +24,92 @@ internal static class ConformanceAnswers
 
         return QualifiedAnswers.Reached(receiver).Any(reached => reached.Abstract.MethodsList.Exists(slot =>
             slot.Name == member.Name && !slot.Modifiers.IsStatic
-            && ReferenceEquals(member, Method(slot, reached.Substitution, fillers, reached.Conformance,
+            && ReferenceEquals(member, Method(clones, slot, reached.Substitution, fillers, reached.Conformance,
                 interner: null, receiver: receiver, closing: reached.Closing)?.Member)));
     }
 
-    public static MethodAnswer? Method(
+    public static MethodAnswer? Method(CloneDerivation clones,
         Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
         ConformanceDeclaration? mappings, TypeInterner? interner, IMistType? receiver = null, IMistType? closing = null, ConcreteType? conformer = null)
     {
-        if(closing is not null && (conformer ?? receiver) is { } qualifying
-            && QualifiedAnswers.Method(qualifying, closing, slot, substitution, interner) is { } qualified)
+        return Methods(clones, slot, substitution, fillers, mappings?.Mappings ?? [], interner, receiver, closing, conformer).Selected(mappings);
+    }
+
+    internal static SlotChoice<MethodAnswer> Methods(CloneDerivation clones, Method slot, TypeSubstitution substitution,
+        IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IEnumerable<MemberMapping> mappings, TypeInterner? interner,
+        IMistType? receiver, IMistType? closing, ConcreteType? conformer)
+    {
+        var qualifying = conformer ?? receiver;
+        var qualified = closing is not null && qualifying is not null
+            ? QualifiedAnswers.Method(clones, qualifying, closing, slot, substitution, interner) : null;
+
+        return new SlotChoice<MethodAnswer>(
+            qualified is null ? null : answer(qualified, TypeSubstitution.Empty, SlotDispatch.Qualified), mappings, mapped, ordinary);
+
+        MethodAnswer answer(Method member, TypeSubstitution source, SlotDispatch dispatch = SlotDispatch.Instance)
         {
-            return new MethodAnswer(qualified, TypeSubstitution.Empty, SlotSignatures.Closing(slot, qualified, substitution));
+            return new MethodAnswer(member, source, SlotSignatures.Closing(slot, member, substitution),
+                member.IsDerivedClone ? SlotDispatch.DerivedClone : dispatch,
+                conformer is not null && member.ImplementedClosing is not null ? SourceClosing(member, [], conformer) : null);
         }
 
-        foreach(var mapping in mappings?.Mappings.OfType<MethodMapping>() ?? [])
+        MethodAnswer? mapped(MemberMapping mapping)
         {
-            var source = SourceClosing(mapping.Source, fillers, receiver);
-
-            if(mapping.TargetName == slot.Name && SlotSignatures.Answers(slot, mapping.Source, substitution, source, interner))
+            if(mapping is MethodMapping method && method.TargetName == slot.Name)
             {
-                return new MethodAnswer(mapping.Source, source, SlotSignatures.Closing(slot, mapping.Source, substitution));
-            }
-        }
-
-        foreach(var nearest in SlotSignatures.ExactFirst(fillers, slot, substitution, interner))
-        {
-            if(Answers(slot, nearest, substitution, interner, conformer ?? receiver)
-                && Kept(slot, nearest, substitution, fillers, interner, conformer ?? receiver) is { Method: { } method } filler)
-            {
-                if(method.ConstraintOverloadName is not null)
+                var source = SourceClosing(method.Source, fillers, receiver);
+                if(SlotSignatures.Answers(clones, slot, method.Source, substitution, source, interner))
                 {
-                    if(Admitted(slot, method, substitution, fillers, interner).ToList() is not [{ Method: { } selected } winner])
-                    {
-                        return null;
-                    }
+                    return answer(method.Source, source, SlotDispatch.Mapped);
+                }
+            }
 
-                    return new MethodAnswer(selected, winner.Substitution, SlotSignatures.Closing(slot, selected, substitution));
+            return null;
+        }
+
+        OrdinaryChoice<MethodAnswer> ordinary()
+        {
+            MethodAnswer? first = null;
+            foreach(var nearest in SlotSignatures.ExactFirst(fillers, slot, substitution, interner))
+            {
+                if(!Matches(clones, slot, nearest, substitution, interner))
+                {
+                    continue;
                 }
 
-                return new MethodAnswer(method, filler.Substitution, SlotSignatures.Closing(slot, method, substitution));
+                first ??= answer(nearest.Method!, nearest.Substitution);
+                if(AddsOverload(slot, nearest.Method!, substitution, nearest.Substitution, qualifying ?? nearest.Receiver))
+                {
+                    continue;
+                }
+
+                var filler = Kept(clones, slot, nearest, substitution, fillers, interner, qualifying);
+                if(filler.Method!.ConstraintOverloadName is not null)
+                {
+                    var admitted = Admitted(clones, slot, filler.Method, substitution, fillers, interner).Take(2).ToList();
+                    if(admitted is not [var winner])
+                    {
+                        return new(null, first, Ambiguous: admitted.Count > 1);
+                    }
+
+                    filler = winner;
+                }
+
+                return new(ReferenceEquals(first.Member, filler.Method) && ReferenceEquals(first.Source, filler.Substitution)
+                    ? first : answer(filler.Method!, filler.Substitution), first);
             }
+
+            return new(null, first);
         }
-
-        return null;
     }
 
-    public static bool IsAmbiguous(
-        Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
+    public static ConformanceAnalyzer.Filler? Forwarded(CloneDerivation clones, Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
-        var nearest = SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => Answers(slot, filler, substitution, interner));
-        var first = nearest is null ? null : Kept(slot, nearest, substitution, fillers, interner);
-
-        return first?.Method is { ConstraintOverloadName: not null } overload && Admitted(slot, overload, substitution, fillers, interner).Skip(1).Any();
-    }
-
-    public static ConformanceAnalyzer.Filler? Forwarded(Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
-    {
-        var nearest = fillers.FirstOrDefault(filler => Answers(slot, filler, substitution, interner: null));
-        var first = nearest is null ? null : Kept(slot, nearest, substitution, fillers, interner: null);
+        var nearest = fillers.FirstOrDefault(filler => Answers(clones, slot, filler, substitution, interner: null));
+        var first = nearest is null ? null : Kept(clones, slot, nearest, substitution, fillers, interner: null);
 
         return first?.Method is { ConstraintOverloadName: not null } overload
-            ? Admitted(slot, overload, substitution, fillers, interner: null).FirstOrDefault()
+            ? Admitted(clones, slot, overload, substitution, fillers, interner: null).FirstOrDefault()
             : first;
     }
 
@@ -114,12 +138,12 @@ internal static class ConformanceAnswers
         }
     }
 
-    private static IEnumerable<ConformanceAnalyzer.Filler> Admitted(
+    private static IEnumerable<ConformanceAnalyzer.Filler> Admitted(CloneDerivation clones,
         Method slot, Method overload, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
     {
         return fillers.Where(other => other.Method is { ConstraintOverloadName: not null } candidate && candidate.Name == overload.Name
             && ReferenceEquals(candidate.DeclaringType, overload.DeclaringType)
-            && SlotSignatures.Answers(slot, candidate, substitution, other.Substitution, interner)
+            && SlotSignatures.Answers(clones, slot, candidate, substitution, other.Substitution, interner)
             && Admits(slot, other, substitution, interner));
     }
 
@@ -128,13 +152,13 @@ internal static class ConformanceAnswers
     /// (method-overloading Requirement 5.3). C# keeps a base class's implementation until a derived class lists the
     /// interface again, so an overload declared below the nearest type that lists the abstract adds a method and fills nothing.
     /// </summary>
-    private static ConformanceAnalyzer.Filler Kept(
+    private static ConformanceAnalyzer.Filler Kept(CloneDerivation clones,
         Method slot, ConformanceAnalyzer.Filler nearest, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner,
         IMistType? receiver = null)
     {
         var declared = nearest.Method!;
         if(!fillers.Any(other => other.Method is { } candidate && candidate.Name == slot.Name
-            && InheritedConditions.SetApart(declared, candidate) && Answers(slot, other, substitution, interner, receiver)))
+            && InheritedConditions.SetApart(declared, candidate) && Answers(clones, slot, other, substitution, interner, receiver)))
         {
             return nearest;
         }
@@ -144,7 +168,7 @@ internal static class ConformanceAnswers
             .Where(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).ToList());
         var lister = listed.Index().Where(each => each.Item.Exists(reached => closes(reached.Substitution, chain[each.Index].Substitution)))
             .Select(each => each.Index).FirstOrDefault(listed.FindIndex(each => each.Count > 0));
-        var eligible = fillers.Where(other => Answers(slot, other, substitution, interner, receiver)
+        var eligible = fillers.Where(other => Answers(clones, slot, other, substitution, interner, receiver)
             && (ReferenceEquals(other.Method!.DeclaringType, declared.DeclaringType) || InheritedConditions.SetApart(declared, other.Method))
             && chain.FindIndex(link => ReferenceEquals(link.Type, other.Method.DeclaringType)) >= lister).ToList();
 
@@ -157,22 +181,28 @@ internal static class ConformanceAnswers
         }
     }
 
-    public static bool LeavesToInherited(Method slot, Method own, TypeSubstitution substitution, TypeSubstitution chain,
+    public static bool LeavesToInherited(CloneDerivation clones, Method slot, Method own, TypeSubstitution substitution, TypeSubstitution chain,
         IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> inherited, TypeInterner? interner)
     {
         return !Admits(slot, new ConformanceAnalyzer.Filler(own, null, null, chain), substitution, interner)
             && inherited.Any(link => link.Type.MethodsList.Exists(candidate =>
                 candidate is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
                 && new ConformanceAnalyzer.Filler(candidate, null, null, link.Chain) is var filler
-                && InheritedConditions.SetApart(own, candidate) && Answers(slot, filler, substitution, interner) && Admits(slot, filler, substitution, interner)));
+                && InheritedConditions.SetApart(own, candidate) && Answers(clones, slot, filler, substitution, interner) && Admits(slot, filler, substitution, interner)));
     }
 
-    private static bool Answers(
+    private static bool Answers(CloneDerivation clones,
         Method slot, ConformanceAnalyzer.Filler filler, TypeSubstitution substitution, TypeInterner? interner, IMistType? receiver = null)
     {
+        return Matches(clones, slot, filler, substitution, interner)
+            && !AddsOverload(slot, filler.Method!, substitution, filler.Substitution, receiver ?? filler.Receiver);
+    }
+
+    private static bool Matches(CloneDerivation clones, Method slot, ConformanceAnalyzer.Filler filler,
+        TypeSubstitution substitution, TypeInterner? interner)
+    {
         return filler.Method is { } method && method.Name == slot.Name
-            && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner)
-            && !AddsOverload(slot, method, substitution, filler.Substitution, receiver ?? filler.Receiver);
+            && SlotSignatures.Answers(clones, slot, method, substitution, filler.Substitution, interner);
     }
 
     private static bool Admits(Method slot, ConformanceAnalyzer.Filler filler, TypeSubstitution substitution, TypeInterner? interner)
@@ -181,44 +211,72 @@ internal static class ConformanceAnswers
             || !SlotSignatures.Strengthened(slot, method, substitution, filler.Substitution, at, interner ?? new()).Any();
     }
 
-    public static PropertyAnswer? Property(
+    public static PropertyAnswer? Property(CloneDerivation clones,
         Property slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
         ConformanceDeclaration? mappings, TypeInterner? interner, ConcreteType? conformer = null, IMistType? closing = null, IMistType? receiver = null)
     {
-        if(closing is not null && (conformer ?? receiver) is { } qualifying
-            && QualifiedAnswers.Property(qualifying, closing, slot, substitution, interner) is { } qualified)
+        var fill = Properties(clones, slot, substitution, fillers, mappings?.Mappings ?? [], interner, receiver, closing, conformer ?? receiver).Selected(mappings);
+        return PropertyOf(fill, fillers, receiver);
+    }
+
+    internal static PropertyAnswer? PropertyOf(SlotFill? fill, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)
+    {
+        if(fill?.Filler.Member is not Property member)
         {
-            return new PropertyAnswer(qualified, SourceClosing(qualified, fillers, receiver), substitution);
+            return null;
         }
 
-        foreach(var mapping in mappings?.Mappings.OfType<PropertyMapping>() ?? [])
-        {
-            var source = SourceClosing(mapping.Source, fillers, receiver);
+        var source = fill.Dispatch == SlotDispatch.Qualified ? SourceClosing(member, fillers, receiver) : fill.Source;
+        return new PropertyAnswer(member, source, fill.Target);
+    }
 
-            if(mapping.TargetName == slot.Name
-                && SlotSignatures.Agree(substitution.Apply(slot.Type, interner), source.Apply(mapping.Source.Type, interner)))
+    internal static SlotChoice<SlotFill> Properties(CloneDerivation clones, Property slot, TypeSubstitution substitution,
+        IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IEnumerable<MemberMapping> mappings, TypeInterner? interner,
+        IMistType? receiver, IMistType? closing, IMistType? qualifying)
+    {
+        var qualified = closing is not null && qualifying is not null
+            ? QualifiedAnswers.Property(clones, qualifying, closing, slot, substitution, interner) : null;
+        return new SlotChoice<SlotFill>(qualified is null ? null : new SlotFill(new(slot), new(qualified),
+            SourceClosing(qualified, fillers, qualifying), substitution, SlotDispatch.Qualified), mappings, mapped, ordinary);
+
+        SlotFill? mapped(MemberMapping mapping)
+        {
+            return mapping is PropertyMapping property && property.TargetName == slot.Name
+                ? match(property.Source, SourceClosing(property.Source, fillers, receiver), SlotDispatch.Mapped) : null;
+        }
+
+        OrdinaryChoice<SlotFill> ordinary()
+        {
+            foreach(var filler in fillers)
             {
-                return new PropertyAnswer(mapping.Source, source, substitution);
+                if(filler.Property is { } property && property.Name == slot.Name
+                    && match(property, filler.Substitution, SlotDispatch.Instance) is { } fill)
+                {
+                    return new(fill, fill);
+                }
             }
+
+            return default;
         }
 
-        foreach(var filler in fillers)
+        SlotFill? match(Property member, TypeSubstitution source, SlotDispatch dispatch)
         {
-            if(filler.Property is { } property && property.Name == slot.Name
-                && SlotSignatures.Agree(substitution.Apply(slot.Type, interner), filler.Substitution.Apply(property.Type, interner)))
-            {
-                return new PropertyAnswer(property, filler.Substitution, substitution);
-            }
+            return SlotSignatures.Agree(substitution.Apply(slot.Type, interner), source.Apply(member.Type, interner))
+                ? new SlotFill(new(slot), new(member), source, substitution, dispatch) : null;
         }
-
-        return null;
     }
 
     public static Indexer? Indexer(
         Indexer slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
     {
-        return fillers.FirstOrDefault(filler => filler.Indexer is { } indexer
-            && SlotSignatures.Answers(slot, indexer, substitution, filler.Substitution, interner))?.Indexer;
+        return IndexerFill(slot, substitution, fillers, interner)?.Filler.Member as Indexer;
+    }
+
+    internal static SlotFill? IndexerFill(Indexer slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
+    {
+        var selected = fillers.FirstOrDefault(filler => filler.Indexer is { } indexer
+            && SlotSignatures.Answers(slot, indexer, substitution, filler.Substitution, interner));
+        return selected is null ? null : new SlotFill(new(slot), new(selected.Indexer!), selected.Substitution, substitution, SlotDispatch.Instance);
     }
 
     /// <summary>
@@ -265,40 +323,28 @@ internal static class ConformanceAnswers
     /// one, but it redeclares an inherited `init` property with a setter its own mapping can write. A qualified member
     /// is judged where it is declared.
     /// </summary>
-    public static bool SetsElsewhere(ConcreteType conformer, IMistType closing, Property slot, Property answer, ConformanceDeclaration? mappings)
+    public static bool SetsElsewhere(ConcreteType conformer, IMistType closing, SlotMember slot, Property? answer, ConformanceDeclaration? mappings)
     {
-        var inherited = !ReferenceEquals(answer.DeclaringType, conformer);
-        if(answer.ImplementedClosing is not null)
+        if(answer is not null)
         {
-            return inherited;
+            var inherited = !ReferenceEquals(answer.DeclaringType, conformer);
+            if(answer.ImplementedClosing is not null)
+            {
+                return inherited;
+            }
+
+            if(mappings?.Mappings.OfType<PropertyMapping>().Any(mapping => mapping.TargetName == slot.Name && ReferenceEquals(mapping.Source, answer)) == true)
+            {
+                return inherited && conformer is StructType { IsReadonly: false };
+            }
         }
 
-        if(mappings?.Mappings.OfType<PropertyMapping>().Any(mapping => mapping.TargetName == slot.Name && ReferenceEquals(mapping.Source, answer)) == true)
-        {
-            return inherited && conformer is StructType { IsReadonly: false };
-        }
-
-        return ConformsNatively(conformer, closing)
-            || ConformanceAnalyzer.ReceiverChain(conformer)
-                .Where(link => conformer is ClassType || ReferenceEquals(link.Type, conformer))
-                .Any(link => link.Type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
-                    .Any(mapping => mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing)))
-            || (slot.DeclaringType is AbstractType owner
-                && NativeDefaults.Sets(slot, owner, closing, QualifiedAnswers.Reached(conformer).Select(each => (each.Abstract, each.Substitution))));
-    }
-
-    public static bool SetsElsewhere(ConcreteType conformer, IMistType closing, Indexer slot)
-    {
-        return ConformsNatively(conformer, closing)
-            || (slot.DeclaringType is AbstractType owner
-                && NativeDefaults.Sets(slot, owner, closing, QualifiedAnswers.Reached(conformer).Select(each => (each.Abstract, each.Substitution))));
-    }
-
-    private static bool ConformsNatively(ConcreteType conformer, IMistType closing)
-    {
-        return ConformanceAnalyzer.ReceiverChain(conformer)
-            .Where(link => conformer is ClassType || ReferenceEquals(link.Type, conformer))
-            .Any(link => link.Type.Assembly.Kind == MistAssemblyKind.Ambient && QualifiedAnswers.Lists(link.Type, link.Substitution, closing));
+        var chain = ConformanceAnalyzer.ReceiverChain(conformer)
+            .Where(link => conformer is ClassType || ReferenceEquals(link.Type, conformer));
+        return chain.Any(link => link.Type.Assembly.Kind == MistAssemblyKind.Ambient && QualifiedAnswers.Lists(link.Type, link.Substitution, closing))
+            || (answer is not null && chain.Any(link => link.Type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
+                .Any(mapping => mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing))))
+            || NativeDefaults.Sets(slot, closing, QualifiedAnswers.Reached(conformer).Select(each => (each.Abstract, each.Substitution)));
     }
 
     public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)
@@ -312,7 +358,14 @@ internal static class ConformanceAnswers
             ?? TypeSubstitution.Empty;
     }
 
-    internal sealed record MethodAnswer(Method Member, TypeSubstitution Source, TypeSubstitution Target);
+    internal sealed record MethodAnswer(Method Member, TypeSubstitution Source, TypeSubstitution Target, SlotDispatch Dispatch, TypeSubstitution? QualifiedSource)
+        : MethodImplementation(Target, Dispatch)
+    {
+        public MethodAnswer AtDispatch()
+        {
+            return QualifiedSource is null ? this : new MethodAnswer(Member, QualifiedSource, Target, Dispatch, null);
+        }
+    }
 
     internal sealed record PropertyAnswer(Property Member, TypeSubstitution Source, TypeSubstitution Target);
 }

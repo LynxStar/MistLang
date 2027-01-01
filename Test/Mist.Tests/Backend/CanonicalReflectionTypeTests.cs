@@ -33,7 +33,8 @@ public sealed class CanonicalReflectionTypeTests
     [InlineData("Type")]
     public void ClrIdentityIsMappedToItsStandardDeclaration(string name)
     {
-        Assert.Equal(("Standard", name), WellKnownTypeMap.Entries[("System", name)]);
+        var mapped = WellKnownTypeMap.Entries[("System", name)].Mist;
+        Assert.Equal(("Standard", name), (mapped.Namespace, mapped.Name));
     }
 
     [Theory]

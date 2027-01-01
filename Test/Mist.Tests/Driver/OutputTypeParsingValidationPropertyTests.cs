@@ -6,6 +6,7 @@ using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Driver;
 
+[Trait("Tier", "3")]
 public sealed class OutputTypeParsingValidationPropertyTests
 {
     private static Gen<string> GenValidOutputType()

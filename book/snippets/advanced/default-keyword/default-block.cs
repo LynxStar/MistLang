@@ -1,40 +1,27 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        AppState t1 = new AppState();
+        t1.ErrorCount = 5;
+        t1.Ready = true;
+        t1.Status = "initialized";
+        AppState state = t1;
+        string t3 = MistText.Format(state.ErrorCount);
+        string t5 = MistText.Format(state.Ready);
+        string t6 = state.Status;
+        Console.WriteLine(((((("ErrorCount=" + t3) + " Ready=") + t5) + " Status=") + t6));
+    }
+}
 
+#nullable enable annotations
+namespace Snippet;
 public class AppState
 {
     public int ErrorCount;
     public bool Ready;
     public string Status;
-
-    public AppState()
-    {
-        this.ErrorCount = 5;
-        this.Ready = true;
-        this.Status = "initialized";
-    }
-
-    public static AppState __CreateDefault()
-    {
-        return new AppState();
-    }
-}
-
-public class Program
-{
-    public static void Main(string[] args)
-    {
-        AppState state = AppState.__CreateDefault();
-        System.Console.WriteLine(System.FormattableString.Invariant($"ErrorCount={state.ErrorCount} Ready={state.Ready} Status={state.Status}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
 }

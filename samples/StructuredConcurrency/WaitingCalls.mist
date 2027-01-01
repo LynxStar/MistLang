@@ -1,0 +1,267 @@
+using Standard;
+using System.Threading.Tasks;
+
+namespace StructuredConcurrency;
+
+public class Ledger
+{
+    public Tally Left;
+    public Tally Right;
+    public int Side;
+    public string Trace = "";
+
+    public async int Amount(int value)
+    {
+        await Task.Delay(1);
+        Trace = Trace + $" {value}";
+        Side = 1 - Side;
+        return value;
+    }
+
+    public void Record(int side, int value)
+    {
+        Side = side;
+        (Side switch { 0 => Left, _ => Right }).Add(Amount(value));
+    }
+}
+
+public abstract Counter
+{
+    void Bump();
+    int Read();
+}
+
+public struct Tally : Counter
+{
+    public int Count;
+
+    public void Add(int value)
+    {
+        Count = Count + value;
+    }
+
+    public void AddLater(Ledger ledger, int value)
+    {
+        var amount = ledger.Amount(value);
+        Count = Count + amount;
+    }
+
+    public void Bump()
+    {
+        Count = WaitingCalls.Next(Count);
+    }
+
+    public int Read()
+    {
+        return Count;
+    }
+
+    public int Tick()
+    {
+        func<int> read = () => this.Count;
+        Count = WaitingCalls.Next(Count);
+        return read();
+    }
+
+    public int Current => WaitingCalls.Next(Count);
+}
+
+public class Stamp
+{
+    public int Number;
+    public int Current => WaitingCalls.Next(Number);
+
+    public Stamp() : this(16) { }
+
+    public Stamp(int seed)
+    {
+        Number = WaitingCalls.Next(seed);
+        Console.WriteLine($"  stamp inside={Number}");
+    }
+}
+
+public class ImmediateReader : IReader
+{
+    public int Read() { return 2; }
+}
+
+public class DelayedReader : IReader
+{
+    public int Read() { return WaitingCalls.Next(2); }
+}
+
+public class Meter
+{
+    public int Calls;
+    public TaskCompletionSource<int> Started;
+    public TaskCompletionSource<int> Gate;
+
+    public Meter()
+    {
+        Started = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Gate = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    async int WaitForReading()
+    {
+        Started.SetResult(Calls);
+        return await Gate.Task;
+    }
+
+    public int Measure()
+    {
+        Calls++;
+        return WaitForReading();
+    }
+}
+
+with Meter : IReader { Measure as Read; }
+
+public class Cell
+{
+    public int Value = 1;
+
+    public async int Increase(int amount)
+    {
+        await Task.Delay(1);
+        Value = Value + amount;
+        return Value;
+    }
+}
+
+public class WaitingCalls
+{
+    public static async int Next(int value)
+    {
+        await Task.Delay(1);
+        return value + 1;
+    }
+
+    static int Change<T>(T counter) where T : Counter
+    {
+        counter.Bump();
+        return counter.Read();
+    }
+
+    static void Receivers()
+    {
+        var selected = new Ledger();
+        selected.Record(0, 5);
+        selected.Record(1, 7);
+        selected.Record(0, 30);
+        Console.WriteLine($"  selected before wait:{selected.Trace} left={selected.Left.Count} right={selected.Right.Count}");
+
+        var direct = new Ledger();
+        direct.Left.Add(direct.Amount(5));
+        var total = new Tally();
+        total.Add(direct.Amount(3));
+        total.Add(direct.Amount(4));
+        Console.WriteLine($"  waiting argument:{direct.Trace} left={direct.Left.Count} right={direct.Right.Count} local={total.Count}");
+
+        var ledger = new Ledger();
+        ledger.Left.AddLater(ledger, 5);
+        (ledger.Left.Count switch { 5 => ledger.Right, _ => ledger.Left }).AddLater(ledger, 7);
+        var mine = new Tally();
+        mine.AddLater(ledger, 3);
+        Console.WriteLine($"  waiting member:{ledger.Trace} left={ledger.Left.Count} right={ledger.Right.Count} local={mine.Count}");
+
+        Counter boxed = new Tally();
+        boxed.Bump();
+        Console.WriteLine($"  waiting bump boxed={boxed.Read()} constrained={Change(new Tally())}");
+
+        var tally = new Tally();
+        Console.WriteLine($"  waiting self={tally.Tick()} stored={tally.Count} getter={tally.Current}");
+        var stamp = new Stamp();
+        Console.WriteLine($"  stamp outside={stamp.Number} getter={stamp.Current}");
+    }
+
+    static int Combine(int first, int second, int third)
+    {
+        return first * 100 + second * 10 + third;
+    }
+
+    static void Arguments()
+    {
+        var cell = new Cell();
+        var around = Combine(cell.Value, cell.Increase(2), cell.Value);
+        var between = Combine(cell.Increase(1), cell.Value, cell.Increase(1));
+        var nested = cell.Increase(cell.Increase(cell.Value));
+        var other = new Cell();
+        var x = 1;
+        var assigned = Combine(x, other.Increase(x = 2), x);
+        Console.WriteLine($"  reads around={around} between={between} nested={nested} assigned={assigned}");
+    }
+
+    static int Read(IReader reader)
+    {
+        return reader.Read();
+    }
+
+    static void Dispatch()
+    {
+        Console.WriteLine($"  readers immediate={Read(new ImmediateReader())} delayed={Read(new DelayedReader())}");
+
+        var meter = new Meter();
+        IReader reader = meter;
+        var pending = async reader.Read();
+        var started = await meter.Started.Task;
+        meter.Gate.SetResult(7);
+        Console.WriteLine($"  mapped started={started} result={await pending} calls={meter.Calls}");
+
+        var ledger = new Ledger();
+        var show = (int i) =>
+        {
+            var value = ledger.Amount(i + 4);
+            ledger.Trace = ledger.Trace + $" got {value}";
+        };
+        show(1);
+        Console.WriteLine($"  direct callback:{ledger.Trace}");
+        System.Threading.Tasks.Parallel.For(0, 1, show);
+        Console.WriteLine($"  after Parallel.For:{ledger.Trace}");
+    }
+
+    static Task<int> Select(Task<int> first, Task<int> second, int index)
+    {
+        return index switch { 0 => first, _ => second };
+    }
+
+    static async int Compute(int value)
+    {
+        var work = async { return value + 1; };
+        return await work;
+    }
+
+    static async void SelectedTasks()
+    {
+        var first = async { return 7; };
+        var second = async { return 9; };
+        var a = await Select(first, second, 0);
+        var b = await Select(first, second, 1);
+        Console.WriteLine($"  selected tasks={a},{b}");
+    }
+
+    static async void Show(unknown value)
+    {
+        var work = async { return value; };
+        var result = await work;
+        if(result is int number)
+        {
+            Console.WriteLine($"  awaited int={number + 1}");
+        }
+        else
+        {
+            Console.WriteLine($"  awaited other={result}");
+        }
+    }
+
+    public static void RunDemo()
+    {
+        Receivers();
+        Arguments();
+        Dispatch();
+        Console.WriteLine($"  awaited capture={Compute(6)}");
+        SelectedTasks();
+        Show(8);
+        Show("eight");
+    }
+}

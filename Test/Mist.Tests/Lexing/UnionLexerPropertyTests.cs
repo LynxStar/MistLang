@@ -4,13 +4,13 @@ using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Lexing;
 
+[Trait("Tier", "2")]
 public class UnionLexerPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-
     public static Arbitrary<string> ArbitraryPipeSource()
     {
         var segmentGen = Gen.OneOf(
@@ -29,16 +29,6 @@ public class UnionLexerPropertyTests
             select string.Concat(segments);
 
         return gen.ToArbitrary();
-    }
-
-    private static IReadOnlyList<Storm.Runtime.Token> LexDefaultTokens(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var stream = Lexer.Lex(sourceText, bag);
-        return stream.DefaultChannelTokens
-            .Where(t => t.Kind != (int)TokenKind.EndOfFile)
-            .ToList();
     }
 
     /// <summary>
@@ -79,7 +69,7 @@ public class UnionLexerPropertyTests
             ArbitraryPipeSource(),
             source =>
             {
-                var tokens = LexDefaultTokens(source);
+                var tokens = LexedText.DefaultTokens(source, "test.mist");
                 var expected = ExpectedPipeTokens(source);
 
                 var pipeTokens = tokens
@@ -115,8 +105,7 @@ public class UnionLexerPropertyTests
             source =>
             {
                 var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-                var bag = new DiagnosticBag();
-                var stream = Lexer.Lex(sourceText, bag);
+                var stream = LexedText.Scan(sourceText, new DiagnosticBag());
 
                 // Get ALL tokens (including hidden/whitespace) to check adjacency
                 var allTokens = stream.AllTokens
@@ -147,7 +136,7 @@ public class UnionLexerPropertyTests
             ArbitraryPipeSource(),
             source =>
             {
-                var tokens = LexDefaultTokens(source);
+                var tokens = LexedText.DefaultTokens(source, "test.mist");
 
                 foreach(var token in tokens)
                 {

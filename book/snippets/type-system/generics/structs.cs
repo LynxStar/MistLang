@@ -1,34 +1,30 @@
-using Standard;
-
-namespace Snippet;
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Pair<A, B>
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    public A First;
-    public B Second;
-
-    public Pair(A first, B second)
+    public static int Main(string[] args)
     {
-        this.First = default(Pair<A, B>).First!;
-        this.Second = default(Pair<A, B>).Second!;
-        MistǀReceiver<A>.Rebind(ref this.First, first);
-        MistǀReceiver<B>.Rebind(ref this.Second, second);
+        Snippet.Pair_Of_Int32_And_String t1 = new Snippet.Pair_Of_Int32_And_String(1, "one");
+        Console.WriteLine(t1.Describe());
+        return 0;
     }
+}
 
-    private Pair(A p0, B p1, Mist.Emission.CSharp.__StructInit marker)
+#nullable enable annotations
+namespace Snippet;
+public struct Pair_Of_Int32_And_String
+{
+    public int First;
+    public string Second;
+    public Pair_Of_Int32_And_String(int first, string second)
     {
-        this.First = p0;
-        this.Second = p1;
+        this.First = first;
+        this.Second = second;
     }
-
-    internal static Pair<A, B> __FromParts(A p0, B p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Pair<A, B>(p0, p1, default(Mist.Emission.CSharp.__StructInit));
-    }
-
     public readonly string Describe()
     {
-        return $"({MistInvariant.Text(this.First)}, {MistInvariant.Text(this.Second)})";
+        string t2 = MistText.Format(this.First);
+        string t3 = this.Second;
+        return (((("(" + t2) + ", ") + t3) + ")");
     }
 }

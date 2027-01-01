@@ -126,6 +126,8 @@ public class Program
             Console.WriteLine("Array starts with a positive number");
         }
 
+        PatternReads.Run();
+
         Console.WriteLine("Done!");
     }
 

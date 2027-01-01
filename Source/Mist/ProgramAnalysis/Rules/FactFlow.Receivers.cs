@@ -1,17 +1,17 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    private readonly ReadonlyInference readonlyInference = new();
+    private readonly ReadonlyInference readonlyInference = new(flowGraphs, constructors: flowGraphs.Constructors);
 
     public FactState AtCall(FactState state, InvocationExpression call)
     {
@@ -20,15 +20,14 @@ internal sealed partial class FactFlow
                 Method: { Modifiers.IsStatic: false, DeclaringBlock: null } method,
                 Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } callee
             }
-            || state.Results.GetValueOrDefault(receiver) is not { Constant.IsZero: true, Variables: [var before] } evaluated
-            || !evaluated.Multipliers[0].IsOne || !MayBeStruct(receiver.Type)
+            || Named(state.Results.GetValueOrDefault(receiver)) is not { } before || !MayBeStruct(receiver.Type)
             || !SlotReads.HasSlots(receiver.Type) || StorageLocations.NotALocation(receiver) is not null)
         {
             return state;
         }
 
         var current = ReceiverStorage(ref state, receiver, method);
-        if(current.Equals(evaluated) || current is not { Constant.IsZero: true, Variables: [var owner] } || !current.Multipliers[0].IsOne)
+        if(Named(current) is not { } owner || ReferenceEquals(owner, before))
         {
             return state;
         }
@@ -40,7 +39,7 @@ internal sealed partial class FactFlow
             if(SlotReads.ReceiverRead(capture, receiver) is { } read && SlotReads.Parameter(read) is { } slot
                 && !(SlotReads.Argument(read, slot) is { } closing && SlotReads.StandsForOneValue(closing)))
             {
-                var held = reading.HoldSlot(ref state, owner, read, slot).Variables[0];
+                var held = reading.Follow(ref state, read, SlotRoute.Read(owner, read, slot)).Variables[0];
                 state = SlotReads.Keep(state with { Bindings = state.Bindings.Set(capture, held) }, capture);
             }
         }
@@ -52,7 +51,7 @@ internal sealed partial class FactFlow
 
     private Term ReceiverStorage(ref FactState state, Expression receiver, Method method)
     {
-        if(receiver is not MemberAccessExpression { Receiver: not ThisExpression, Member: FieldResult { Field: { Modifiers.IsStatic: false } member } } field)
+        if(SourcePlace.Of(receiver) is not { Site: MemberAccessExpression field, OnSelf: false, Field: { Modifiers.IsStatic: false } member })
         {
             return reading.Read(ref state, receiver);
         }
@@ -67,7 +66,9 @@ internal sealed partial class FactFlow
         var parent = MayBeStruct(field.Receiver.Type) && StorageLocations.NotALocation(field.Receiver) is null
             ? ReceiverStorage(ref state, field.Receiver, method)
             : state.Results.GetValueOrDefault(field.Receiver);
-        return parent is not null ? reading.FieldOf(ref state, field, parent) : reading.Evaluated(ref state, receiver);
+        return Named(parent) is { } owner && SourcePlace.Of(field).CanonicalField is { } canonical
+            ? reading.Follow(ref state, field, new SlotRoute(owner, canonical))
+            : reading.Evaluated(ref state, receiver);
     }
 
     private bool UsesReadonlyReceiver(Method method)

@@ -141,13 +141,10 @@ public sealed class InheritanceCycleDecisionTests
 
     internal static MemberType Type(string kind, string name)
     {
-        var first = BindingFragments.At<BaseTypeRefNode>();
-        first.Name = BindingFragments.Name("Base");
-        var bases = BindingFragments.At<BaseListNode>(20);
-        bases.First = first;
-        bases.BaseTypeRefs = [];
-        var declaration = BindingFragments.At<BodyTypeTypeDeclarationNode>(10);
-        declaration.TypeBody = new TypeBodyDeclarationNode { BaseList = bases };
+        var declaredName = name.EndsWith("<>", StringComparison.Ordinal) ? $"{name[..^2]}<T>" : name;
+        var header = $"{kind} {declaredName} : ";
+        // InheritanceCyclePreflightTests expects the shared fixture to place the base at column 31.
+        var declaration = ParsedSyntax.Parse($"{header,30}Base {{}}", MistParser.WithPositions.ParseTypeDeclaration, "hand-built.mist");
         return kind switch
         {
             "class" => new ClassType(name, "Probe", new Scope(null), null, declaration),

@@ -24,11 +24,7 @@ public sealed class CompoundRefinementBindingTests
     [Fact]
     public void ALeadingAndPredicateBindsItsOperandsInWrittenOrder()
     {
-        var compound = new CompoundRefinementPredicateRefinementPredicateNode
-        {
-            First = Direct(GreaterThan("0")),
-            UnaryPatterns = [Direct(LessThan("10"))],
-        };
+        var compound = (CompoundRefinementPredicateRefinementPredicateNode)ParsedSyntax.Parse("and > 0 and < 10", MistParser.WithPositions.ParseRefinementPredicate);
 
         var bound = Assert.IsType<ConjunctionPattern>(Bind(compound));
 
@@ -43,11 +39,7 @@ public sealed class CompoundRefinementBindingTests
     [Fact]
     public void ASingleLeadingAndOperandStillBindsAsAConjunction()
     {
-        var compound = new CompoundRefinementPredicateRefinementPredicateNode
-        {
-            First = Direct(GreaterThan("0")),
-            UnaryPatterns = [],
-        };
+        var compound = (CompoundRefinementPredicateRefinementPredicateNode)ParsedSyntax.Parse("and > 0", MistParser.WithPositions.ParseRefinementPredicate);
 
         var bound = Assert.IsType<ConjunctionPattern>(Bind(compound));
 
@@ -57,13 +49,7 @@ public sealed class CompoundRefinementBindingTests
     [Fact]
     public void ALeadingAndPredicateEstablishesNoBinding()
     {
-        var binding = BindingFragments.At<VarPatternPrimaryPatternNode>();
-        binding.Name = BindingFragments.Token("n");
-        var compound = new CompoundRefinementPredicateRefinementPredicateNode
-        {
-            First = Direct(GreaterThan("0")),
-            UnaryPatterns = [Direct(binding)],
-        };
+        var compound = (CompoundRefinementPredicateRefinementPredicateNode)ParsedSyntax.Parse("and > 0 and var n", MistParser.WithPositions.ParseRefinementPredicate);
 
         _ = Bind(compound);
 
@@ -81,31 +67,5 @@ public sealed class CompoundRefinementBindingTests
         var comparison = Assert.IsType<ComparisonPattern>(operand);
         Assert.Equal(kind, comparison.Kind);
         Assert.Equal(value, Convert.ToInt64(Assert.IsType<LiteralExpression>(comparison.Bound).Value, System.Globalization.CultureInfo.InvariantCulture));
-    }
-
-    private static DirectPatternUnaryPatternNode Direct(PrimaryPatternNode primary)
-    {
-        return new DirectPatternUnaryPatternNode { Primary = primary };
-    }
-
-    private static GreaterThanRelationalPatternPrimaryPatternNode GreaterThan(string lexeme)
-    {
-        var relational = BindingFragments.At<GreaterThanRelationalPatternPrimaryPatternNode>();
-        relational.Constant = BitwiseSyntax.Bound(Bound(lexeme));
-        return relational;
-    }
-
-    private static LessThanRelationalPatternPrimaryPatternNode LessThan(string lexeme)
-    {
-        var relational = BindingFragments.At<LessThanRelationalPatternPrimaryPatternNode>();
-        relational.Constant = BitwiseSyntax.Bound(Bound(lexeme));
-        return relational;
-    }
-
-    private static VoidCoalescingNode Bound(string lexeme)
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token(lexeme);
-        return ((AssignmentFormExpressionNode)BindingFragments.Expression(literal)).Assignment.Target;
     }
 }

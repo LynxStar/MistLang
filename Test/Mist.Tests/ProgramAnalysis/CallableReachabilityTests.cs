@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -187,7 +188,7 @@ public sealed class CallableReachabilityTests
     private static FunctionValueUses.Reachability Reach(Action lookup, params Statement[] statements)
     {
         var root = new SourceRoot(HandBuiltModel.Block(statements), null, MistAssembly.Synthetic, null);
-        return FunctionValueUses.FindReachability([root], Array.Empty<SourceRoot>().ToLookup(caller => caller.Root),
+        return FunctionValueUses.FindReachability(new FlowGraphs(), [root], Array.Empty<SourceRoot>().ToLookup(caller => caller.Root),
             (_, method, closing) =>
             {
                 lookup();

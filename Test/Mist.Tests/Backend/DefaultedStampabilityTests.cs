@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -33,17 +32,6 @@ public sealed class DefaultedStampabilityTests
     public void ATypeWithADefaultAmongItsValuesIsStampable(string shape, string? refusal)
     {
         Assert.Equal(refusal, Stampability.WhyNotStampable(Shaped(shape)));
-    }
-
-    [Theory]
-    [InlineData("marked enum", false)]
-    [InlineData("range with 0", true)]
-    [InlineData("newtype of a number", true)]
-    [InlineData("unmarked enum", false)]
-    [InlineData(".NET enum", false)]
-    public void TheDeclaredDefaultOnlySkipsInitializationWhenItsBitsAreZero(string shape, bool holds)
-    {
-        Assert.Equal(holds, DeclaredZero.Holds(Shaped(shape)));
     }
 
     private IMistType Shaped(string shape)

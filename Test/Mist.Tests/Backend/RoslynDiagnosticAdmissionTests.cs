@@ -1,12 +1,23 @@
 using Mist.Backends.CSharpTranspiler;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
+using RoslynApi = Microsoft.CodeAnalysis;
 
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "1")]
 public sealed class RoslynDiagnosticAdmissionTests
 {
+    [Fact]
+    public void LocationFreeSnapshot()
+    {
+        var descriptor = new RoslynApi.DiagnosticDescriptor("CS1234", "native", "Upstream", "Compiler", RoslynApi.DiagnosticSeverity.Info, true);
+        var locationFree = RoslynDiagnosticAdapter.Snapshot(RoslynApi.Diagnostic.Create(descriptor, RoslynApi.Location.None));
+        var unavailable = Assert.IsType<GeneratedLocation>(locationFree.Location);
+        Assert.Equal(string.Empty, unavailable.Path);
+        Assert.Equal(default, unavailable.Native);
+    }
+
     [Fact]
     public void OnlyNativeErrorsBecomeMistOccurrencesAndEveryNativeValueSurvivesJson()
     {

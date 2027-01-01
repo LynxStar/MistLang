@@ -1,32 +1,33 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Patterns;
-
 public class Program
 {
     public static string Validate(string text)
     {
+        string code = default(string);
         {
-            if ((text is string and var __e1 and var code && System.Text.RegularExpressions.Regex.IsMatch(__e1, "\\A(?:" + "[A-Z]{3}" + "(?#\n(?#))\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
+            string t1 = text;
+            bool t3;
+            if (MistRegexPatterns.Match_pattern0(t1))
+            {
+                code = t1;
+                t3 = true;
+            }
+            else
+            {
+                t3 = false;
+            }
+            if (t3)
             {
                 return code;
             }
         }
         return "Invalid airport code";
     }
-
     public static void Main()
     {
-        System.Console.WriteLine(Validate("LHR"));
-        System.Console.WriteLine(Validate("LH1"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(Program.Validate("LHR"));
+        Console.WriteLine(Program.Validate("LH1"));
     }
 }

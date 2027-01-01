@@ -10,6 +10,7 @@ namespace Mist.Tests.ProgramAnalysis.Facts;
 [Trait("Tier", "1")]
 public sealed class HeldNamesTests
 {
+    private readonly FactValues symbols = new();
     [Fact]
     public void AValueWhoseNameWasWrittenSinceIsSpelledByTheLengthThatStillHoldsIt()
     {
@@ -30,9 +31,9 @@ public sealed class HeldNamesTests
         var second = new TypeParameter("B", 1, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int };
         pair.TypeParametersList.Add(second);
         var n = new LocalVariable("n", slots.Int);
-        var held = new Value(slots.Int, n.Name, HandBuiltModel.Node());
-        var instance = new Value(slots.Closed(pair, slots.Literal(4), slots.Literal(5)), "pair", HandBuiltModel.Node());
-        var bindings = Bindings.Empty.Set(n, new Value(slots.Int, n.Name, HandBuiltModel.Node()))
+        var held = symbols.Create(slots.Int, n.Name, HandBuiltModel.Node());
+        var instance = symbols.Create(slots.Closed(pair, slots.Literal(4), slots.Literal(5)), "pair", HandBuiltModel.Node());
+        var bindings = Bindings.Empty.Set(n, symbols.Create(slots.Int, n.Name, HandBuiltModel.Node()))
             .Set(new LocalVariable("pair", instance.Type), instance).Set(new MemberHolder(instance, second), held);
 
         Assert.Equal("pair.B", HeldNames.Of(bindings, [held], [])[held]);
@@ -89,7 +90,7 @@ public sealed class HeldNamesTests
         var bindings = Bindings.Empty.Set(n, size).Set(new LocalVariable("i", model.Expressions.Int), i);
         foreach(var name in arrays)
         {
-            var array = new Value(model.Expressions.Sequence(), name, HandBuiltModel.Node());
+            var array = model.Value(name, model.Expressions.Sequence());
             bindings = bindings.Set(new LocalVariable(name, array.Type), array)
                 .Set(new MemberHolder(array, FactReading.LengthMember(array.Type)), size);
         }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -28,7 +29,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// <see cref="Initializes"/> is the field or property whose initializer the one root is: that root is no
 /// <see cref="Body"/>, and its value is stored there.
 /// </summary>
-internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This, Func<object, object?> Taker, Signatures Signatures, CloneDerivation Clones)
+internal sealed record BodyView(FlowGraphs Graphs, Func<LocalVariable, Holder> TierOf, Holder This, Func<object, object?> Taker, Signatures Signatures, CloneDerivation Clones)
 {
     public static object ThisRoot { get; } = new();
 
@@ -49,7 +50,7 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public LocalVariable? ReturnedLoan { get; init; }
 
-    public Func<LocalReferenceExpression, Int128?> SlotIndex { get; init; } = _ => null;
+    public SlotIndices Slots { get; init; } = SlotIndices.Unknown;
 
     public bool HasTrackedElementStores { get; init; }
 
@@ -69,7 +70,7 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public TypeParameter? ReadCondition { get; init; }
 
-    public static BodyView Over(IReadOnlyList<object> roots, Func<LocalVariable, Holder> tierOf, Holder self, Signatures signatures, CloneDerivation clones)
+    public static BodyView Over(FlowGraphs flowGraphs, IReadOnlyList<object> roots, Func<LocalVariable, Holder> tierOf, Holder self, Signatures signatures, CloneDerivation clones)
     {
         var order = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
         var declarations = new Dictionary<LocalVariable, object>(ReferenceEqualityComparer.Instance);
@@ -80,7 +81,7 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
         {
             _ = order.TryAdd(node, order.Count);
             trackedElementStores |= (node is InvocationExpression call && (call.Method?.SourceDeclaration ?? call.Method) is { EmptyStorageConditions.Count: > 0 })
-                || (node is AssignmentExpression { Target: IndexExpression { Indexer: null } index }
+                || (SourceWrite.Assignment(node)?.Target is IndexExpression { Indexer: null } index
                 && (BorrowedElements.In(index.Receiver.Type) || (index.Type is UnionType
                     && OwnedTypes.DroppableArrayElement(index.Receiver.Type, clones) is not null)));
 
@@ -90,7 +91,7 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
             }
         }
 
-        return new BodyView(tierOf, self, TakersOf(roots), signatures, clones)
+        return new BodyView(flowGraphs, tierOf, self, TakersOf(roots), signatures, clones)
         {
             HasTrackedElementStores = trackedElementStores,
             Order = node => order.GetValueOrDefault(node is TupleElement element ? element.Tuple : node, int.MaxValue),

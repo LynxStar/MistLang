@@ -1,44 +1,32 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Container
-{
-    public int Value;
-
-    public Container(int value)
-    {
-        this.Value = default(int);
-        this.Value = value;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Container({this.Value})");
-    }
-}
-
 public class Program
 {
     private static void ReplaceContainer(ref Container c)
     {
         c = new Container(999);
     }
-
     public static void Main()
     {
         Container box = new Container(42);
-        System.Console.WriteLine($"before: {box.Describe()}");
-        ReplaceContainer(ref box);
-        System.Console.WriteLine($"after: {box.Describe()}");
+        Console.WriteLine(("before: " + box.Describe()));
+        Program.ReplaceContainer(ref box);
+        Console.WriteLine(("after: " + box.Describe()));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Container
+{
+    public int Value;
+    public Container(int value)
     {
+        this.Value = value;
     }
-
-    public static Program __CreateDefault()
+    public string Describe()
     {
-        return new Program();
+        return (("Container(" + MistText.Format(this.Value)) + ")");
     }
 }

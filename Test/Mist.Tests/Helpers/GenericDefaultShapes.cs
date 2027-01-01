@@ -54,6 +54,33 @@ internal sealed class GenericDefaultShapes(List<MistType>? registry = null)
         return new ConstructedType(definition, arguments);
     }
 
+    public static ConstructedType SharedChain(ConcreteType current, int depth, IMistType argument, bool tupleArgument)
+    {
+        if(tupleArgument)
+        {
+            _ = Parameter(current, "U");
+        }
+
+        for(var i = 1; i <= depth; i++)
+        {
+            var parent = HandBuiltModel.Struct($"P{i}");
+            var parameter = Parameter(parent);
+            if(tupleArgument)
+            {
+                _ = Parameter(parent, "U");
+            }
+
+            var child = tupleArgument
+                ? Construct(current, parameter, new TupleType([parameter, argument]))
+                : Construct(current, parameter);
+            _ = Slot(parent, "A", child);
+            _ = Slot(parent, "B", child);
+            current = parent;
+        }
+
+        return tupleArgument ? Construct(current, argument, argument) : Construct(current, argument);
+    }
+
     public static Field Slot(ConcreteType owner, string name, IMistType type, Expression? initializer = null)
     {
         var field = new Field(name, type, OwnershipKind.Unrestricted, Public)

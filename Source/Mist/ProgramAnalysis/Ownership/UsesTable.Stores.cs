@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -6,7 +7,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -41,8 +41,9 @@ internal static partial class UsesTable
             Row.For<CoalesceExpression>(
                 (node, view) => Either([Operand(node.Left, view) with { First = [] }, Operand(node.Right, view)]),
                 (node, _, view) => Testing(view, node.Left)),
-            Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(arm, view))), (_, _, _) => []),
-            Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
+            Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(new ArmTransfer(arm, node), view))), (_, _, _) => []),
+            Row.For<SwitchArm>((arm, view) => Surviving(arm, Chosen(new ArmTransfer(arm, null), view), view),
+                (arm, step, view) => step.Kind == FlowStepKind.Run ? Arming(new ArmTransfer(arm, step.SelectionTarget ?? view.Taker(arm) as SwitchExpression), view) : []),
             Row.For<TupleLiteralExpression>(Yielded, GatheringTuple),
             Row.For<ArrayLiteralExpression>(Yielded, (node, _, view) => ArrayEntries(node, view)),
             Row.For<FlagChangeExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering([node.Flags, node.On], _ => null, UseAction.Read, [], view)),
@@ -122,7 +123,7 @@ internal static partial class UsesTable
             uses.AddRange(destination is null ? Takes.By(value, action, from, view) : MoveTo(value, from, view, "store", destination));
         }
 
-        return Running(taken, new Call { Uses = [.. uses], Starts = starts, Destination = holder, Refused = [.. refused] });
+        return Running(taken, new Call { Uses = [.. uses], Starts = starts, Refused = [.. refused] }.Retaining(holder));
     }
 
     private static Stands Computed(CompoundAssignmentExpression node, BodyView view)
@@ -132,19 +133,20 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Assigning(AssignmentExpression node, FlowStep step, BodyView view)
     {
-        if(StorageLocations.NotAssignable(node.Target) is not null)
+        var write = SourceWrite.Of(node);
+        if(StorageLocations.NotAssignable(write.Target) is not null)
         {
-            var read = Operand(node.Value, view);
+            var read = Operand(write.Value, view);
 
-            return step.Kind == FlowStepKind.Run ? [] : Takes.After([read], new Call { Uses = Takes.By(read, UseAction.Read, node.Value, view) });
+            return step.Kind == FlowStepKind.Run ? [] : Takes.After([read], new Call { Uses = Takes.By(read, UseAction.Read, write.Value, view) });
         }
 
         if(step.Kind == FlowStepKind.Run)
         {
-            return Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view));
+            return Made(Takes.By(Operand(write.Target, view), UseAction.Read, write.Target, view));
         }
 
-        var stores = Storing(node.Target, Operand(node.Value, view), node.Value, node, again: node.IsCoalescing, view);
+        var stores = Storing(write.Target, Operand(write.Value, view), write.Value, node, again: write.Coalescing, view);
 
         return [.. stores, .. RefuseAssignmentValue(node, view)];
     }
@@ -156,25 +158,26 @@ internal static partial class UsesTable
         return view.Taker(node) switch
         {
             (TupleLiteralExpression or ImplicitConversionExpression { Operator: null }) and Expression whole => InRefusedAssignment(whole, view),
-            AssignmentExpression assignment => StorageLocations.NotAssignable(assignment.Target) is not null,
+            AssignmentExpression assignment => StorageLocations.NotAssignable(SourceWrite.Of(assignment).Target) is not null,
             _ => false,
         };
     }
 
     private static ImmutableArray<Call> Compounding(CompoundAssignmentExpression node, FlowStep step, BodyView view)
     {
+        var write = SourceWrite.Of(node);
         if(step.Kind != FlowStepKind.Evaluate)
         {
-            return step.Kind == FlowStepKind.Run ? Of(new FlowStep(FlowStepKind.Evaluate, node.Target), view) : [];
+            return step.Kind == FlowStepKind.Run ? Of(new FlowStep(FlowStepKind.Evaluate, write.Target), view) : [];
         }
 
         var computed = Computed(node, view);
-        var operated = node.Operator is { } called
-            ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Target, node.Value], called.ParametersList, [], node.ParameterTypes), node, view, new CallResult(node, node.ResultType))
-            : Takes.After([Operand(node.Value, view)]);
+        var operated = AppliedOperator.Of(node) is { Method: var called } applied
+            ? CallOf(called, view.Signatures.Of(called), null, Arguments(applied.Operands, called.ParametersList, [], applied.Targets), node, view, new CallResult(node, node.ResultType))
+            : Takes.After([Operand(write.Operand, view)]);
         var spent = computed.As == StandsAs.Temporary ? Dropped(computed, node.ResultType, node, view) : [];
 
-        return [.. operated, .. Storing(node.Target, computed, node, node, again: true, view), .. spent, .. RefuseAssignmentValue(node, view)];
+        return [.. operated, .. Storing(write.Target, computed, write.Value, node, again: write.OldRead is not null, view), .. spent, .. RefuseAssignmentValue(node, view)];
     }
 
     private static Stands AssignmentOperand(Expression node, BodyView view)
@@ -199,7 +202,7 @@ internal static partial class UsesTable
         if(BorrowedElements.StoredType(target) is { } type && BorrowedElements.Lease(type) is { } stored)
         {
             var alternative = BorrowedElements.IsOtherAlternative(type, from);
-            if(!view.InConstructor || target is not (FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })
+            if(!view.InConstructor || SourcePlace.Of(target) is { OwnFieldTarget: false, OwnPropertyTarget: false }
                 || at is not AssignmentExpression { IsCoalescing: false } assignment || ResultIsUsed(assignment, view))
             {
                 return [RetainedRefusal(target, "a captured field requires a constructor assignment on this receiver")];
@@ -217,7 +220,7 @@ internal static partial class UsesTable
         }
 
         if(BorrowedElements.DirectStorage(target) is Property && view.IsOwnedValue(target.Type)
-            && (!view.InConstructor || again || target is not (PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })))
+            && (!view.InConstructor || again || !SourcePlace.Of(target).OwnPropertyTarget))
         {
             return [RefusedAt(RowReason.ProjectedPropertyOverwrite, target, null)];
         }
@@ -248,10 +251,10 @@ internal static partial class UsesTable
         }
 
         var slot = Operand(target, view);
-        Place? written = target switch
+        Place? written = SourcePlace.Of(target) switch
         {
-            LocalReferenceExpression { Local: var local } => new Place(local),
-            ThisExpression => BodyView.ThisPlace,
+            { Local: { } local } => new Place(local),
+            { Self: true } => BodyView.ThisPlace,
             _ => null,
         };
 
@@ -270,7 +273,7 @@ internal static partial class UsesTable
             && slot.Places is [{ IsField: true } origin] && Operands.Unwrapped(from) is LocalReferenceExpression { Local: var alias }
             && alias.Parameter is null && view.TierOf(alias) == Holder.Borrowed && OwnedTypes.IsReferenceStorage(target.Type) && view.IsOwnedValue(target.Type))
         {
-            return [new Call { ReturnToField = (origin, new Place(alias), at), Uses = Takes.Location(slot, UseAction.Write, target, view) }];
+            return [new Call { Storage = new RestoreField(origin, new Place(alias), at), Uses = Takes.Location(slot, UseAction.Write, target, view) }];
         }
 
         if(!view.InConstructor && RetainedField(target))
@@ -306,7 +309,7 @@ internal static partial class UsesTable
         var storage = written;
         HashSet<LocalVariable>? visited = null;
 
-        while(storage is LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias }
+        while(SourcePlace.Of(storage).Local is { IsRef: true, Parameter: null } alias
             && view.DeclarationOf(alias) is LocalDeclarationStatement { Initializer: { } referent }
             && (visited ??= []).Add(alias))
         {
@@ -318,76 +321,77 @@ internal static partial class UsesTable
 
     private static object BoundStorage(Expression storage)
     {
-        return storage switch
-        {
-            LocalReferenceExpression { Local.Parameter: { } parameter } => parameter,
-            PropertyReferenceExpression property => property.Property,
-            BackingFieldReferenceExpression backing => backing.Property,
-            MemberAccessExpression { Member: PropertyResult property } => property.Property,
-            ExtensionPropertyAccessExpression property => property.Property,
-            _ => StorageMember(storage) ?? storage,
-        };
+        var place = SourcePlace.Of(storage);
+        return (object?)place.Local?.Parameter ?? place.Property ?? place.Backing ?? place.Extension ?? StorageMember(storage) ?? storage;
     }
 
     private static object? StorageMember(Expression target)
     {
-        return target switch
-        {
-            LocalReferenceExpression { Local: var local } => local,
-            FieldReferenceExpression { Field: var field } => field,
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => field,
-            _ => null,
-        };
+        var place = SourcePlace.Of(target);
+        return (object?)place.Local ?? place.Field;
     }
 
     private static ImmutableArray<Call>? Setting(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
     {
-        (object? Member, CallReceiver? Receiver) set = target switch
-        {
-            MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: false } found } access => (found.Property, ReceiverOf(access.Receiver, view, access.BoundReceiverType)),
-            PropertyReferenceExpression { Property: { IsProjectedStorage: false } named } => (named, ThisOf(named.Modifiers.IsStatic, named.DeclaringType, target, view)),
-            ExtensionPropertyAccessExpression extension => (extension.Property, ReceiverOf(extension.Receiver, view)),
-            IndexExpression indexed => (ForeignMembers.IndexerOf(indexed), ReceiverOf(indexed.Receiver, view)),
-            _ => (null, null),
-        };
-
-        if(set.Member is not { } member || StorageLocations.ReturnedReference(target) is not null)
+        var slot = AccessorSlot.Of(target);
+        var member = slot.StorageCall(target);
+        if(member is null || StorageLocations.ReturnedReference(target) is not null)
         {
             return null;
         }
 
+        var receiver = slot.Receiver is { } source
+            ? ReceiverOf(source, view, (target as MemberAccessExpression)?.BoundReceiverType)
+            : ThisOf(slot.Property!.Modifiers.IsStatic, slot.Property.DeclaringType, target, view);
+
         var index = target as IndexExpression;
-        var count = again ? null : index?.FromEnd?.Count;
+        var count = again || index is null ? null : new IndexCalls(index).FromEnd;
         List<CallArgument> arguments =
         [
-            .. index is not null && member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(index, position)] : Array.Empty<CallArgument>(),
+            .. IndexArguments(index, member),
             new CallArgument(from, new Parameter("value", target.Type)) { Evaluated = value },
         ];
 
         return
         [
-            .. count is null ? [] : CallOf(count, view.Signatures.OfGetter(count), set.Receiver, [], at, view),
-            .. CallOf(member, view.Signatures.OfSetter(member), again || count is not null ? set.Receiver?.Again() : set.Receiver, arguments, at, view),
+            .. count is null ? [] : CallOf(count, view.Signatures.OfGetter(count), receiver, [], at, view),
+            .. CallOf(member, view.Signatures.OfSetter(member), again || count is not null ? receiver?.Again() : receiver, arguments, at, view),
         ];
     }
 
     private static ImmutableArray<Call> Swapping(SwapExpression node, BodyView view)
     {
-        if(RetainedField(node.Left) || RetainedField(node.Right))
+        var sides = SourceWrite.Exchanges(node);
+        var first = sides[0].Target;
+        var second = sides[1].Target;
+        if(RetainedField(first) || RetainedField(second))
         {
             return [RetainedRefusal(node, "retained storage must remain with its original holder")];
         }
 
-        if((RetainedSlot(node.Left) || RetainedSlot(node.Right)) && !SameStorageHolder(node.Left, node.Right, view))
+        SwapSlots? change = null;
+        if(RetainedSlot(first) || RetainedSlot(second))
         {
-            return [RetainedRefusal(node, "the slots must have the same responsible holder to keep their retained leases")];
+            if(ArrayPlace(first, view) is not { } source || ArrayPlace(second, view) is not { } target
+                || (source != target && !(IsOwnedBacking(source, view) && IsOwnedBacking(target, view))))
+            {
+                return [RetainedRefusal(node, "the slots must have the same responsible holder to keep their retained leases")];
+            }
+
+            if(first is IndexExpression left && second is IndexExpression right && BorrowedElements.DisplacedLoan(left) is not null
+                && StoragePlace(left.Receiver, view) is { } array)
+            {
+                change = new SwapSlots(view.Slots.Element(array, left, SlotProofKind.Lender),
+                    view.Slots.Element(source == target ? array : target, right, SlotProofKind.Lender), node);
+            }
         }
 
         var uses = new List<Use>();
         var refused = new List<RowRefusal>();
 
-        foreach(var side in new[] { node.Left, node.Right })
+        foreach(var write in sides)
         {
+            var side = write.Target;
             if(LenderOf(side, view) is { } lender)
             {
                 refused.Add(EscapingTask(side, lender, "exchange"));
@@ -398,45 +402,43 @@ internal static partial class UsesTable
             }
         }
 
-        var change = node.Left is IndexExpression left && node.Right is IndexExpression right
-            && BorrowedElements.DisplacedLoan(left) is not null && StoragePlace(left.Receiver, view) is { } array
-            ? new SlotChange(array, SlotNumber(left, view), node, Swap: true, Other: SlotNumber(right, view)) : null;
-        return Running([Operand(node.Left, view), Operand(node.Right, view)], new Call { Uses = [.. uses], Refused = [.. refused], SlotChange = change });
+        return Running([Operand(first, view), Operand(second, view)], new Call { Uses = [.. uses], Refused = [.. refused], Storage = change });
     }
 
     private static ImmutableArray<Call> Replacing(ReplaceExpression node, BodyView view)
     {
-        if(RetainedField(node.Slot))
+        var replacement = SourceWrite.Of(node);
+        if(RetainedField(replacement.Target))
         {
             return [RetainedRefusal(node, "retained storage must remain with its original holder")];
         }
 
-        if(node.Slot is IndexExpression index && BorrowedElements.In(index.Receiver.Type))
+        if(replacement.Target is IndexExpression index && BorrowedElements.In(index.Receiver.Type))
         {
-            if(node.IsTake || StoragePlace(index.Receiver, view) is not { } holder
+            if(replacement.Kind == WriteKind.TakeSource || StoragePlace(index.Receiver, view) is not { } holder
                 || (ResultIsUsed(node, view) && !node.DisplacesLoan))
             {
                 return [RetainedRefusal(node, "the displaced element lease cannot leave its array")];
             }
 
             if(index.Type is UnionType union && union.Constituents.Any(part => part is not IQualifiedType
-                && (view.IsOwnedValue(part) || LocalLifetimes.RunsKnownRelevantDrop(part) || TaskResult.Awaits(part))))
+                && (view.IsOwnedValue(part) || LocalLifetimes.RunsKnownRelevantDrop(view.Graphs, part) || TaskResult.Awaits(part))))
             {
                 return [RetainedRefusal(node, "the displaced alternative may carry an owning obligation")];
             }
 
             var write = Takes.Location(Operand(index, view), UseAction.Write, index, view);
-            if(UntrackedEntry(index.Type, node.Value, view))
+            if(UntrackedEntry(index.Type, replacement.Value, view))
             {
                 return Made(write);
             }
 
-            if(BorrowedElements.SelectLease(index.Type, node.Value) is not { } lease)
+            if(BorrowedElements.SelectLease(index.Type, replacement.Value) is not { } lease)
             {
-                return [RetainedRefusal(node.Value, "the input must identify one qualified alternative")];
+                return [RetainedRefusal(replacement.Value, "the input must identify one qualified alternative")];
             }
 
-            var position = node.DisplacesLoan ? SlotNumber(index, view) : null;
+            SlotProof? position = node.DisplacesLoan ? view.Slots.Element(holder, index, SlotProofKind.Lender) : null;
             Place? binding = null;
             if(ResultIsUsed(node, view))
             {
@@ -449,36 +451,35 @@ internal static partial class UsesTable
                 binding = new Place(local);
             }
 
-            return RetainIn(holder, node.Value, lease.Ownership, view, out var reason, position) is { } capture
+            return RetainIn(holder, replacement.Value, lease.Ownership, view, out var reason, position) is { } capture
                 ? [new Call
                 {
                     Uses = [.. write, capture],
-                    SlotChange = node.DisplacesLoan ? new SlotChange(holder, position, node, binding) : null,
+                    Storage = position is { } proof ? new ReplaceSlot(proof, node, binding) : null,
                 }]
-                : [RetainedRefusal(node.Value, reason)];
+                : [RetainedRefusal(replacement.Value, reason)];
         }
 
-        var value = Operand(node.Value, view);
+        var value = Operand(replacement.Value, view);
         var old = YieldedBy(node, view);
 
-        if(LenderOf(node.Slot, view) is { } lender)
+        if(LenderOf(replacement.Target, view) is { } lender)
         {
-            return [RefusedAt(EscapingTask(node.Slot, lender, "exchange"), [.. old])];
+            return [RefusedAt(EscapingTask(replacement.Target, lender, "exchange"), [.. old])];
         }
 
-        if(Shares(value, node.Value, node.Slot.Type, view))
+        if(Shares(value, replacement.Value, replacement.Target.Type, view))
         {
-            return [RefusedAt(SharingStorage(node.Value, node.Slot, view), [.. old])];
+            return [RefusedAt(SharingStorage(replacement.Value, replacement.Target, view), [.. old])];
         }
 
-        var array = node.Slot is IndexExpression { Indexer: null } slot ? StoragePlace(slot.Receiver, view) : null;
-        return Running([value, Operand(node.Slot, view)], new Call
+        var array = replacement.Target is IndexExpression { Indexer: null } slot ? StoragePlace(slot.Receiver, view) : null;
+        return Running([value, Operand(replacement.Target, view)], new Call
         {
-            Uses = [.. MoveTo(value, node.Value, view, "store", StorageName(node.Slot, "in the slot of this exchange", view)), .. Exchanged(node.Slot, view)],
+            Uses = [.. MoveTo(value, replacement.Value, view, "store", StorageName(replacement.Target, "in the slot of this exchange", view)), .. Exchanged(replacement.Target, view)],
             Starts = old,
-            Destination = array is { } destination ? Destination(destination, view) : null,
-            MayCarryFrom = array is { } source && ResultIsUsed(node, view) ? [source] : [],
-        });
+            Storage = array is { } source && ResultIsUsed(node, view) ? new CarryLoans([source]) : null,
+        }.Retaining(array is { } destination ? Destination(destination, view) : null));
     }
 
     private static ImmutableArray<Use> Exchanged(Expression location, BodyView view)

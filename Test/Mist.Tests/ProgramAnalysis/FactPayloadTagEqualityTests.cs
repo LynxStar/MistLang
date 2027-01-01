@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.Tests.Helpers;
@@ -97,6 +98,6 @@ public sealed class FactPayloadTagEqualityTests
 
     private static FactFlow Lattice()
     {
-        return new FactFlow(BodyHolders.None, new LiftedReturns());
+        return new FactFlow(new FlowGraphs(), BodyHolders.None, new LiftedReturns(new FlowGraphs()));
     }
 }

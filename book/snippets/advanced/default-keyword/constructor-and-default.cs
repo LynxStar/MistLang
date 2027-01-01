@@ -1,48 +1,33 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Config
-{
-    public string Environment;
-    public int MaxRetries;
-
-    public Config(string env)
-    {
-        this.Environment = "";
-        this.MaxRetries = default(int);
-        this.Environment = env;
-        this.MaxRetries = 3;
-    }
-
-    protected Config(Mist.Emission.CSharp.__DefaultInit marker)
-    {
-        this.Environment = "development";
-        this.MaxRetries = 1;
-    }
-
-    public static Config __CreateDefault()
-    {
-        return new Config(default(Mist.Emission.CSharp.__DefaultInit));
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Config prod = new Config("production");
-        Config dev = Config.__CreateDefault();
-        System.Console.WriteLine(System.FormattableString.Invariant($"new: env={prod.Environment} retries={prod.MaxRetries}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"default: env={dev.Environment} retries={dev.MaxRetries}"));
+        Config t1 = ((Config)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Config)));
+        t1.Environment = "development";
+        t1.MaxRetries = 1;
+        Config dev = t1;
+        string t2 = prod.Environment;
+        string t4 = MistText.Format(prod.MaxRetries);
+        Console.WriteLine(((("new: env=" + t2) + " retries=") + t4));
+        string t8 = dev.Environment;
+        string t10 = MistText.Format(dev.MaxRetries);
+        Console.WriteLine(((("default: env=" + t8) + " retries=") + t10));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Config
+{
+    public string Environment;
+    public int MaxRetries;
+    public Config(string env)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        this.Environment = env;
+        this.MaxRetries = 3;
     }
 }

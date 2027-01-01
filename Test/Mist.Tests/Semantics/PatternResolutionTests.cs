@@ -12,62 +12,29 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-public sealed class PatternResolutionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class PatternResolutionTests
 {
-    private const string FixtureTypes = """
-        public class Animal
-        {
-            public string Tag()
-            {
-                return "animal";
-            }
-        }
-
-        public class Dog : Animal
-        {
-            public string Bark()
-            {
-                return "woof";
-            }
-        }
-
-        public class Box<T>
-        {
-            public T item;
-        }
-        """;
+    private readonly BindingFragments f = new();
+    private readonly ClassType animal;
 
     public PatternResolutionTests()
-        : base("MistPattern_")
     {
+        (animal, _) = PatternBindingTypes.AnimalAndDog(f);
+        _ = PatternBindingTypes.Box(f);
+        f.Register(f.Built.Type("Char"));
+        _ = f.Local("u", UnknownType.Instance);
+        _ = f.Local("a", animal);
     }
 
-    protected override string Fixtures { get; } = FixtureTypes;
-
-    protected override string Preamble { get; } = """
-        unknown u = 42;
-        Animal a = new Dog();
-        int n = 7;
-        string s = "mist";
-        char c = 'a';
-        bool flag = true;
-        double d = 1.5;
-        """;
-
-    [Fact]
-    public void ATypePatternBinding_HasTheTestedType()
+    [Theory]
+    [InlineData("if (u is int i) { var probe = i; }", "Standard.Int32")]
+    [InlineData("if (a is Dog d) { var probe = d; }", "Probe.Dog")]
+    public void ATypePatternBindingHasTheTestedType(string statement, string expected)
     {
-        var narrowed = BranchLocal("if (u is int i) { var probe = i; }");
+        var narrowed = BranchLocal(statement);
 
-        Assert.Equal("Standard.Int32", narrowed.Type.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void ATypePatternBinding_NarrowsAwayFromTheScrutineesType()
-    {
-        var narrowed = BranchLocal("if (a is Dog d) { var probe = d; }");
-
-        Assert.Equal("Probe.Dog", narrowed.Type.FullyQualifiedName);
+        Assert.Equal(expected, narrowed.Type.FullyQualifiedName);
     }
 
     [Fact]
@@ -90,7 +57,7 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AnIsExpression_TypesAsBoolean()
     {
-        var local = SingleLocal("var ok = u is int;");
+        var local = f.BindRelational("u is int");
 
         Assert.Equal("Standard.Boolean", local.Type.FullyQualifiedName);
     }
@@ -98,7 +65,7 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ANamedTypePattern_KeepsItsBinding()
     {
-        var pattern = PatternOf("var ok = u is int i;");
+        var pattern = Assert.IsAssignableFrom<Pattern>(f.BindPattern("int i", UnknownType.Instance));
 
         Assert.Equal("Standard.Int32", pattern.NarrowedType.FullyQualifiedName);
         Assert.NotNull(pattern.Binding);
@@ -108,7 +75,7 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ADiscardNamedTypePattern_StillTestsTheTypeAndKeepsNothing()
     {
-        var pattern = PatternOf("var ok = u is int _;");
+        var pattern = Assert.IsAssignableFrom<Pattern>(f.BindPattern("int _", UnknownType.Instance));
 
         _ = Assert.IsType<TypeTestPattern>(pattern);
         Assert.Equal("Standard.Int32", pattern.NarrowedType.FullyQualifiedName);
@@ -118,7 +85,7 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ABareTypePattern_KeepsNothing()
     {
-        var pattern = PatternOf("var ok = a is Dog;");
+        var pattern = Assert.IsAssignableFrom<Pattern>(f.BindPattern("Dog", animal));
 
         _ = Assert.IsType<TypeTestPattern>(pattern);
         Assert.Equal("Probe.Dog", pattern.NarrowedType.FullyQualifiedName);
@@ -128,76 +95,59 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AllThreeCatchAllForms_ClassifyAsCatchAll()
     {
-        _ = Assert.IsType<CatchAllPattern>(PatternOf("var ok = u is var v;"));
-        _ = Assert.IsType<CatchAllPattern>(PatternOf("var ok = u is var _;"));
-        _ = Assert.IsType<CatchAllPattern>(PatternOf("var ok = u is _;"));
+        _ = Assert.IsType<CatchAllPattern>(f.BindPattern("var v", UnknownType.Instance));
+        _ = Assert.IsType<CatchAllPattern>(f.BindPattern("var _", UnknownType.Instance));
+        _ = Assert.IsType<CatchAllPattern>(f.BindPattern("_", UnknownType.Instance));
     }
 
     [Fact]
     public void ADiscardedCatchAll_KeepsNothingWhileAVarPatternDoes()
     {
-        Assert.Null(PatternOf("var ok = u is var _;").Binding);
-        Assert.Null(PatternOf("var ok = u is _;").Binding);
-        Assert.NotNull(PatternOf("var ok = u is var v;").Binding);
+        Assert.Null(Assert.IsType<CatchAllPattern>(f.BindPattern("var _", UnknownType.Instance)).Binding);
+        Assert.Null(Assert.IsType<CatchAllPattern>(f.BindPattern("_", UnknownType.Instance)).Binding);
+        Assert.NotNull(Assert.IsType<CatchAllPattern>(f.BindPattern("var v", UnknownType.Instance)).Binding);
     }
 
-    /// <summary>
-    /// An emission that writes the test as the condition and hoists the binding into the branch cannot
-    /// express this: the binding would not exist yet where this conjunction reads it.
-    /// </summary>
-    [Fact]
-    public void ATypePatternBinding_IsReadableLaterInItsOwnCondition()
+    [Theory]
+    [InlineData("if (u is int i && i > 0) { }")]
+    [InlineData("if (u is int i) { var probe = i; }")]
+    [InlineData("while (u is int i) { var probe = i; u = \"done\"; }")]
+    public void ATypePatternBindingIsReadableWhereItsConditionHolds(string statement)
     {
-        var diagnostics = BuildRun("if (u is int i && i > 0) { }");
+        _ = f.BindStatement(statement);
 
-        Assert.Empty(Errors(diagnostics, "MIST0296"));
-    }
-
-    [Fact]
-    public void ATypePatternBinding_IsReadableInTheGuardedBranch()
-    {
-        var diagnostics = BuildRun("if (u is int i) { var probe = i; }");
-
-        Assert.Empty(Errors(diagnostics, "MIST0296"));
+        Assert.Empty(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void ATypePatternBinding_IsNotReadableInTheElseBranch()
     {
-        var diagnostics = BuildRun("if (u is int i) { } else { var probe = i; }");
+        _ = f.BindStatement("if (u is int i) { } else { var probe = i; }");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void ATypePatternBinding_IsNotReadableAfterTheIf()
     {
-        var diagnostics = BuildRun("var probe = i;", extraPreamble: "if (u is int i) { }");
+        _ = f.BindStatements("if (u is int i) { } var probe = i;");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void SiblingConditions_MayReuseABindingName()
     {
-        var diagnostics = BuildRun("if (u is int i) { } if (u is string i) { }");
+        _ = f.BindStatements("if (u is int i) { } if (u is string i) { }");
 
-        Assert.Empty(Errors(diagnostics, "MIST0367"));
-        Assert.Empty(Errors(diagnostics, "MIST0296"));
-    }
-
-    [Fact]
-    public void AWhileConditionsBinding_IsReadableInTheLoopBody()
-    {
-        var diagnostics = BuildRun("while (u is int i) { var probe = i; u = \"done\"; }");
-
-        Assert.Empty(Errors(diagnostics, "MIST0296"));
+        Assert.Empty(f.Errors("MIST0367"));
+        Assert.Empty(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void AConstantPattern_IsAnEqualityComparison()
     {
-        var comparison = Assert.IsType<ComparisonPattern>(PatternOf("var ok = n is 42;"));
+        var comparison = Assert.IsType<ComparisonPattern>(f.BindPattern("42", f.Built.Type("Int32")));
 
         Assert.Equal(ComparisonKind.Equal, comparison.Kind);
         Assert.Equal(42, Assert.IsType<LiteralExpression>(comparison.Bound).Value);
@@ -206,20 +156,20 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void EachRelationalPattern_CarriesItsOwnOperator()
     {
-        Assert.Equal(ComparisonKind.LessThan, KindOf("n is < 10"));
-        Assert.Equal(ComparisonKind.GreaterThan, KindOf("n is > 10"));
-        Assert.Equal(ComparisonKind.LessThanOrEqual, KindOf("n is <= 10"));
-        Assert.Equal(ComparisonKind.GreaterThanOrEqual, KindOf("n is >= 10"));
+        Assert.Equal(ComparisonKind.LessThan, KindOf("< 10"));
+        Assert.Equal(ComparisonKind.GreaterThan, KindOf("> 10"));
+        Assert.Equal(ComparisonKind.LessThanOrEqual, KindOf("<= 10"));
+        Assert.Equal(ComparisonKind.GreaterThanOrEqual, KindOf(">= 10"));
     }
 
     [Theory]
-    [InlineData("s is \"mist\"")]
-    [InlineData("c is 'a'")]
-    [InlineData("flag is true")]
-    [InlineData("d is 1.5")]
-    public void EveryPrimitiveConstantForm_Binds(string test)
+    [InlineData("\"mist\"", "String")]
+    [InlineData("'a'", "Char")]
+    [InlineData("true", "Boolean")]
+    [InlineData("1.5", "Double")]
+    public void EveryPrimitiveConstantForm_Binds(string text, string inputType)
     {
-        _ = Assert.IsType<ComparisonPattern>(PatternOf($"var ok = {test};"));
+        _ = Assert.IsType<ComparisonPattern>(f.BindPattern(text, f.Built.Type(inputType)));
     }
 
     /// <summary>
@@ -228,8 +178,10 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AComparisonPattern_NarrowsNothing()
     {
-        Assert.Equal("Standard.Int32", PatternOf("var ok = n is > 5;").NarrowedType.FullyQualifiedName);
-        Assert.Null(PatternOf("var ok = n is > 5;").Binding);
+        var pattern = Assert.IsType<ComparisonPattern>(f.BindPattern("> 5", f.Built.Type("Int32")));
+
+        Assert.Equal("Standard.Int32", pattern.NarrowedType.FullyQualifiedName);
+        Assert.Null(pattern.Binding);
     }
 
     /// <summary>
@@ -240,7 +192,7 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AThreeOperandDisjunction_KeepsItsMiddleOperand()
     {
-        var disjunction = Assert.IsType<DisjunctionPattern>(PatternOf("var ok = n is 1 or 3 or 5;"));
+        var disjunction = Assert.IsType<DisjunctionPattern>(f.BindPattern("1 or 3 or 5", f.Built.Type("Int32")));
 
         Assert.Equal(3, disjunction.Operands.Count);
     }
@@ -249,7 +201,7 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     public void AThreeOperandConjunction_KeepsItsMiddleOperand()
     {
         var conjunction = Assert.IsType<ConjunctionPattern>(
-            PatternOf("var ok = n is > 0 and < 100 and not 50;"));
+            f.BindPattern("> 0 and < 100 and not 50", f.Built.Type("Int32")));
 
         Assert.Equal(3, conjunction.Operands.Count);
     }
@@ -262,7 +214,7 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AConjunction_NarrowsAsItGoes()
     {
-        var conjunction = Assert.IsType<ConjunctionPattern>(PatternOf("var ok = a is Dog and var d;"));
+        var conjunction = Assert.IsType<ConjunctionPattern>(f.BindPattern("Dog and var d", animal));
 
         Assert.Equal("Probe.Dog", conjunction.NarrowedType.FullyQualifiedName);
         Assert.Equal("Probe.Dog", Assert.Single(conjunction.Operands.Skip(1)).NarrowedType.FullyQualifiedName);
@@ -276,20 +228,19 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ADisjunction_NarrowsToTheScrutineeAndInternsNoUnion()
     {
-        var model = BuildModel("var ok = u is int or string;", extraTypes: "", extraPreamble: "", out _);
+        var pattern = Assert.IsType<DisjunctionPattern>(f.BindPattern("int or string", UnknownType.Instance));
 
-        Assert.Empty(model.TypeInterner.UnionTypes);
+        Assert.Same(UnknownType.Instance, pattern.NarrowedType);
+        Assert.Empty(f.Built.Interner.UnionTypes);
 
-        // Not vacuous: a union SPELLED in source does reach the interner, so the emptiness above is the
-        // disjunction declining rather than this fixture never interning anything.
-        var spelled = BuildModel("int | string w = 1;", extraTypes: "", extraPreamble: "", out _);
-        Assert.NotEmpty(spelled.TypeInterner.UnionTypes);
+        _ = f.BindStatement("int | string w = 1;");
+        Assert.NotEmpty(f.Built.Interner.UnionTypes);
     }
 
     [Fact]
     public void ANegation_NarrowsNothingAndKeepsNothing()
     {
-        var negated = Assert.IsType<NegatedPattern>(PatternOf("var ok = u is not int;"));
+        var negated = Assert.IsType<NegatedPattern>(f.BindPattern("not int", UnknownType.Instance));
 
         _ = Assert.IsType<UnknownType>(negated.NarrowedType);
         Assert.Null(negated.Binding);
@@ -302,33 +253,27 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void AGroupedPattern_BindsToWhatItWraps()
     {
-        _ = Assert.IsType<TypeTestPattern>(PatternOf("var ok = u is (int);"));
-        _ = Assert.IsType<DisjunctionPattern>(PatternOf("var ok = n is (1 or 2);"));
+        _ = Assert.IsType<TypeTestPattern>(f.BindPattern("(int)", UnknownType.Instance));
+        _ = Assert.IsType<DisjunctionPattern>(f.BindPattern("(1 or 2)", f.Built.Type("Int32")));
     }
 
     [Fact]
     public void AConjunctionOperand_MayBind()
     {
-        var conjunction = Assert.IsType<ConjunctionPattern>(PatternOf("var ok = u is int i and > 40;"));
+        var conjunction = Assert.IsType<ConjunctionPattern>(f.BindPattern("int i and > 40", UnknownType.Instance));
 
-        Assert.Empty(Errors(BuildRun("var ok = u is int i and > 40;"), "MIST0348"));
+        Assert.Empty(f.Errors("MIST0348"));
         Assert.Equal("i", Assert.Single(conjunction.Operands.Take(1)).Binding?.Name);
     }
 
-    [Fact]
-    public void ADisjunctionOperand_MayNotBind()
+    [Theory]
+    [InlineData("int i or string")]
+    [InlineData("not int i")]
+    public void ATypePatternBinderIsRefusedWhereBindingsAreForbidden(string pattern)
     {
-        var diagnostics = BuildRun("var ok = u is int i or string;");
+        _ = f.BindPattern(pattern, UnknownType.Instance);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0348"));
-    }
-
-    [Fact]
-    public void ANegatedOperand_MayNotBind()
-    {
-        var diagnostics = BuildRun("var ok = u is not int i;");
-
-        _ = Assert.Single(Errors(diagnostics, "MIST0348"));
+        _ = Assert.Single(f.Errors("MIST0348"));
     }
 
     /// <summary>
@@ -338,10 +283,11 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void TheBanOnBinding_ReachesNestedPatterns()
     {
-        _ = Assert.Single(Errors(
-            BuildRun("var ok = u is (int i or string);"), "MIST0348"));
-        _ = Assert.Single(Errors(
-            BuildRun("var ok = u is (int i or string) and not Dog;"), "MIST0348"));
+        _ = f.BindPattern("(int i or string)", UnknownType.Instance);
+        _ = Assert.Single(f.Errors("MIST0348"));
+
+        _ = f.BindPattern("(int i or string) and not Dog", UnknownType.Instance);
+        Assert.Equal(2, f.Errors("MIST0348").Count());
     }
 
     /// <summary>
@@ -351,40 +297,28 @@ public sealed class PatternResolutionTests : ProgramModelProbe
     [Fact]
     public void ARejectedBinding_IsNotDeclared()
     {
-        var diagnostics = BuildRun("if (u is int i or string) { var probe = i; }");
+        _ = f.BindStatement("if (u is int i or string) { var probe = i; }");
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0348"));
-        _ = Assert.Single(Errors(diagnostics, "MIST0296"));
+        _ = Assert.Single(f.Errors("MIST0348"));
+        _ = Assert.Single(f.Errors("MIST0296"));
     }
 
     [Fact]
     public void AnUnresolvableTestedType_ErrorsOnceAndDoesNotPark()
     {
-        var diagnostics = BuildRun("var ok = u is Nonexistent n;");
+        _ = Assert.IsType<ErrorExpression>(f.BindRelational("u is Nonexistent n"));
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0298"));
-        _ = InitializerOf<ErrorExpression>("var ok = u is Nonexistent n;");
+        _ = Assert.Single(f.Errors("MIST0298"));
     }
 
-    private Pattern PatternOf(string statement)
+    private ComparisonKind KindOf(string text)
     {
-        return InitializerOf<IsPatternExpression>(statement).Pattern;
-    }
-
-    private ComparisonKind KindOf(string test)
-    {
-        return Assert.IsType<ComparisonPattern>(PatternOf($"var ok = {test};")).Kind;
+        return Assert.IsType<ComparisonPattern>(f.BindPattern(text, f.Built.Type("Int32"))).Kind;
     }
 
     private LocalVariable BranchLocal(string statement)
     {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
-        var probe = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]);
-        var run = probe.MethodsList.Single(method => method.Name == "Run");
-
-        Assert.NotNull(run.Body);
-        var branch = Assert.IsType<IfStatement>(run.Body.Statements.OfType<IfStatement>().Last());
-
-        return Assert.Single(branch.ThenBranch.Statements.OfType<LocalDeclarationStatement>()).Local;
+        var branch = Assert.IsType<IfStatement>(f.BindStatement(statement));
+        return Assert.IsType<LocalDeclarationStatement>(Assert.Single(branch.ThenBranch.Statements)).Local;
     }
 }

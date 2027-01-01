@@ -1,7 +1,8 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -86,8 +87,7 @@ internal sealed partial class FactFlow
             ImplicitConversionExpression conversion => Refused(state, conversion.Operand, lifted, reader),
             CloneExpression clone => Refused(state, clone.Source, lifted, reader),
             LocalReferenceExpression local => state.TryGetValue(local.Local, out var known) && known.RefusedSlice,
-            FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult }
-                => Holder(expression) is { } field && state.TryGetValue(field, out var held) && held.RefusedSlice,
+            _ when SourcePlace.Of(expression).OwnMember is Field field => state.TryGetValue(field, out var held) && held.RefusedSlice,
             IndexExpression slice when Lengths.IsRangeSlice(slice) => Refused(state, slice.Receiver, lifted, reader)
                 || RangeProof.Judge(state, slice, lifted, reader) != RangeSafety.Proven,
             _ => false,
@@ -96,13 +96,7 @@ internal sealed partial class FactFlow
 
     public static object? Holder(Expression? array)
     {
-        return array switch
-        {
-            LocalReferenceExpression local => local.Local,
-            FieldReferenceExpression field => field.Field,
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: var field } } => field,
-            _ => null,
-        };
+        return SourcePlace.Of(array).Holder;
     }
 
     private static ComparisonKind? Comparison(BinaryOperatorKind kind)

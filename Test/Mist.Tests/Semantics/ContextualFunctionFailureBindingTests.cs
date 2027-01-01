@@ -25,15 +25,11 @@ public sealed class ContextualFunctionFailureBindingTests
         var fragments = new BindingFragments();
         var receiver = receiverKind == "local"
             ? fragments.Local("callable", ErrorType.Instance, failed: reported)
-            : ExpressionBinder.BindExpression(MemberValue(fragments, receiverKind, ErrorType.Instance, reported), fragments.Binding, fragments.Builder);
-        var typed = new LambdaFormExpressionNode
-        {
-            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("missing")), statedType: "Int32"),
-        };
-        var arguments = BindingFragments.Arguments(IdentityLambda(), typed, IdentityLambda("last"));
+            : ExpressionBinder.BindExpression(ParsedSyntax.Expression(MemberValue(fragments, receiverKind, ErrorType.Instance, reported)), fragments.Binding, fragments.Builder);
+        var call = Arguments("(x => x, (Int32 x) => missing, last => last)");
 
         var result = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(
-            BindingFragments.At<InvocationSuffixPostfixSuffixNode>(), receiver, arguments, typeArguments: null,
+            call, receiver, call.Arguments, typeArguments: null,
             fragments.Binding, fragments.Builder));
 
         _ = Assert.IsType<ErrorExpression>(result.Arguments[0]);
@@ -57,10 +53,10 @@ public sealed class ContextualFunctionFailureBindingTests
             : ErrorType.Instance;
         var function = fragments.Built.Interner.GetOrCreateFunctionType([callback, integer], integer);
         var receiver = fragments.Local("callable", function, failed: callbackState == "reported");
-        var arguments = BindingFragments.Arguments(IdentityLambda(), IdentityLambda());
+        var call = Arguments("(x => x, x => x)");
 
         var result = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(
-            BindingFragments.At<InvocationSuffixPostfixSuffixNode>(), receiver, arguments, typeArguments: null,
+            call, receiver, call.Arguments, typeArguments: null,
             fragments.Binding, fragments.Builder));
 
         _ = Assert.IsType<ErrorExpression>(result.Arguments[1]);
@@ -94,14 +90,12 @@ public sealed class ContextualFunctionFailureBindingTests
             DeclarationFragments.Public)
         { Scope = fragments.Scope };
         method.TypeParametersList.Add(resultType);
-        var node = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
+        var node = Arguments("(x => x, independent => independent, value)");
         var receiver = new MethodGroupExpression(node, null, method.Name, [method], null);
         _ = fragments.Local("value", integer);
-        var arguments = BindingFragments.Arguments(IdentityLambda(), IdentityLambda("independent"),
-            BindingFragments.Expression(BindingFragments.Identifier("value")));
 
         var invocation = Assert.IsType<InvocationExpression>(
-            PostfixBinder.BindInvocation(node, receiver, arguments, typeArguments: null, fragments.Binding, fragments.Builder));
+            PostfixBinder.BindInvocation(node, receiver, node.Arguments, typeArguments: null, fragments.Binding, fragments.Builder));
 
         Assert.Same(integer, invocation.Type);
         _ = Assert.IsType<ErrorExpression>(invocation.Arguments[1]);
@@ -128,13 +122,13 @@ public sealed class ContextualFunctionFailureBindingTests
         var interner = fragments.Built.Interner;
         var integer = fragments.Built.Type("Int32");
         var target = interner.GetOrCreateTupleType([ErrorType.Instance, integer]);
-        var first = new UnboundLambdaExpression(IdentityLambda().Lambda);
-        var second = new UnboundLambdaExpression(IdentityLambda("independent").Lambda);
+        var first = new UnboundLambdaExpression(ParsedSyntax.Parse("x => x", MistParser.WithPositions.ParseLambdaExpression));
+        var second = new UnboundLambdaExpression(ParsedSyntax.Parse("independent => independent", MistParser.WithPositions.ParseLambdaExpression));
         var tuple = new TupleLiteralExpression(BindingFragments.At<TupleLiteralExpressionPrimaryNode>(), [first, second], [null, null],
             interner.GetOrCreateTupleType([first.Type, second.Type]));
 
-        var settled = ArgumentBinder.Settle([tuple], [new Parameter("pair", target) { IsFailed = reported }], TypeSubstitution.Empty,
-            fragments.Binding, fragments.Builder);
+        var form = CallForm.Of([new Parameter("pair", target) { IsFailed = reported }], [tuple]);
+        var settled = ArgumentBinder.Settle([tuple], form, TypeSubstitution.Empty, fragments.Binding, fragments.Builder);
 
         Assert.All(Assert.IsType<TupleLiteralExpression>(Assert.Single(settled)).Elements, element => Assert.IsType<ErrorExpression>(element));
         NameValue[] expected = reported ? [new("independent")] : [new("x"), new("independent")];
@@ -151,7 +145,7 @@ public sealed class ContextualFunctionFailureBindingTests
         var integer = fragments.Built.Type("Int32");
         var text = fragments.Built.Type("String");
         var node = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        var callback = new UnboundLambdaExpression(IdentityLambda().Lambda);
+        var callback = new UnboundLambdaExpression(ParsedSyntax.Parse("x => x", MistParser.WithPositions.ParseLambdaExpression));
         var value = new LiteralExpression(node, 7, integer);
         var tuple = new TupleLiteralExpression(node, [callback, value], [null, null],
             interner.GetOrCreateTupleType([callback.Type, integer]));
@@ -182,16 +176,8 @@ public sealed class ContextualFunctionFailureBindingTests
         IMistType function = sourceState == "valid" ? interner.GetOrCreateFunctionType([integer], integer) : ErrorType.Instance;
         _ = fragments.Local("source", OptionalLifting.Lift(function, voidType, interner), failed: sourceState == "reported");
         _ = fragments.Local("absent", voidType);
-        var left = BindingFragments.Expression(BindingFragments.Identifier("source"));
-        if(chained)
-        {
-            left = BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode
-            {
-                Inner = Coalesce(left, BindingFragments.Expression(BindingFragments.Identifier("absent"))),
-            });
-        }
-
-        var syntax = Coalesce(left, BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode { Inner = IdentityLambda() }));
+        var left = chained ? "(source ?? absent)" : "source";
+        var syntax = ParsedSyntax.Expression($"{left} ?? (x => x)");
         var result = Assert.IsType<CoalesceExpression>(ExpressionBinder.BindExpression(syntax, fragments.Binding, fragments.Builder));
 
         if(sourceState == "valid")
@@ -219,11 +205,11 @@ public sealed class ContextualFunctionFailureBindingTests
         var integer = fragments.Built.Type("Int32");
         var function = fragments.Built.Interner.GetOrCreateFunctionType([ErrorType.Instance, integer], integer);
         var source = MemberValue(fragments, memberKind, function, reported);
-        var receiver = ExpressionBinder.BindExpression(source, fragments.Binding, fragments.Builder);
-        var arguments = BindingFragments.Arguments(IdentityLambda(), IdentityLambda("independent"));
+        var receiver = ExpressionBinder.BindExpression(ParsedSyntax.Expression(source), fragments.Binding, fragments.Builder);
+        var call = Arguments("(x => x, independent => independent)");
 
         var invocation = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(
-            BindingFragments.At<InvocationSuffixPostfixSuffixNode>(), receiver, arguments, typeArguments: null,
+            call, receiver, call.Arguments, typeArguments: null,
             fragments.Binding, fragments.Builder));
 
         Assert.All(invocation.Arguments, argument => Assert.IsType<ErrorExpression>(argument));
@@ -240,7 +226,7 @@ public sealed class ContextualFunctionFailureBindingTests
         var fragments = new BindingFragments();
         var optional = OptionalLifting.Lift(ErrorType.Instance, fragments.Built.Type("Void"), fragments.Built.Interner);
         var left = MemberValue(fragments, memberKind, optional, reported);
-        var syntax = Coalesce(left, BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode { Inner = IdentityLambda() }));
+        var syntax = ParsedSyntax.Expression($"{left} ?? (x => x)");
 
         var result = Assert.IsType<CoalesceExpression>(ExpressionBinder.BindExpression(syntax, fragments.Binding, fragments.Builder));
 
@@ -249,12 +235,11 @@ public sealed class ContextualFunctionFailureBindingTests
         Assert.Equal(expected, InferenceDiagnosticNames(fragments));
     }
 
-    private static ExpressionNode MemberValue(BindingFragments fragments, string kind, IMistType type, bool reported)
+    private static string MemberValue(BindingFragments fragments, string kind, IMistType type, bool reported)
     {
         var owner = HandBuiltModel.Class("Holder");
         const string name = "Source";
         var modifiers = DeclarationFragments.Public;
-        var token = BindingFragments.Token(name);
         _ = fragments.Local("holder", owner);
         switch(kind)
         {
@@ -269,10 +254,7 @@ public sealed class ContextualFunctionFailureBindingTests
                 break;
         }
 
-        PostfixSuffixNode access = kind == "method"
-            ? new MethodCallSuffixPostfixSuffixNode { Name = token }
-            : new MemberAccessSuffixPostfixSuffixNode { Name = token };
-        return BindingFragments.Expression(BindingFragments.Identifier("holder"), access);
+        return kind == "method" ? "holder.Source()" : "holder.Source";
     }
 
     private static IEnumerable<NameValue> InferenceDiagnosticNames(BindingFragments fragments)
@@ -283,17 +265,8 @@ public sealed class ContextualFunctionFailureBindingTests
             return Assert.IsType<NameValue>(Assert.Single(diagnostic.Arguments));
         });
     }
-
-    private static ExpressionNode Coalesce(ExpressionNode left, ExpressionNode right)
+    private static InvocationSuffixPostfixSuffixNode Arguments(string text)
     {
-        left.AsAssignment().Target.LogicalOrs = [right.AsAssignment().Target.Left];
-        return left;
-    }
-
-    private static LambdaFormExpressionNode IdentityLambda(string name = "x")
-    {
-        var lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier(name)));
-        ((SingleImplicitParamLambdaParameterListNode)lambda.Params).Name = BindingFragments.Token(name);
-        return new LambdaFormExpressionNode { Lambda = lambda };
+        return Assert.IsType<InvocationSuffixPostfixSuffixNode>(ParsedSyntax.Parse(text, MistParser.WithPositions.ParsePostfixSuffix));
     }
 }

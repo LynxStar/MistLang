@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -8,7 +9,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -109,29 +109,29 @@ internal static partial class UsesTable
 
     private static Stands Accessed(MemberAccessExpression node, BodyView view)
     {
-        return node.Member switch
+        return SourcePlace.Of(node) switch
         {
             _ when node.MovesReceiver => Operand(node.Receiver, view),
-            FieldResult { Field.Modifiers.IsStatic: true } => StoredCopy(node, view, Stands.Copy),
-            FieldResult { Field: var field } when Operand(node.Receiver, view) is var holder
+            { Field.Modifiers.IsStatic: true } => StoredCopy(node, view, Stands.Copy),
+            { Field: { } field } when Operand(node.Receiver, view) is var holder
                 && (holder.As != StandsAs.Copy || (!holder.Places.IsEmpty && HeldInPlace(node.Receiver.Type)))
                 => Field(node, holder, LocalStoragePath.Keys(Inner(node.Receiver.Type), field), node.Type, view),
-            FieldResult => StoredCopy(node, view, Stands.Copy),
-            PropertyResult { Property: { IsProjectedStorage: true } property } => Field(node, Operand(node.Receiver, view), [property], node.Type, view),
-            PropertyResult => Yielded(node, view),
+            { Field: not null } => StoredCopy(node, view, Stands.Copy),
+            { Property: { IsProjectedStorage: true } property } => Field(node, Operand(node.Receiver, view), [property], node.Type, view),
+            { Property: not null } => Yielded(node, view),
             _ => Stands.Nothing,
         };
     }
 
     private static ImmutableArray<Call> Accessing(MemberAccessExpression node, BodyView view)
     {
-        return node.Member switch
+        return SourcePlace.Of(node) switch
         {
             _ when node.MovesReceiver => [],
-            FieldResult or PropertyResult { Property.IsProjectedStorage: true } => Reading(node, view),
-            TypeResult when SlotReads.Parameter(node) is not null && view.IsOwnedValue(node.Receiver.Type)
+            { Field: not null } or { Property.IsProjectedStorage: true } => Reading(node, view),
+            _ when SlotReads.Parameter(node) is not null && view.IsOwnedValue(node.Receiver.Type)
                 => [new Call { Uses = Takes.By(Operand(node.Receiver, view), UseAction.Read, node.Receiver, view) }],
-            PropertyResult { Property: var property }
+            { Property: { } property }
                 => CallOf(property, view.Signatures.OfGetter(property), ReceiverOf(node.Receiver, view, node.BoundReceiverType), [], node, view, new CallResult(node, node.Type)),
             _ => [],
         };
@@ -148,7 +148,7 @@ internal static partial class UsesTable
     {
         return view.Taker(node) switch
         {
-            MemberAccessExpression { Member: FieldResult } => HeldInPlace(node.Type),
+            MemberAccessExpression member when SourcePlace.Of(member).Field is not null => HeldInPlace(node.Type),
             MemberAccessExpression or ExtensionPropertyAccessExpression or SpreadSourceExpression => RunsInPlace(node.Type),
             IndexExpression index => ReferenceEquals(index.Receiver, node) && RunsInPlace(node.Type),
             LocalDeclarationStatement { Local.IsRef: true } or RefRebindStatement or ReturnStatement { IsRef: true } => true,

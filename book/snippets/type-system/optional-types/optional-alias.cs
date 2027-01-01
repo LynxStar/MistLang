@@ -1,23 +1,13 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        int? opt = 42;
-        int? shorthand = opt;
-        System.Console.WriteLine(System.FormattableString.Invariant($"opt={(object?)opt ?? "Void"}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"shorthand={(object?)shorthand ?? "Void"}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        System.Nullable<int> opt = new System.Nullable<int>(42);
+        System.Nullable<int> shorthand = opt;
+        Console.WriteLine(("opt=" + (opt.HasValue ? MistText.Format(opt.Value) : "Void")));
+        Console.WriteLine(("shorthand=" + (shorthand.HasValue ? MistText.Format(shorthand.Value) : "Void")));
     }
 }

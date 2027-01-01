@@ -166,7 +166,7 @@ rule TypeBodyDeclaration : HasModifiers = attributes:AttributeList* modifiers:Mo
 // Bases take a type position's nominal name forms, including a constructed enclosing type, plus a trailing
 // pack spread; no other type shape is a base.
 rule BaseTypeRef = name:QualifiedIdentifier enclosing:BaseTypeEnclosing?
-    typeArgs:TypeArgumentList? spread:ELLIPSIS?;
+    typeArgs:TypeArgumentList? continuation:(&DOT ObjectCreationNested)? spread:ELLIPSIS?;
 
 rule BaseTypeEnclosing = outerArgs:TypeArgumentList DOT nested:QualifiedIdentifier;
 
@@ -299,7 +299,7 @@ rule PropertyDeclaration
       LEFT_BRACE accessors:AccessorDeclaration+ RIGHT_BRACE
       initializer:(EQUAL Expression SEMICOLON)?                    as BlockProperty : HasModifiers
     | attributes:AttributeList* modifiers:Modifier* type:TypeReference closing:ClosingQualifier? name:IDENTIFIER
-      SUCH_THAT body:Expression SEMICOLON                          as ExpressionBodiedProperty : HasModifiers
+      bodyMarker:SUCH_THAT body:Expression SEMICOLON               as ExpressionBodiedProperty : HasModifiers
     ;
 
 rule AccessorDeclaration
@@ -330,6 +330,20 @@ rule IndexerDeclaration : HasModifiers = attributes:AttributeList* modifiers:Mod
 rule IndexerBody
     = LEFT_BRACE accessors:AccessorDeclaration+ RIGHT_BRACE       as BlockIndexerBody
     ;
+
+rule RecoveringAbstractPropertyDefault
+    = AttributeList* Modifier* RecoveringPropertyType ClosingQualifier? IDENTIFIER marker:SUCH_THAT
+    | AttributeList* Modifier* RecoveringPropertyType ClosingQualifier? IDENTIFIER marker:LEFT_BRACE RecoveringAccessorSlot* RecoveringAccessorBody
+    | AttributeList* Modifier* RecoveringPropertyType THIS LEFT_BRACKET ParameterList RIGHT_BRACKET WhereClause*
+      marker:LEFT_BRACE RecoveringAccessorSlot* RecoveringAccessorBody
+    ;
+
+// Keep the member boundary when TypeReference leaves a postfix suffix for ordinary syntax diagnosis.
+rule RecoveringPropertyType = TypeReference QUESTION? (ArrayRankSuffix QUESTION?)*;
+
+rule RecoveringAccessorHeader = AccessorPromise? Modifier? (GET | SET | INIT);
+rule RecoveringAccessorSlot = RecoveringAccessorHeader SEMICOLON;
+rule RecoveringAccessorBody = RecoveringAccessorHeader (LEFT_BRACE | SUCH_THAT);
 
 trait HasAttributes = attributes:AttributeList*;
 trait HasModifiers = modifiers:Modifier*;
@@ -470,7 +484,7 @@ rule ElementTypeRef
     = pure:PURE? primitiveType:PrimitiveType as PrimitiveElementTypeRef
     | UNKNOWN as UnknownElementTypeRef
     | ResultlessFunctionType as ResultlessFuncElementTypeRef
-    | pure:PURE? name:QualifiedIdentifier typeArgs:TypeArgumentList? as NamedElementTypeRef
+    | pure:PURE? name:QualifiedIdentifier typeArgs:TypeArgumentList? nested:(&DOT ObjectCreationNested)? as NamedElementTypeRef
     | pure:PURE? FUNC typeArgs:TypeArgumentList as FuncElementTypeRef
     | &TupleTypeStart tuple:SingleTypeRef as TupleElementTypeRef
     | &UnionTypeStart LEFT_PARENTHESIS union:TypeReference RIGHT_PARENTHESIS as UnionElementTypeRef
@@ -491,7 +505,7 @@ rule SingleTypeRef
     // A nested type through an instantiation, `Box<int>.Wrapper`. Ahead of the named form because
     // that one takes the arguments and stops, leaving `.Wrapper` unread; this one commits only when
     // `>` is followed by `.`, which no named reference can be, so it takes nothing from it.
-    | outer:QualifiedIdentifier outerArgs:TypeArgumentList DOT nested:QualifiedIdentifier typeArgs:TypeArgumentList? arrayRank:ArrayRankSuffix? optional:QUESTION? as NestedGenericSingleTypeRef
+    | outer:QualifiedIdentifier outerArgs:TypeArgumentList DOT nested:QualifiedIdentifier typeArgs:TypeArgumentList? continuation:(&DOT ObjectCreationNested)? arrayRank:ArrayRankSuffix? optional:QUESTION? as NestedGenericSingleTypeRef
     | ResultlessFunctionType arrayRank:ArrayRankSuffix? QUESTION? as ResultlessFuncSingleTypeRef
     | pure:PURE? name:QualifiedIdentifier typeArgs:TypeArgumentList? arrayRank:ArrayRankSuffix? optional:QUESTION? as NamedSingleTypeRef
     | LEFT_PARENTHESIS inner:TypeReference RIGHT_PARENTHESIS arrayRank:ArrayRankSuffix? optional:QUESTION? as ParenthesizedTypeRef
@@ -708,13 +722,15 @@ rule PostfixSuffix
     // itself is NOT in the set: `Box<Span<T, unknown>> b;` would read its inner list as one of these.
     | DOT name:IDENTIFIER typeArgs:TypeArgumentList &(SEMICOLON | COMMA | RIGHT_PARENTHESIS | RIGHT_BRACKET | RIGHT_BRACE)  as GenericMethodGroupSuffix
     | DOT name:IDENTIFIER                                                         as MemberAccessSuffix
-    | LEFT_BRACKET index:Expression RIGHT_BRACKET                                 as IndexSuffix
+    | LEFT_BRACKET index:Expression more:IndexArgument* RIGHT_BRACKET             as IndexSuffix
     | LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS                       as InvocationSuffix
     | SWITCH LEFT_BRACE arms:SwitchArmList? RIGHT_BRACE                           as SwitchExpressionSuffix
     | EXCLAMATION                                                                 as PropagationSuffix
     | operator:(PLUS_PLUS | MINUS_MINUS)                                          as IncrementSuffix
     | ELLIPSIS                                                                    as SpreadSuffix
     ;
+
+rule IndexArgument = comma:COMMA expression:Expression;
 
 rule SwitchArmList = SwitchArm (COMMA SwitchArm)* COMMA?;
 
@@ -739,8 +755,9 @@ rule Primary
     | FIELD                                                                        as FieldKeywordExpression
     | NEW type:ElementTypeRef LEFT_BRACKET size:Expression RIGHT_BRACKET            as ArrayCreationExpression
     | STACKALLOC type:ElementTypeRef LEFT_BRACKET size:Expression RIGHT_BRACKET     as StackallocExpression
-    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as ObjectCreationExpression
-    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? initializer:PropertyInitializerBlock as ObjectCreationExpressionNoArgs
+    | NEW type:PrimitiveType LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as PrimitiveObjectCreationExpression
+    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:(&DOT ObjectCreationNested)? LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as ObjectCreationExpression
+    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:(&DOT ObjectCreationNested)? initializer:PropertyInitializerBlock as ObjectCreationExpressionNoArgs
     | NEW LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as TargetTypedNewExpression
     | NEW LEFT_BRACE properties:AnonymousPropertyList RIGHT_BRACE as AnonymousTypeExpression
     | NEW initializer:PropertyInitializerBlock as TargetTypedNewExpressionNoArgs
@@ -750,15 +767,30 @@ rule Primary
     | DEFAULT                                                                      as DefaultLiteralExpression
     | LEFT_BRACKET elements:ArrayElementList? RIGHT_BRACKET                         as ArrayLiteralExpression
     | name:IDENTIFIER !IndexReadArgument typeArgs:TypeArgumentList LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS as GenericInvocationExpression
-    | type:QualifiedIdentifier typeArgs:TypeArgumentList DOT member:IDENTIFIER !IndexReadArgument methodTypeArgs:TypeArgumentList LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS as GenericTypeMethodCallExpression
-    // A member named through a constructed generic, `Task<int>.WhenAll(...)`. Committed to only when
-    // `>` is followed by `.name`, which no comparison chain can be, so `a < b > .c` is never read as
-    // one -- the same token that disambiguates the two readings in C#.
-    | type:QualifiedIdentifier typeArgs:TypeArgumentList DOT member:IDENTIFIER   as GenericTypeMemberAccessExpression
+    | type:QualifiedIdentifier typeArgs:TypeArgumentList nested:ConstructedTypeQualifier* DOT member:IDENTIFIER !IndexReadArgument methodTypeArgs:TypeArgumentList LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS as GenericTypeMethodCallExpression
+    | &TypeLiteralStart typeRef:TypeReference                                      as TypeLiteralExpression
+    // A constructed qualifier ends in `>.name`, which cannot be a comparison chain.
+    | type:QualifiedIdentifier typeArgs:TypeArgumentList nested:ConstructedTypeQualifier* DOT member:IDENTIFIER as GenericTypeMemberAccessExpression
     | name:IDENTIFIER typeArgs:TypeArgumentList &(SEMICOLON | COMMA | RIGHT_PARENTHESIS | RIGHT_BRACKET | RIGHT_BRACE)  as GenericNameExpression
     | name:IDENTIFIER                                                              as IdentifierExpression
-    | typeRef:TypeReference                                                        as TypeLiteralExpression
     ;
+
+@memo
+rule ConstructedTypeQualifier = DOT name:QualifiedIdentifier typeArgs:TypeArgumentList &DOT;
+
+rule TypeLiteralStart = !IDENTIFIER | &(IDENTIFIER (DOT | LESS_THAN)) LayeredTypeLiteralStart;
+
+// Requires a layered qualifier, so `O<int>.Value < a, b > []` reads as two comparisons.
+rule LayeredTypeLiteralStart = QualifiedIdentifier TypeArgumentList ConstructedTypeQualifier+ DOT QualifiedIdentifier ConstructedTypeLiteralTail;
+
+rule ConstructedTypeLiteralTail
+    = LEFT_BRACKET RIGHT_BRACKET
+    | TypeArgumentList &ConstructedTypeLiteralEnd
+    ;
+
+rule ConstructedTypeLiteralEnd = SEMICOLON | COMMA | RIGHT_PARENTHESIS | RIGHT_BRACKET | RIGHT_BRACE | LEFT_BRACKET RIGHT_BRACKET;
+
+rule ObjectCreationNested = DOT name:QualifiedIdentifier typeArgs:TypeArgumentList? continuation:(&DOT ObjectCreationNested)?;
 
 rule TupleLiteralElement
     = name:IDENTIFIER COLON value:Expression  as NamedTupleLiteralElement

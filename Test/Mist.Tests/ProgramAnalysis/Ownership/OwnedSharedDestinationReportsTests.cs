@@ -30,7 +30,7 @@ public sealed class OwnedSharedDestinationReportsTests
         var body = Block(new ReturnStatement(shared, contract));
         var method = new Method("Self", contract, [], default) { DeclaringType = engine };
         var view = u.View(body);
-        var found = BodyCheck.Check(new CheckedBody(method, [body], Holder.ReadonlyRef) { Body = body }, view.Signatures, view.Clones);
+        var found = BodyCheck.Check(new FlowGraphs(), new CheckedBody(method, [body], Holder.ReadonlyRef) { Body = body }, view.Signatures, view.Clones);
 
         Assert.Empty(found.Uses);
         var (step, refusal) = Assert.Single(found.Rows);

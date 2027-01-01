@@ -31,6 +31,27 @@ internal sealed class MethodBuilder
         this.constraintResolver = constraintResolver;
     }
 
+    internal static TaskCombiner Combiner(IMethodHost host, string name, MemberModifiers modifiers, IReadOnlyList<Parameter> parameters, IMistType result)
+    {
+        if(host is not ClassType { Assembly.Kind: MistAssemblyKind.Standard, TypeParametersList: [var element] } owner
+            || owner.FullyQualifiedName != WellKnownTypes.TaskGeneric.FullyQualifiedName
+            || modifiers is not { IsStatic: true, IsIntrinsic: true, IsRef: false }
+            || parameters is not [{ Modifier.IsRef: false } input]
+            || Indexability.ArrayElement(input.Type) is not ConstructedType { Definition: var source, TypeArguments: [var item] }
+            || !ReferenceEquals(source, owner) || !ReferenceEquals(item, element)
+            || result is not ConstructedType { Definition: var target, TypeArguments: [var output] } || !ReferenceEquals(target, owner))
+        {
+            return TaskCombiner.None;
+        }
+
+        return name switch
+        {
+            "WhenAll" when ReferenceEquals(Indexability.ArrayElement(output), element) => TaskCombiner.All,
+            "WhenAny" when ReferenceEquals(output, element) => TaskCombiner.Any,
+            _ => TaskCombiner.None,
+        };
+    }
+
     internal static TypeParameter? FactorySlot(IMethodHost host, IMistType result)
     {
         return host is ClassType { DisciplineSlot: { } slot } holder
@@ -173,6 +194,7 @@ internal sealed class MethodBuilder
 
         var resolvedMethod = new Method(name, returnType, common.Parameters, modifiers)
         {
+            TaskCombiner = method.TypeParametersList.Count == 0 ? Combiner(host, name, modifiers, common.Parameters, returnType) : TaskCombiner.None,
             ImplementedClosing = closing,
             DeclaringType = host as MemberType,
             DeclaringBlock = host as ExtensionBlock,

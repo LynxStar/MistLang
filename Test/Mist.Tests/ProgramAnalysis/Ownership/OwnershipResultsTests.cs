@@ -20,24 +20,11 @@ public sealed class OwnershipResultsTests
     {
         _ = c.On("Tune");
         var other = new CheckFragments();
-        OwnershipResults first;
-        OwnershipResults again;
-        OwnershipResults another;
-
-        using(FlowGraphs.Enter(c.U.F.Model.Model))
-        {
-            first = c.Results(Unpromised);
-        }
-
-        using(FlowGraphs.Enter(c.U.F.Model.Model))
-        {
-            again = c.Results(Unpromised);
-        }
-
-        using(FlowGraphs.Enter(other.U.F.Model.Model))
-        {
-            another = other.Results(Unpromised);
-        }
+        var graphs = new FlowGraphs(c.U.F.Model.Model);
+        var otherGraphs = new FlowGraphs(other.U.F.Model.Model);
+        var first = c.Results(Unpromised, graphs);
+        var again = c.Results(Unpromised, graphs);
+        var another = other.Results(Unpromised, otherGraphs);
 
         Assert.Same(first, again);
         Assert.NotSame(first, another);

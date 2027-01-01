@@ -3,7 +3,7 @@ using Storm.Runtime;
 
 namespace Mist.Tests.Parsing;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class ExchangeParsingTests
 {
     [Theory]
@@ -78,14 +78,15 @@ public sealed class ExchangeParsingTests
         var (tokens, diagnostics) = Tokens((TokenKind.IDENTIFIER, "old"), (TokenKind.EQUAL, "="), (TokenKind.IDENTIFIER, "s"),
             (TokenKind.EQUAL_COLON, "=:"), (TokenKind.IDENTIFIER, "v"));
 
-        var assignment = Assert.IsType<AssignmentNode>(MistParser.ParseAssignment(tokens, diagnostics));
+        var (node, end, _) = MistParser.WithPositions.ParseAssignment(tokens, diagnostics);
+        var assignment = Assert.IsType<AssignmentNode>(node);
 
         var outer = Assert.NotNull(assignment.Group0);
         Assert.Equal("=", outer.Operator.Lexeme);
         var inner = Assert.NotNull(Assert.IsType<AssignmentFormExpressionNode>(outer.Value).Assignment.Group0);
         Assert.Equal("=:", inner.Operator.Lexeme);
         Assert.Empty(diagnostics.Entries);
-        Assert.Equal(5, MistParser.LastPosition);
+        Assert.Equal(5, end);
     }
 
     private static string? Identifier(SyntaxNode node)

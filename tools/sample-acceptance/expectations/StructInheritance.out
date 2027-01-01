@@ -37,4 +37,11 @@
   origin.Y=88, converted.Y=88
 --- Base operator on derived operands ---
   sum.Value = 7
+base arguments: 4 -> 5 (returned 5)
+copy 6, original 5, tag 9
+two steps 67, count 7
+labels: base 101, inherited 101, direct -1
+index 4, from end True: offset 6, stop 8
+mark 9: sum 15, copy 8, index 5
+bonus 17, clone 0, int 0
 Done!

@@ -4,19 +4,15 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class LambdaReachabilityPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     // ─── Arbitrary registration ──────────────────────────────────────────────
 
     public static Arbitrary<LambdaReachabilityScenario> ArbitraryLambdaReachabilityScenario()
@@ -25,27 +21,6 @@ public class LambdaReachabilityPropertyTests
     }
 
     // ─── Parse + navigation helpers ───────────────────────────────────────────
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
-    }
 
     private static T? FindFirst<T>(SyntaxNode root) where T : SyntaxNode
     {
@@ -122,7 +97,7 @@ public class LambdaReachabilityPropertyTests
     private static string? CheckAssignmentRhs(string lambdaText)
     {
         var source = WrapMethodBody($"f = {lambdaText};");
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
 
         var stmt = FindFirst<ExpressionStatementNode>(cu);
         if(stmt is null)
@@ -146,7 +121,7 @@ public class LambdaReachabilityPropertyTests
     private static string? CheckCallArgument(string lambdaText)
     {
         var source = WrapMethodBody($"g({lambdaText});");
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
 
         var arg = FindFirst<ValueArgumentArgumentNode>(cu);
         if(arg is null)
@@ -165,7 +140,7 @@ public class LambdaReachabilityPropertyTests
     private static string? CheckReturnValue(string lambdaText)
     {
         var source = WrapMethodBody($"return {lambdaText};");
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
 
         var ret = FindFirst<ReturnStatementNode>(cu);
         if(ret is null)
@@ -184,7 +159,7 @@ public class LambdaReachabilityPropertyTests
     private static string? CheckNestedLambdaBody(string lambdaText)
     {
         var source = WrapMethodBody($"var h = q => {lambdaText};");
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
 
         // The outer lambda is the first lambda encountered top-down.
         var outer = FindFirst<ExpressionLambdaLambdaExpressionNode>(cu);

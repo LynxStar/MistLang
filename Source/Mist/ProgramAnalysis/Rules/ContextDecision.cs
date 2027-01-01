@@ -1,5 +1,7 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -21,6 +23,14 @@ internal static class ContextDecision
         }
     }
 
+    public static string? Contract(Method slot, ConformanceAnswers.MethodAnswer answer, TypeInterner interner)
+    {
+        var closed = answer.AtDispatch();
+        return Contract(
+            ContextBinding.TypesOf(slot, key => closed.Target.Apply(key, interner)),
+            ContextBinding.TypesOf(closed.Member, key => closed.Source.Apply(key, interner)));
+    }
+
     public static string? Contract(IReadOnlyList<IMistType> slot, IReadOnlyList<IMistType> answering)
     {
         if(slot.Concat(answering).Any(key => key is ErrorType))
@@ -28,9 +38,9 @@ internal static class ContextDecision
             return null;
         }
 
-        var differences = slot.Where(required => !answering.Any(declared => ContextKeys.Same(required, declared)))
+        var differences = ContextKeys.Missing(slot, answering)
             .Select(required => $"`with {TypeDisplay.Mist(required)}` is missing")
-            .Concat(answering.Where(declared => !slot.Any(required => ContextKeys.Same(required, declared)))
+            .Concat(ContextKeys.Missing(answering, slot)
                 .Select(declared => $"`with {TypeDisplay.Mist(declared)}` is not declared by the slot"))
             .ToList();
 

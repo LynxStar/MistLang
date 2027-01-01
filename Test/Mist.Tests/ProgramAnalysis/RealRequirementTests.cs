@@ -1,5 +1,3 @@
-// Tier 2: the bound-predicate reader retains inherited requirements and refuses incomplete or unsafe readings.
-
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -11,6 +9,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.ProgramAnalysis;
 
+[Trait("Tier", "1")]
 public sealed class RealRequirementTests
 {
     [Fact]

@@ -86,4 +86,9 @@
   second child=parent|second|released=True
   parent after children=parent
   caller after children=generic-required
+  borrowed token=1
+  after loan token=1
+  restored owned token=2
+  drop token=2
+  drop token=1
 === Structured Context Done ===

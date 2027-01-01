@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -28,9 +29,7 @@ internal static partial class SlotReads
 {
     public static TypeParameter? Parameter(MemberAccessExpression access)
     {
-        return access is { IsConditional: false, IsFailed: false, Receiver: not TypeReferenceExpression, Member: TypeResult { Type: TypeParameter { IsDependent: true, IsPack: false } parameter } }
-            ? parameter
-            : null;
+        return SourcePlace.Of(access).Dependent;
     }
 
     public static MemberAccessExpression? ReceiverRead(SlotCapture capture, Expression receiver)
@@ -345,7 +344,7 @@ internal static partial class SlotReads
             if(closing.TypeArguments[parameter.Ordinal] is CapturedValue captured && owned.Exists(capture => ReferenceEquals(capture, captured.Capture))
                 && state.Bindings.Get(captured.Capture) is { } value)
             {
-                state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, Member(Read(expression, parameter)) ?? parameter), value) };
+                state = state with { Bindings = SlotRoute.Read(made, Read(expression, parameter), parameter).Bind(state.Bindings, value) };
             }
         }
 
@@ -372,8 +371,8 @@ internal static partial class SlotReads
             if(state.Results.GetValueOrDefault(access.Receiver) is { Constant.IsZero: true, Variables: [_] } read && read.Multipliers[0].IsOne)
             {
                 var slot = reading.Own(ref state, access);
-                var value = HeldValue(ref state, parameter, expression, slot);
-                state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, Member(Read(expression, parameter)) ?? parameter), value) };
+                var value = HeldValue(reading, ref state, parameter, expression, slot);
+                state = state with { Bindings = SlotRoute.Read(made, Read(expression, parameter), parameter).Bind(state.Bindings, value) };
             }
         }
 
@@ -397,7 +396,7 @@ internal static partial class SlotReads
         return value is not null && state.Details.GetValueOrDefault(value) is { } known ? known.MemberResultSlots : [];
     }
 
-    private static Value HeldValue(ref FactState state, TypeParameter parameter, Expression expression, Term term)
+    private static Value HeldValue(FactReading reading, ref FactState state, TypeParameter parameter, Expression expression, Term term)
     {
         if(term is { Constant.IsZero: true, Variables: [var held] } && term.Multipliers[0].IsOne)
         {
@@ -405,7 +404,7 @@ internal static partial class SlotReads
         }
 
         var read = Read(expression, parameter);
-        var value = FactReading.Fresh(ref state, read.Type, RefinementFindings.Display(read), read.Node);
+        var value = reading.Fresh(ref state, read.Type, RefinementFindings.Display(read), read.Node);
         state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
         return value;
     }
@@ -419,9 +418,9 @@ internal static partial class SlotReads
 
         foreach(var parameter in closing.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false } && parameter.Ordinal < written.TypeArguments.Count))
         {
-            if(written.TypeArguments[parameter.Ordinal] is TypeParameter { IsDependent: true } owner && state.Bindings.Get(new MemberHolder(from, owner)) is { } value)
+            if(written.TypeArguments[parameter.Ordinal] is TypeParameter { IsDependent: true } owner)
             {
-                state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, parameter), value) };
+                state = state with { Bindings = new SlotRoute(from, owner).CopyTo(state.Bindings, new SlotRoute(made, parameter)) };
             }
         }
 
@@ -463,11 +462,9 @@ internal static partial class SlotReads
             // A same-abstract conversion keeps the selected closing, which is now read through the target's spelling.
             foreach(var parameter in declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
             {
-                var original = new AbstractSlot(parameter, kept.Closing.FullyQualifiedName);
-                if(state.Bindings.Get(new MemberHolder(from, original)) is { } held)
-                {
-                    state = state with { Bindings = state.Bindings.Set(new MemberHolder(to, new AbstractSlot(parameter, target.FullyQualifiedName)), held) };
-                }
+                var original = new SlotRoute(from, new AbstractSlot(parameter, kept.Closing.FullyQualifiedName));
+                var selected = new SlotRoute(to, new AbstractSlot(parameter, target.FullyQualifiedName));
+                state = state with { Bindings = original.CopyTo(state.Bindings, selected) };
             }
 
             return state;
@@ -475,10 +472,10 @@ internal static partial class SlotReads
 
         foreach(var parameter in declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false } && parameter.Ordinal < kept.Open.TypeArguments.Count))
         {
-            if(kept.Open.TypeArguments[parameter.Ordinal] is TypeParameter { IsDependent: true, IsPack: false, DeclaringType: ClassType or StructType } own
-                && state.Bindings.Get(new MemberHolder(from, own)) is { } value)
+            if(kept.Open.TypeArguments[parameter.Ordinal] is TypeParameter { IsDependent: true, IsPack: false, DeclaringType: ClassType or StructType } own)
             {
-                state = state with { Bindings = state.Bindings.Set(new MemberHolder(to, new AbstractSlot(parameter, target.FullyQualifiedName)), value) };
+                var selected = new SlotRoute(to, new AbstractSlot(parameter, target.FullyQualifiedName));
+                state = state with { Bindings = new SlotRoute(from, own).CopyTo(state.Bindings, selected) };
             }
         }
 
@@ -492,12 +489,7 @@ internal static partial class SlotReads
             return state;
         }
 
-        foreach(var holder in state.Bindings.Order.OfType<MemberHolder>().Where(holder => ReferenceEquals(holder.Receiver, from) && holder.Member is TypeParameter or AbstractSlot).ToList())
-        {
-            state = state with { Bindings = state.Bindings.Set(holder with { Receiver = to }, state.Bindings.Values[holder]) };
-        }
-
-        return state;
+        return state with { Bindings = SlotRoute.CopySlots(state.Bindings, from, state.Bindings, to) };
     }
 
     public static BigInteger? Constant(LiftedType lifted)

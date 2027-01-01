@@ -1,29 +1,17 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 /// <summary>
 /// Requirements: 1.9, 1.10, 9.2
 /// </summary>
+[Trait("Tier", "2")]
 public class ConstraintClauseParsingTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static ParseResult ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        return Parser.Parse(tokens, bag);
-    }
-
     private static CompilationUnitNode ParseWithoutErrors(string source)
     {
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
         Assert.Empty(result.Diagnostics);
         var cu = result.Root as CompilationUnitNode;
         Assert.NotNull(cu);
@@ -387,10 +375,11 @@ public class ConstraintClauseParsingTests
         Assert.Empty(alias.Constraints);
     }
 
-    [Fact]
-    public void ConstructorConstraint_AtBeginning_ParsesCorrectly()
+    [Theory]
+    [InlineData("class Factory<T> where T : new(), IComparable, class { }")]
+    [InlineData("class C<T> where T : new(int), IComparable, class { }")]
+    public void ConstructorConstraint_AtBeginning_ParsesCorrectly(string source)
     {
-        var source = "class Factory<T> where T : new(), IComparable, class { }";
         var cu = ParseWithoutErrors(source);
         var classDecl = GetClassDeclaration(cu);
 
@@ -481,20 +470,6 @@ public class ConstraintClauseParsingTests
         var ctor3Type = ctor3.ParamTypes!.TypeReference.First as PrimitiveSingleTypeRefSingleTypeRefNode;
         Assert.NotNull(ctor3Type);
         _ = Assert.IsType<BoolTypePrimitiveTypeNode>(ctor3Type!.PrimitiveType);
-    }
-
-    [Fact]
-    public void ConstraintsInAnyOrder_NewFirst_ParsesCorrectly()
-    {
-        var source = "class C<T> where T : new(int), IComparable, class { }";
-        var cu = ParseWithoutErrors(source);
-        var classDecl = GetClassDeclaration(cu);
-
-        var constraints = GetConstraints(AsGenericConstraint(classDecl.Constraints[0]));
-        Assert.Equal(3, constraints.Count);
-        _ = Assert.IsType<ConstructorConstraintConstraintNode>(constraints[0]);
-        _ = Assert.IsType<TypeConstraintConstraintNode>(constraints[1]);
-        _ = Assert.IsType<ClassConstraintConstraintNode>(constraints[2]);
     }
 
     [Fact]

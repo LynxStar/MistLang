@@ -1,0 +1,52 @@
+using Standard;
+
+namespace OptionalDefaultability;
+
+public type Code = new ushort;
+
+public class Ticket
+{
+    public Code Id;
+
+    default {
+        Id = 17
+    }
+}
+
+public struct Reading
+{
+    public int Value = NestedDefaults.Limit;
+    default { Value = 9 }
+}
+
+public struct Dependent
+{
+    public int Value = NestedDefaults.Limit;
+}
+
+public struct Offset
+{
+    public int Value = 3;
+}
+
+public class NestedDefaults
+{
+    public static Dependent Other;
+    public static readonly int First = Item.Value;
+    public static readonly int Limit = First + 1;
+    public static Reading Item;
+
+    public static void RunDemo()
+    {
+        var ticket = new Ticket();
+        var explicitCode = new Code(31);
+        Console.WriteLine($"ticket={ticket.Id.Value} explicit={explicitCode.Value}");
+
+        var first = new Box<Box<Widget>>();
+        var second = Factory.Create<Box<Box<Widget>>>();
+        first.Value.Value.Value = 9;
+        Console.WriteLine($"nested {first.Value.Value.Value} {second.Value.Value.Value} fresh={new Widget().Value}");
+        Console.WriteLine($"generic defaults [{Factory.Create<string>()}] {Factory.Create<int>()} {Factory.Create<Offset>().Value}");
+        Console.WriteLine($"static item={Item.Value} first={First} limit={Limit} dependent={Other.Value}");
+    }
+}

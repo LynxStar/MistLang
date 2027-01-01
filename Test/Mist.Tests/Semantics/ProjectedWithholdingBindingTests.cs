@@ -45,9 +45,7 @@ public sealed class ProjectedWithholdingBindingTests
         declaring.WithheldMembers.Add(frame);
         var owner = inherited ? HandBuiltModel.Class("Owner", declaring) : declaring;
         var context = new BindingContext(new BodyScope(owner.Scope), null);
-        var node = BindingFragments.At<GenericInvocationExpressionPrimaryNode>();
-        node.Name = BindingFragments.Token("Hidden");
-        node.TypeArgs = BindingFragments.TypeArguments("Int32");
+        var node = Assert.IsType<GenericInvocationExpressionPrimaryNode>(ParsedSyntax.Postfix("Hidden<Int32>()").Target);
 
         var finding = AssertOwnedFailure(
             () => PostfixBinder.BindGenericInvocation(node, context, f.Builder), f.Diagnostics, deferred: false);
@@ -73,8 +71,8 @@ public sealed class ProjectedWithholdingBindingTests
         declaring.WithheldMembers.Add(frame);
         declaring.WithheldMembers.Add(Withheld("Other"));
         var context = new BindingContext(new BodyScope(owner.Scope), null);
-        var node = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        node.Arguments = BindingFragments.Arguments(Argument(f, deferred));
+        var argument = Argument(f, deferred);
+        var node = Assert.IsType<InvocationSuffixPostfixSuffixNode>(ParsedSyntax.Parse($"({argument})", MistParser.WithPositions.ParsePostfixSuffix));
         var group = new MethodGroupExpression(node, qualified ? HandBuiltModel.Literal(owner) : null,
             "Hidden", declaring.MethodsList, null);
 
@@ -98,10 +96,8 @@ public sealed class ProjectedWithholdingBindingTests
         var frame = Withheld("Hidden");
         owner.WithheldMembers.Add(frame);
         var context = new BindingContext(new BodyScope(owner.Scope), null);
-        var node = BindingFragments.At<GenericInvocationExpressionPrimaryNode>();
-        node.Name = BindingFragments.Token("Hidden");
-        node.TypeArgs = BindingFragments.TypeArguments("Int32");
-        node.Arguments = BindingFragments.Arguments(Argument(f, deferred));
+        var argument = Argument(f, deferred);
+        var node = Assert.IsType<GenericInvocationExpressionPrimaryNode>(ParsedSyntax.Postfix($"Hidden<Int32>({argument})").Target);
 
         var finding = AssertOwnedFailure(
             () => PostfixBinder.BindGenericInvocation(node, context, f.Builder), f.Diagnostics, deferred);
@@ -123,11 +119,7 @@ public sealed class ProjectedWithholdingBindingTests
         owner.WithheldMembers.Add(frame);
         f.Binding.Scope = new BodyScope(owner.Scope);
         _ = f.Local("owner", owner);
-        var node = BindingFragments.At<PostfixNode>();
-        node.Target = BindingFragments.Identifier(qualified ? "owner" : "Hidden");
-        var access = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        access.Name = BindingFragments.Token("Hidden");
-        node.Suffix = qualified ? [access] : [];
+        var node = ParsedSyntax.Postfix(qualified ? "owner.Hidden" : "Hidden");
 
         var finding = AssertOwnedFailure(
             () => PostfixBinder.BindPostfix(node, f.Binding, f.Builder), f.Diagnostics, deferred: false);
@@ -152,9 +144,9 @@ public sealed class ProjectedWithholdingBindingTests
             "Hidden", owner.MethodsList, null);
         var target = new FunctionType([f.Built.Type("String")], f.Built.Type("Void"));
 
+        var form = CallForm.Of([new Parameter("callback", target)], [group]);
         var finding = AssertOwnedFailure(
-            () => Assert.Single(ArgumentBinder.Settle([group], [new Parameter("callback", target)],
-                TypeSubstitution.Empty, f.Binding, f.Builder)), f.Diagnostics, deferred: false);
+            () => Assert.Single(ArgumentBinder.Settle([group], form, TypeSubstitution.Empty, f.Binding, f.Builder)), f.Diagnostics, deferred: false);
 
         Assert.Same(ProgramModelDiagnostics.MethodGroupNotConverted, finding.Descriptor);
         Assert.Same(frame, Assert.Single(finding.Frames));
@@ -173,12 +165,8 @@ public sealed class ProjectedWithholdingBindingTests
         f.Register(new TypeParameter("Ts", 0, f.Scope, null) { PackKind = TypePackKind.Unbracketed });
         var frame = Withheld("Hidden");
         owner.WithheldMembers.Add(frame);
-        var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>(40);
-        spread.Name = BindingFragments.Name("Ts");
-        var stated = new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = spread } },
-        };
+        var stated = ParsedSyntax.Parse("<Ts...>", MistParser.WithPositions.ParseTypeArgumentList);
+        var spread = stated.GetTypeReference().First;
         var node = HandBuiltModel.Node();
         var group = new MethodGroupExpression(node, HandBuiltModel.Literal(owner), "Hidden", [method], null);
 
@@ -212,12 +200,8 @@ public sealed class ProjectedWithholdingBindingTests
         _ = BindingFragments.Member(owner, "Add", f.Built.Type("Void"), f.Built.Type("Int32"), f.Built.Type("Int32"));
         var frame = Withheld("Add");
         owner.WithheldMembers.Add(frame);
-        var element = BindingFragments.At<CollectionElementAssignmentPropertyAssignmentNode>();
-        element.Value = Argument(f, deferred);
-        var block = new PropertyInitializerBlockNode
-        {
-            Assignments = new PropertyAssignmentListNode { PropertyAssignment = element },
-        };
+        var argument = Argument(f, deferred);
+        var block = ParsedSyntax.Parse($"{{ {argument} }}", MistParser.WithPositions.ParsePropertyInitializerBlock);
 
         var finding = AssertOwnedFailure(
             () => Assert.Single(ObjectInitializerBinder.Bind(block, owner, f.Binding, f.Builder)).Value, f.Diagnostics, deferred);
@@ -242,8 +226,8 @@ public sealed class ProjectedWithholdingBindingTests
         var frame = Withheld("Item");
         declaring.WithheldMembers.Add(frame);
         declaring.WithheldMembers.Add(Withheld("Other"));
-        var node = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-        node.Index = Argument(f, deferred);
+        var argument = Argument(f, deferred);
+        var node = Assert.IsType<IndexSuffixPostfixSuffixNode>(ParsedSyntax.Parse($"[{argument}]", MistParser.WithPositions.ParsePostfixSuffix));
 
         var finding = AssertOwnedFailure(
             () => IndexBinder.Bind(node, HandBuiltModel.Literal(owner), f.Binding, f.Builder), f.Diagnostics, deferred);
@@ -264,8 +248,8 @@ public sealed class ProjectedWithholdingBindingTests
         var method = BindingFragments.Member(owner, "Hidden", f.Built.Type("Void"), f.Built.Type("Int32"));
         owner.WithheldMembers.Add(Withheld("Hidden"));
         var context = new BindingContext(new BodyScope(owner.Scope), null);
-        var node = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        node.Arguments = BindingFragments.Arguments(Argument(f, deferred: false));
+        var argument = Argument(f, deferred: false);
+        var node = Assert.IsType<InvocationSuffixPostfixSuffixNode>(ParsedSyntax.Parse($"({argument})", MistParser.WithPositions.ParsePostfixSuffix));
         var group = new MethodGroupExpression(node, qualified ? HandBuiltModel.Literal(owner) : null,
             "Hidden", owner.MethodsList, null);
 
@@ -287,8 +271,8 @@ public sealed class ProjectedWithholdingBindingTests
         };
         owner.IndexersList.Add(indexer);
         owner.WithheldMembers.Add(Withheld("Item"));
-        var node = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-        node.Index = Argument(f, deferred: false);
+        var argument = Argument(f, deferred: false);
+        var node = Assert.IsType<IndexSuffixPostfixSuffixNode>(ParsedSyntax.Parse($"[{argument}]", MistParser.WithPositions.ParsePostfixSuffix));
 
         var access = Assert.IsType<IndexExpression>(IndexBinder.Bind(node, HandBuiltModel.Literal(owner), f.Binding, f.Builder));
 
@@ -345,17 +329,10 @@ public sealed class ProjectedWithholdingBindingTests
         return finding;
     }
 
-    private static ExpressionNode Argument(BindingFragments f, bool deferred)
+    private static string Argument(BindingFragments f, bool deferred)
     {
         _ = f.Local("argument", deferred ? UnknownType.Instance : f.Built.Type("Int32"));
-        if(!deferred)
-        {
-            return BindingFragments.Expression(BindingFragments.Identifier("argument"));
-        }
-
-        var access = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        access.Name = BindingFragments.Token("Length");
-        return BindingFragments.Expression(BindingFragments.Identifier("argument"), access);
+        return deferred ? "argument.Length" : "argument";
     }
 
     private static WithholdingFrame Withheld(string name)

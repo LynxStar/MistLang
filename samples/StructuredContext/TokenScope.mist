@@ -1,0 +1,46 @@
+using Standard;
+
+namespace StructuredContext;
+
+public linear class Token
+{
+    public int Id;
+
+    public Token(int id)
+    {
+        Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  drop token={Id}");
+    }
+}
+
+public class TokenScope
+{
+    static int Read() with Token token
+    {
+        return token.Id;
+    }
+
+    static void Borrow(borrowed Token value)
+    {
+        with(value)
+        {
+            Console.WriteLine($"  borrowed token={Read()}");
+        }
+        Console.WriteLine($"  after loan token={value.Id}");
+    }
+
+    public static void RunDemo()
+    {
+        with var outer = new Token(1);
+        with(new Token(2))
+        {
+            Borrow(outer);
+            Console.WriteLine($"  restored owned token={Read()}");
+            return;
+        }
+    }
+}

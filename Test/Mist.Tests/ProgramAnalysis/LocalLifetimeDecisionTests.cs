@@ -126,6 +126,6 @@ public sealed class LocalLifetimeDecisionTests
 
     private static LifetimePlan Plan(params Statement[] statements)
     {
-        return LocalLifetimes.Plan(HandBuiltModel.Block(statements));
+        return LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(statements));
     }
 }

@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -19,7 +20,7 @@ public sealed class ImplicitGenericFormattingTests
     {
         var caller = InterpolatingCaller(f.Wrapper);
 
-        Assert.Same(caller.TypeParametersList[0], Assert.Single(new FormattingCallbacks().Of(caller, caller.DeclaringType)));
+        Assert.Same(caller.TypeParametersList[0], Assert.Single(new FormattingCallbacks().Of(CloneDerivation.Empty, caller, caller.DeclaringType)));
     }
 
     [Fact]
@@ -27,7 +28,7 @@ public sealed class ImplicitGenericFormattingTests
     {
         var caller = InterpolatingCaller(f.SealedWrapper);
 
-        Assert.Empty(new FormattingCallbacks().Of(caller, caller.DeclaringType));
+        Assert.Empty(new FormattingCallbacks().Of(CloneDerivation.Empty, caller, caller.DeclaringType));
     }
 
     private Method InterpolatingCaller(ClassType formatter)

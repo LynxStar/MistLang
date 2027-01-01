@@ -1,63 +1,55 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace BookingExample;
-
 public class Program
 {
-    public static ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_String SeatsLeft(int available, int requested)
+    public static ResultʹOwnedʹUnrestricted_Of_Int32_And_String SeatsLeft(int available, int requested)
     {
-        if (requested <= 0)
+        if ((requested <= 0))
         {
-            return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_String.Failure("Request at least one seat");
+            return new ResultʹOwnedʹUnrestricted_Of_Int32_And_String(false, "Standard.String", ((object)"Request at least one seat"));
         }
-        if (requested > available)
+        if ((requested > available))
         {
-            return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_String.Failure("Not enough seats");
+            return new ResultʹOwnedʹUnrestricted_Of_Int32_And_String(false, "Standard.String", ((object)"Not enough seats"));
         }
-        return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_String.Success(available - requested);
+        return new ResultʹOwnedʹUnrestricted_Of_Int32_And_String(true, "Standard.Int32", ((object)(available - requested)));
     }
-
-    public static ResultʹOwnedʹUnrestricted__Standard_String__Standard_String Confirm(int available, int requested)
+    public static ResultʹOwnedʹUnrestricted_Of_String_And_String Confirm(int available, int requested)
     {
-        var __e1 = SeatsLeft(available, requested);
-        if (!__e1.IsSuccess)
+        ResultʹOwnedʹUnrestricted_Of_Int32_And_String t3 = Program.SeatsLeft(available, requested);
+        if (t3.Success)
         {
-            return ResultʹOwnedʹUnrestricted__Standard_String__Standard_String.Failure(__e1.Value.AsString);
         }
-        int left = __e1.Value.AsInt32;
-        string text = System.FormattableString.Invariant($"Booked {requested}, {left} left");
-        return ResultʹOwnedʹUnrestricted__Standard_String__Standard_String.Success(text);
+        else
+        {
+            return new ResultʹOwnedʹUnrestricted_Of_String_And_String(false, "Standard.String", ((object)((string)t3.Payload)));
+        }
+        int left = ((int)t3.Payload);
+        string t7 = MistText.Format(requested);
+        string t8 = MistText.Format(left);
+        string text = (((("Booked " + t7) + ", ") + t8) + " left");
+        return new ResultʹOwnedʹUnrestricted_Of_String_And_String(true, "Standard.String", ((object)text));
     }
-
     public static void Show(int requested)
     {
-        ResultʹOwnedʹUnrestricted__Standard_String__Standard_String outcome = Confirm(5, requested);
+        ResultʹOwnedʹUnrestricted_Of_String_And_String outcome = Program.Confirm(5, requested);
+        string text = default(string);
+        text = ((string)outcome.Payload);
+        if (true)
         {
-            if (outcome.Value is string text)
+            if (outcome.Success)
             {
-                if (outcome.IsSuccess)
-                {
-                    System.Console.WriteLine(text);
-                    return;
-                }
-                System.Console.WriteLine($"Declined: {text}");
+                Console.WriteLine(text);
+                return;
             }
+            Console.WriteLine(("Declined: " + text));
         }
     }
-
     public static void Main()
     {
-        Show(2);
-        Show(6);
-        Show(0);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Program.Show(2);
+        Program.Show(6);
+        Program.Show(0);
     }
 }

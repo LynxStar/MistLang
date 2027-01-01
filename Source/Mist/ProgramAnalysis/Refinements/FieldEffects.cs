@@ -1,8 +1,8 @@
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Refinements;
@@ -14,9 +14,9 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// Reads judge the getter and writes the setter. A bodyless accessor needs declared readonly, auto storage
 /// or intrinsic status: a CLR getter may run supplied code. Delegate calls and creation keep no facts.
 /// </summary>
-internal sealed class FieldEffects(ConstructorSignatures? constructors = null)
+internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures? constructors = null)
 {
-    private readonly ReadonlyInference inference = new(constructors: constructors);
+    private readonly ReadonlyInference inference = new(flowGraphs, constructors: constructors ?? flowGraphs.Constructors);
 
     public bool MayWrite(object node)
     {
@@ -30,58 +30,74 @@ internal sealed class FieldEffects(ConstructorSignatures? constructors = null)
 
     private bool Writes(object node, bool handed)
     {
-        return node switch
+        var use = SourceUse.Of(node);
+        if(use.Update is { } write)
         {
-            InvocationExpression call => !Keeps(call, call.Method, call.Arguments, call.Parameters, handed),
-            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } binary => !Keeps(binary, called, [binary.Left, binary.Right], called.ParametersList, handed),
-            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } unary => !Keeps(unary, called, [unary.Operand], called.ParametersList, handed),
-            CastExpression { Operator: { Modifiers.IsIntrinsic: false } called } cast => !Keeps(cast, called, [cast.Operand], called.ParametersList, handed),
-            ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } called } conversion =>
-                !Keeps(conversion, called, [conversion.Operand], called.ParametersList, handed),
-            NewExpression => true,
-            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry =>
+            return !KeepsAccess(write.TargetSlot, AccessDirection.Write)
+                || (write.Kind == WriteKind.Compound && Writes(write.Computed(flowGraphs.Compounds), handed));
+        }
+
+        return use switch
+        {
+            { Call: { } call } => !Keeps(use, call.Selected, call.Site.Arguments, call.Site.Parameters, handed),
+            { Dispatch: { } applied } => !Keeps(use, applied.Method, applied.Operands, applied.Method.ParametersList, handed),
+            { Allocation: not null } => true,
+            { Entry: { } entry, Add: { } add } =>
                 !(add.SourceDeclaration ?? add).Modifiers.IsReadonly
-                || !ArgumentKeepsFields(entry.Value, add.ParametersList.ElementAtOrDefault(ValuePack.SlotOf(add.ParametersList, 1, 0)), handed),
-            ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: { Setter: { } setter } property } } =>
+                || !ArgumentKeepsFields(entry.Value, ArgumentInput.At([entry.Value], add.ParametersList, 0).Formal, handed),
+            { Initialized: { Setter: { } setter } property } =>
                 !ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
                 && (property.DeclaringType is AbstractType || (!setter.IsAuto && !property.Modifiers.IsIntrinsic)),
-            AssignmentExpression { Target: MemberAccessExpression { Member: PropertyResult { Property: var property } } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
-            AssignmentExpression { Target: PropertyReferenceExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
-            AssignmentExpression { Target: ExtensionPropertyAccessExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
-            AssignmentExpression { Target: IndexExpression { Indexer: { } indexer } } => !Keeps(indexer.Setter, indexer, indexer.Modifiers, indexer.DeclaringType),
-            AssignmentExpression => false,
-            CompoundAssignmentExpression compound => Writes(CompoundAssignments.LongForm(compound), handed)
-                || Writes(CompoundAssignments.LongForm(compound).Value, handed) || Writes(compound.Target, handed),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
-            PropertyReferenceExpression { Property: var property } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
-            ExtensionPropertyAccessExpression { Property: var property } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
-            IndexExpression { Indexer: { } indexer } => !Keeps(indexer.Getter, indexer, indexer.Modifiers, indexer.DeclaringType),
-            _ => false,
+            _ => !KeepsAccess(use.Access.Slot, use.Access.Direction),
         };
     }
 
-    private bool Keeps(Expression node, Method? selected, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool handed)
+    private bool KeepsAccess(AccessorSlot slot, AccessDirection direction)
+    {
+        return slot.Accessors(direction).All(accessor => slot.Owner switch
+        {
+            Property property => Keeps(accessor, property, property.Modifiers, property.DeclaringType),
+            Indexer indexer => Keeps(accessor, indexer, indexer.Modifiers, indexer.DeclaringType),
+            _ => true,
+        });
+    }
+
+    private bool Keeps(SourceUse use, Method? selected, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool handed)
     {
         if(selected is null)
         {
             return false;
         }
 
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
-
-            if(!ArgumentKeepsFields(arguments[i], parameter, handed))
+            if(!ArgumentKeepsFields(input.Source, input.Formal, handed))
             {
                 return false;
             }
         }
 
-        if(TypeInitializer.TriggeredBy(node).Any(trigger => TypeInitializer.Of(trigger.Type).Initializers().Any()))
+        if(use.Triggers.Any(trigger => new TypeInitializer(trigger.Type).Initializers().Any()))
         {
             return false;
         }
 
+        return Keeps(selected);
+    }
+
+    public bool KeepsReceiver(object member)
+    {
+        return member switch
+        {
+            Method method => Keeps(method),
+            Property property => Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
+            Indexer indexer => Keeps(indexer.Getter, indexer, indexer.Modifiers, indexer.DeclaringType),
+            _ => false,
+        };
+    }
+
+    private bool Keeps(Method selected)
+    {
         var method = selected.SourceDeclaration ?? selected;
 
         return method.Modifiers.IsReadonly || method is CastOperator { CopiesClone: true }

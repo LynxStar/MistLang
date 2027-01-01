@@ -1,11 +1,11 @@
+using System.Collections.Immutable;
 using Mist.Generated;
-using Mist.ProgramModel;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -40,7 +40,7 @@ internal sealed class ClosingSites
     private readonly HashSet<SlotCapture> declared = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, List<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, SyntaxNode At)>> received = new(ReferenceEqualityComparer.Instance);
 
-    public IReadOnlySet<SlotCapture> Values => values;
+    public IReadOnlySet<SlotCapture> Values => ReferenceEquals(this, None) ? ImmutableHashSet<SlotCapture>.Empty : values;
 
     public static ClosingSites Of(AnalysisContext context)
     {
@@ -49,28 +49,16 @@ internal sealed class ClosingSites
 
         foreach(var node in context.Nodes)
         {
+            foreach(var destination in ValueDestination.Of(node).Where(destination => destination.Kind != DestinationKind.FlagElement))
+            {
+                sites.targets[destination.Value] = destination.Kind == DestinationKind.WithBlock
+                    ? new Target(destination.Type, Meeting(destination))
+                    : new Target(destination.Type, null, OwesRefinement: true,
+                        destination.Kind == DestinationKind.SwitchArm ? PlainEntry.Arm : PlainEntry.Factory);
+            }
+
             switch(node)
             {
-                case SwitchExpression switched:
-                    foreach(var arm in switched.Arms)
-                    {
-                        sites.targets[arm.Result] = new Target(switched.Type, null, OwesRefinement: true, Plain: PlainEntry.Arm);
-                    }
-
-                    break;
-
-                case CoalesceExpression coalesce:
-                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null, OwesRefinement: true);
-                    break;
-
-                case ArrayLiteralExpression literal:
-                    foreach(var element in literal.Elements)
-                    {
-                        sites.targets[element] = new Target(literal.ElementType, null, OwesRefinement: true, Plain: PlainEntry.Factory);
-                    }
-
-                    break;
-
                 case TupleLiteralExpression { Type: ITupleType tuple } literal:
                     foreach(var (element, expected) in literal.Elements.Zip(tuple.ElementTypes))
                     {
@@ -82,20 +70,12 @@ internal sealed class ClosingSites
 
                     break;
 
-                case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
-                    sites.targets[result] = new Target(target, null, OwesRefinement: true, Plain: PlainEntry.Factory);
-                    break;
-
                 case NewExpression { Captures.Count: > 0 } creation:
                     foreach(var entry in creation.Initializer)
                     {
                         sites.creators[entry] = creation;
                     }
 
-                    break;
-
-                case WithBlockStatement ambient when !ReferenceEquals(ambient.KeyType, ambient.Value.Type):
-                    sites.targets[ambient.Value] = new Target(ambient.KeyType, SlotMeeting.Fit with { Declared = ambient.KeyType, TargetSite = ambient.DeclarationNode });
                     break;
 
                 case InvocationExpression or FunctionReferenceExpression or MemberAccessExpression or IndexExpression:
@@ -171,13 +151,14 @@ internal sealed class ClosingSites
 
         foreach(var root in context.Bodies)
         {
-            if(root.Root is Expression expression && Declaration(root) is { Type: { } type, Site: var site })
+            if(ValueDestination.ForRoot(root) is { } destination)
             {
-                var meeting = SlotMeeting.Fit with { Declared = type, TargetSite = site };
-                sites.targets[expression] = new Target(type, meeting, OwesRefinement: true, root.Member is null ? PlainEntry.Conversion : PlainEntry.Factory);
-                if(HasTuple(expression))
+                var meeting = Meeting(destination);
+                var plain = destination.Kind == DestinationKind.DefaultValue ? PlainEntry.Conversion : PlainEntry.Factory;
+                sites.targets[destination.Value] = new Target(destination.Type, meeting, OwesRefinement: true, plain);
+                if(HasTuple(destination.Value))
                 {
-                    sites.MeetTuple(expression, type, meeting, context.Model.TypeInterner);
+                    sites.MeetTuple(destination.Value, destination.Type, meeting, context.Model.TypeInterner);
                 }
             }
         }
@@ -192,16 +173,10 @@ internal sealed class ClosingSites
         return targets.TryGetValue(value, out var target) ? target : null;
     }
 
-    public bool OwesProof(object node)
-    {
-        return (node is Expression value && TargetOf(value) is { } target && Owes(value, target.Type, target.Meeting))
-            || (node is ReplaceExpression replace && Replaced(replace).Any(element => Owes(element.Value, element.Type, element.Meeting)));
-    }
-
-    private static bool Owes(Expression value, IMistType type, SlotMeeting? meeting)
+    public static bool Owes(Expression value, IMistType type, SlotMeeting? meeting)
     {
         return SlotIdentity.OwesThroughOperands(value, type)
-            || (meeting is not null && SlotIdentity.OwesThrough(meeting.Receiver, type, meeting.Declared, meeting.Path));
+            || (meeting?.Receiver is { } receiver && SlotIdentity.OwesThrough(receiver, type, meeting.Declared, meeting.Path));
     }
 
     public IReadOnlyList<(Expression Value, IMistType Type, SlotMeeting Meeting)> Replaced(ReplaceExpression replace)
@@ -218,11 +193,12 @@ internal sealed class ClosingSites
             {
                 InvocationExpression call when call.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, call.Arguments, call.ParameterTypes,
                     call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
-                    [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], Stated(call), OwnSlots.Path(call)),
+                    [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], Stated(call), OwnSlots.Path(call), call.Form),
+                IndexExpression { ParameterTypes: not null } index when index.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, index),
                 NewExpression creation when creation.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, creation.Arguments, creation.ParameterTypes,
-                    creation.Constructor?.ParametersList, null, creation.Constructor, creation.Captures, Stated(creation), null),
+                    creation.Constructor?.ParametersList, null, creation.Constructor, creation.Captures, Stated(creation), null, creation.Form),
                 ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry when HasTuple(entry.Value) =>
-                    ArgumentClosing.Of(interner, [entry.Value], entry.AddParameterTypes, add.ParametersList, null, add, CreatorOf(entry), StatedFor(entry), null),
+                    ArgumentClosing.Of(interner, [entry.Value], entry.AddParameterTypes, add.ParametersList, null, add, CreatorOf(entry), StatedFor(entry), null, entry.AddForm),
                 _ => [],
             };
 
@@ -242,22 +218,22 @@ internal sealed class ClosingSites
                     break;
 
                 case WithBlockStatement ambient when HasTuple(ambient.Value):
-                    MeetTuple(ambient.Value, ambient.KeyType,
-                        SlotMeeting.Fit with { Declared = ambient.KeyType, TargetSite = ambient.DeclarationNode }, interner);
+                    var destination = ValueDestination.Ambient(ambient);
+                    MeetTuple(destination.Value, destination.Type, Meeting(destination), interner);
                     break;
 
                 case ReturnStatement { Value: { } value, TargetType: { } target } when HasTuple(value):
                     MeetTuple(value, target, SlotMeeting.Fit with { Declared = target, TargetSite = ReturnSite(value, context.MemberOf(node)) }, interner);
                     break;
 
-                case AssignmentExpression assignment when HasTuple(assignment.Value) && StorageLocations.NotAssignable(assignment.Target) is null:
-                    MeetTuple(assignment.Value, StorageClosing.Assigned(assignment, interner), StorageClosing.Meeting(assignment.Target), interner);
+                case AssignmentExpression assignment when SourceWrite.Of(assignment) is { } write && HasTuple(write.Value) && StorageLocations.NotAssignable(write.Target) is null:
+                    MeetTuple(write.Value, StorageClosing.Assigned(assignment, interner), StorageClosing.Meeting(write.Target), interner);
                     break;
 
-                case ReplaceExpression replace when HasTuple(replace.Value) && !context.HasFailure(replace) && StorageLocations.NotAssignable(replace.Slot) is null:
+                case ReplaceExpression replace when SourceWrite.Of(replace) is { } replacement && HasTuple(replacement.Value) && !context.HasFailure(replace) && StorageLocations.NotAssignable(replacement.Target) is null:
                     // A replace evaluates its value before it evaluates the slot and declares the slot's captures.
                     replacements[replace] = [];
-                    MeetTuple(replace.Value, replace.Slot.Type, StorageClosing.Meeting(replace.Slot), interner, replacements[replace]);
+                    MeetTuple(replacement.Value, replacement.Target.Type, StorageClosing.Meeting(replacement.Target), interner, replacements[replace]);
                     break;
             }
         }
@@ -270,7 +246,7 @@ internal sealed class ClosingSites
             }
 
             foreach(var argument in ArgumentClosing.Of(interner, constructor.ChainArgumentsList, constructor.ChainParameterTypes,
-                chained.ParametersList, null, chained, null, null, null).Where(argument => !argument.TypeOnly))
+                chained.ParametersList, null, chained, null, null, null, constructor.ChainForm).Where(argument => !argument.TypeOnly))
             {
                 MeetTuple(argument.Value, argument.Target, argument.Meeting, interner);
             }
@@ -397,29 +373,9 @@ internal sealed class ClosingSites
         return at.GetValueOrDefault(capture);
     }
 
-    public static IMistType? ResultTarget(LambdaExpression lambda)
+    private static SlotMeeting Meeting(ValueDestination destination)
     {
-        if(lambda.Type is not IFunctionType function)
-        {
-            return null;
-        }
-
-        var declared = lambda.IsAsync ? TaskResult.Of(function.ReturnType) ?? function.ReturnType : function.ReturnType;
-
-        return OptionalUnion.IsVoid(declared) ? null : declared;
-    }
-
-    private static (IMistType? Type, SyntaxNode? Site) Declaration(SourceRoot root)
-    {
-        return root.Member switch
-        {
-            Field field when ReferenceEquals(root.Root, field.Initializer) => (field.Type, field.DeclarationNode),
-            Property property when ReferenceEquals(root.Root, property.Initializer) || ReferenceEquals(root.Root, property.Getter?.ExpressionBody)
-                => (property.Type, property.DeclarationNode),
-            Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => (indexer.Type, indexer.DeclarationNode),
-            null when root.Initializes is { } field => (root.StoredType, field.DeclarationNode),
-            _ => default,
-        };
+        return SlotMeeting.Fit with { Declared = destination.Type, TargetSite = destination.DeclarationSite };
     }
 
     // A switch or ?? passed where a call infers the method's parameter is typed with that open parameter, so its arms and right

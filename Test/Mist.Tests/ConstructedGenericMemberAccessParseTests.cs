@@ -1,10 +1,8 @@
-// Tier 1 (Unit): the parser alone. A member named through an instantiation, `Task<int>.WhenAll(x)`, is
+// A member named through an instantiation, `Task<int>.WhenAll(x)`, is
 // one primary rather than a comparison chain.
 
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Lexing;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests;
 
@@ -12,15 +10,8 @@ public sealed class ConstructedGenericMemberAccessParseTests
 {
     private static Storm.Runtime.SyntaxNode Parse(string statement)
     {
-        var source = new SourceText(
-            "probe.mist", $"public class Probe {{ public static void Run() {{ {statement} }} }}");
-        var diagnostics = new DiagnosticBag();
-        var tokens = new MistLexer().Lex(source, diagnostics);
-        var result = new MistParser().Parse(tokens, diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.NotNull(result.Root);
-        return result.Root;
+        var source = $"public class Probe {{ public static void Run() {{ {statement} }} }}";
+        return ParsedSyntax.ParseFileOrFail(source, "probe.mist");
     }
 
     private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)
@@ -42,6 +33,7 @@ public sealed class ConstructedGenericMemberAccessParseTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("var all = Task<int>.WhenAll(pending);", "Task", "WhenAll")]
     [InlineData("var info = Box<int>.Wrapper.Info();", "Box", "Wrapper")]
     [InlineData("var later = Standard.Task<int>.Delay(1);", "Task", "Delay")]
@@ -56,6 +48,7 @@ public sealed class ConstructedGenericMemberAccessParseTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("Box<int>.Wrapper w = Box<int>.Wrapper.Make();", "Box", "Wrapper")]
     [InlineData("Outer.Box<int>.Wrapper.Inner? w = maybe;", "Box", "Inner")]
     [InlineData("Box<int>.Wrapper[] many = [w];", "Box", "Wrapper")]
@@ -71,7 +64,7 @@ public sealed class ConstructedGenericMemberAccessParseTests
     }
 
     [Theory]
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     [InlineData("Box<int>.Make<string>(\"x\")")]
     [InlineData("Standard.Box<int>.Make<string>(\"x\")")]
     public void TheParserAndPrinterKeepConstructedReceiverAndMethodArgumentsSeparate(string call)
@@ -88,6 +81,7 @@ public sealed class ConstructedGenericMemberAccessParseTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("Box<int> b = made;")]
     [InlineData("Pair<int, string> p = made;")]
     [InlineData("Outer.Box<int>[] many = made;")]
@@ -100,6 +94,7 @@ public sealed class ConstructedGenericMemberAccessParseTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("var less = a < b;")]
     [InlineData("var both = a < b && c > d;")]
     [InlineData("var made = Make<int>(1);")]

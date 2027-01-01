@@ -1,0 +1,162 @@
+using Standard;
+
+namespace StructInheritance;
+
+public abstract IStepper
+{
+    int Bump();
+
+    int Twice()
+    {
+        return Bump() * 10 + Bump();
+    }
+}
+
+public struct Stepper : IStepper
+{
+    public int Count;
+
+    public Stepper(int count)
+    {
+        Count = count;
+    }
+
+    public int Bump()
+    {
+        Count++;
+        return Count;
+    }
+
+    public int TakeTwo()
+    {
+        return Twice();
+    }
+}
+
+public struct TaggedStepper : Stepper
+{
+    public int Tag;
+
+    public TaggedStepper(int count, int tag) : base(count)
+    {
+        Tag = tag;
+    }
+}
+
+public abstract ILabel
+{
+    int Read(ILabel source)
+    {
+        return 101;
+    }
+
+    int Label()
+    {
+        return Read(this);
+    }
+}
+
+public struct Ticket : ILabel
+{
+    public int Original()
+    {
+        return Label();
+    }
+}
+
+public struct SpecialTicket : Ticket
+{
+    public int Label()
+    {
+        return -1;
+    }
+}
+
+public struct Position : Index
+{
+    public int Width;
+
+    public Position(int value, bool fromEnd, int width) : base(value, fromEnd)
+    {
+        Width = width;
+    }
+
+    public int Stop(int length)
+    {
+        return this.GetOffset(length) + Width;
+    }
+
+    public int Sum()
+    {
+        return this.Value + Width;
+    }
+}
+
+public struct Mark : Position
+{
+    public int Tag;
+
+    public Mark(int value, int width, int tag) : base(value, false, width)
+    {
+        Tag = tag;
+    }
+}
+
+public struct Score : Int32
+{
+    public int Bonus;
+
+    public int SignedBonus()
+    {
+        if (this.IsEven())
+        {
+            return Bonus;
+        }
+        return -Bonus;
+    }
+}
+
+public class BaseCopies
+{
+    private static string Snapshots(Stepper before, int result, Stepper after)
+    {
+        return $"{before.Count} -> {after.Count} (returned {result})";
+    }
+
+    private static Index AsIndex(Mark mark)
+    {
+        return mark;
+    }
+
+    private static int AsNumber(int value)
+    {
+        return value;
+    }
+
+    public static void Run()
+    {
+        var stepper = new TaggedStepper(4, 9);
+        Console.WriteLine($"base arguments: {Snapshots(stepper, stepper.Bump(), stepper)}");
+        Stepper copy = stepper;
+        copy.Bump();
+        Console.WriteLine($"copy {copy.Count}, original {stepper.Count}, tag {stepper.Tag}");
+        Console.WriteLine($"two steps {stepper.TakeTwo()}, count {stepper.Count}");
+
+        var ticket = new Ticket();
+        var special = new SpecialTicket();
+        Console.WriteLine($"labels: base {ticket.Original()}, inherited {special.Original()}, direct {special.Label()}");
+
+        var position = new Position(4, true, 2);
+        Index index = position;
+        Console.WriteLine($"index {position.Value}, from end {position.IsFromEnd}: offset {index.GetOffset(10)}, stop {position.Stop(10)}");
+
+        var mark = new Mark(5, 3, 9);
+        Position saved = mark;
+        mark.Width = 10;
+        Console.WriteLine($"mark {mark.Tag}: sum {mark.Sum()}, copy {saved.Sum()}, index {AsIndex(mark).Value}");
+
+        var score = new Score();
+        score.Bonus = 17;
+        Console.WriteLine($"bonus {score.SignedBonus()}, clone {score.Clone()}, int {AsNumber(score)}");
+    }
+}

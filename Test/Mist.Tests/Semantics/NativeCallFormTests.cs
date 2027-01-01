@@ -71,6 +71,34 @@ public sealed class NativeCallFormTests
         Assert.Equal((expanded, collected), (form.Expanded, form.Collected));
     }
 
+    [Fact]
+    public void ASelectedIndexUsesTheElementOfAnExpandedParameter()
+    {
+        var items = Assert.Single(Signature("params Int32[]"));
+        var element = Type("Int32");
+        var match = new ArgumentMatch(0, items, items, element);
+        var choice = new OverloadChoice<Indexer>(new CallForm(true, 1, 0, items.Type, [match]))
+        {
+            Selected = new Indexer(element, [items], default),
+        };
+
+        Assert.Same(element, Indexability.WrittenAgainst(choice));
+    }
+
+    [Theory]
+    [InlineData("Int32[]", true)]
+    [InlineData("Int32[][]", false)]
+    public void ACollectableArrayCanBeOneElementOrTheWholeArgument(string supplied, bool expanded)
+    {
+        var signature = Signature("params Int32[][]");
+        var form = CallForm.Of(signature, Arguments(supplied));
+        var match = Assert.Single(form.Arguments);
+
+        Assert.Equal(expanded, form.Expanded);
+        Assert.Same(Type(supplied), match.Target);
+        Assert.Equal(!expanded, form.TakesCollectionWhole(0));
+    }
+
     [Theory]
     [InlineData("Int32, Int32", "params Int32[]", "Int32, Int32", -1)]
     [InlineData("params Int32[]", "Int32", "Int32", 1)]

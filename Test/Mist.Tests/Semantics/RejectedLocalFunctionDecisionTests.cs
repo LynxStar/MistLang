@@ -81,11 +81,7 @@ public sealed class RejectedLocalFunctionDecisionTests
 
     private static RejectedLocalFunctionScope RejectedScope(Scope? parent = null)
     {
-        return new RejectedLocalFunctionScope(parent ?? new ParentScope(), new TypeParameterListNode
-        {
-            TypeParameter = new RegularTypeParameterTypeParameterNode { Name = BindingFragments.Token("T") },
-            TypeParameters = [new RegularTypeParameterTypeParameterNode { Name = BindingFragments.Token("U") }],
-        });
+        return new RejectedLocalFunctionScope(parent ?? new ParentScope(), ParsedSyntax.Parse("<T, U>", MistParser.WithPositions.ParseTypeParameterList));
     }
 
     private sealed class ParentScope() : Scope(null)

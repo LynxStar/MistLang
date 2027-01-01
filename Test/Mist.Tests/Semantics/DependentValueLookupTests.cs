@@ -35,7 +35,7 @@ public sealed class DependentValueLookupTests
     [Fact]
     public void AnIntrinsicDeclarationProjectsNoValueEvenBeforeItsModifiersAreBuilt()
     {
-        var declaration = new BodyTypeTypeDeclarationNode { TypeBody = new TypeBodyDeclarationNode { Modifiers = [new IntrinsicModifierModifierNode()] } };
+        var declaration = ParsedSyntax.Parse("intrinsic class Array { }", MistParser.WithPositions.ParseTypeDeclaration);
         var array = new ClassType("Array<>", "Standard", new Scope(null), null, declaration);
         var length = Dependent(array, "Length");
 

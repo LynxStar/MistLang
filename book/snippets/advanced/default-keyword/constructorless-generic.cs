@@ -1,63 +1,38 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Widget
-{
-    public int Value;
-
-    public Widget()
-    {
-        this.Value = 7;
-    }
-
-    public static Widget __CreateDefault()
-    {
-        return new Widget();
-    }
-}
-
-public class Box<T>
-{
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    public T Value;
-
-    public Box() : this(default(Mist.Emission.CSharp.__DefaultInit), () => default(T) ?? throw new System.InvalidOperationException("A semantic default witness is required when the CLR default is null."))
-    {
-    }
-
-    public Box(System.Func<T> __default_T) : this(default(Mist.Emission.CSharp.__DefaultInit), __default_T)
-    {
-    }
-
-    protected Box(Mist.Emission.CSharp.__DefaultInit marker, System.Func<T> __default_T)
-    {
-        this.Value = __default_T();
-    }
-
-    public static Box<T> __CreateDefault(System.Func<T> __default_T)
-    {
-        return new Box<T>(default(Mist.Emission.CSharp.__DefaultInit), __default_T);
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        Box<Widget> constructed = new Box<Widget>(() => Widget.__CreateDefault());
-        Box<Widget> defaulted = Box<Widget>.__CreateDefault(() => Widget.__CreateDefault());
-        System.Console.WriteLine(System.FormattableString.Invariant($"new={constructed.Value.Value} default={defaulted.Value.Value}"));
+        Box_Of_Snippet_Widget t1 = new Box_Of_Snippet_Widget();
+        Widget t2 = new Widget();
+        t2.Value = 7;
+        t1.Value = t2;
+        Box_Of_Snippet_Widget constructed = t1;
+        Box_Of_Snippet_Widget t3 = new Box_Of_Snippet_Widget();
+        Widget t4 = new Widget();
+        t4.Value = 7;
+        t3.Value = t4;
+        Box_Of_Snippet_Widget defaulted = t3;
+        string t7 = MistText.Format(constructed.Value.Value);
+        string t10 = MistText.Format(defaulted.Value.Value);
+        Console.WriteLine(((("new=" + t7) + " default=") + t10));
         constructed.Value.Value = 9;
-        System.Console.WriteLine(System.FormattableString.Invariant($"independent={defaulted.Value.Value}"));
+        Console.WriteLine(("independent=" + MistText.Format(defaulted.Value.Value)));
     }
+}
 
-    public Program()
-    {
-    }
+#nullable enable annotations
+namespace Snippet;
+public class Widget
+{
+    public int Value;
+}
 
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
+#nullable enable annotations
+namespace Snippet;
+public class Box_Of_Snippet_Widget
+{
+    public Widget Value;
 }

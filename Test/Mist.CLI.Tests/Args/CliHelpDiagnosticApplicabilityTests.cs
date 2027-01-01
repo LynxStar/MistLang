@@ -11,7 +11,7 @@ public sealed class CliHelpDiagnosticApplicabilityTests
     {
         var commands = ReadList(@"(?:^|[.;\n])\s*diagnostic\s+controls\s+apply\s+to\s+([^.;]+?)[.;]");
 
-        Assert.Equal(["build", "inspect", "restore", "run", "test"], commands);
+        Assert.Equal(["build", "clean", "inspect", "restore", "run", "test"], commands);
     }
 
     [Fact]

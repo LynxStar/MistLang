@@ -1,116 +1,91 @@
-using Standard;
-using System.Collections.Generic;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Ring
-{
-    public readonly int __Capacity;
-
-    public int Size()
-    {
-        return __Capacity;
-    }
-
-    public Ring(int __Capacity)
-    {
-        this.__Capacity = __Capacity;
-    }
-
-    public static Ring __CreateDefault(int __Capacity)
-    {
-        return new Ring(__Capacity);
-    }
-}
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Cell<TN> : Cellǀ
-    where TN : IConstIntegral
-{
-    public readonly int __Nǀ;
-    public readonly int __N => unchecked((int)(__Nǀ + (int)TN.Value));
-    public readonly Cell<TNǀ> ǀAs<TNǀ>()
-        where TNǀ : IConstIntegral
-    {
-        var copy = this;
-        ref var target = ref System.Runtime.CompilerServices.Unsafe.As<Cell<TN>, Cell<TNǀ>>(ref copy);
-        System.Runtime.CompilerServices.Unsafe.AsRef(in target.__Nǀ) = unchecked((int)(this.__N - (int)TNǀ.Value));
-        return target;
-    }
-
-    public static implicit operator Cell<Anchor_Integral_Min_Max>(Cell<TN> value) => value.ǀAs<Anchor_Integral_Min_Max>();
-    public static implicit operator Cell<TN>(Cell<Anchor_Integral_Min_Max> value) => value.ǀAs<TN>();
-    public override string ToString() => "Snippet.Cell";
-
-    private Cell(int __N, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.__Nǀ = unchecked((int)(__N - (int)TN.Value));
-    }
-
-    internal static Cell<TN> __FromParts(int __N, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Cell<TN>(__N, default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    public readonly int Size()
-    {
-        return __N;
-    }
-
-    public Cell(int __N)
-    {
-        this.__Nǀ = unchecked((int)(__N - (int)TN.Value));
-    }
-
-    public static Cell<TN> __CreateDefault(int __N)
-    {
-        return new Cell<TN>(__N);
-    }
-}
-
-public interface Cellǀ
-{
-    int __N { get; }
-    Cell<TNǀ> ǀAs<TNǀ>()
-        where TNǀ : IConstIntegral;
-}
-
 public class Program
 {
     public static void Boundary(int x)
     {
-        int __c1;
-        __c1 = x;
-        List<Cell<Anchor_Integral_11_29>> cells = new List<Cell<Anchor_Integral_11_29>>();
-        cells.Add(new Cell<Anchor_Integral_11_29>(x));
-        if (cells.Count > 0)
+        int t1 = x;
+        System.Collections.Generic.List<Cell_Of_Runtime_Int32> cells = new System.Collections.Generic.List<Cell_Of_Runtime_Int32>();
+        cells.Add(new Cell_Of_Runtime_Int32(x));
+        if ((cells.Count > 0))
         {
-            Cell<Anchor_Integral_11_29> first = cells[0];
-            System.Console.WriteLine(System.FormattableString.Invariant($"cell from a List: {first.Size()}"));
+            int t7 = x;
+            System.Collections.Generic.List<Cell_Of_Runtime_Int32> t8 = cells;
+            int t9 = ((int)0);
+            Cell_Of_Runtime_Int32 first = t8[t9];
+            Console.WriteLine(("cell from a List: " + MistText.Format(first.Size())));
         }
-        List<Ring> rings = new List<Ring>();
-        rings.Add(new Ring(x));
+        int t13 = x;
+        System.Collections.Generic.List<Ring_Of_Runtime_Int32> rings = new System.Collections.Generic.List<Ring_Of_Runtime_Int32>();
+        rings.Add(new Ring_Of_Runtime_Int32(x));
+        Ring_Of_Runtime_Int32 r = default(Ring_Of_Runtime_Int32);
         {
-            if (rings.Count > 0 && (rings[0] is Ring r && r.__Capacity >= 11 && r.__Capacity <= 29))
+            bool t17;
+            if ((rings.Count > 0))
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"ring from a List: {r.__Capacity}"));
+                System.Collections.Generic.List<Ring_Of_Runtime_Int32> t20 = rings;
+                int t21 = ((int)0);
+                Ring_Of_Runtime_Int32 t22 = t20[t21];
+                int t23 = x;
+                r = t22;
+                t17 = true;
+            }
+            else
+            {
+                t17 = false;
+            }
+            if (t17)
+            {
+                Console.WriteLine(("ring from a List: " + MistText.Format(r.__value_Snippet_Ring___Capacity)));
             }
         }
-        Cell<Anchor_Integral_11_29>[] stamped = MistArray.Stamp(new Cell<Anchor_Integral_11_29>[2], Cell<Anchor_Integral_11_29>.__CreateDefault(x));
-        System.Console.WriteLine(System.FormattableString.Invariant($"stamped: {stamped[1].Size()}"));
+        int t27 = x;
+        Cell_Of_Runtime_Int32[] t28 = new Cell_Of_Runtime_Int32[2];
+        int t29 = t28.Length;
+        int index = 0;
+        while ((index < t29))
+        {
+            Cell_Of_Runtime_Int32 t31 = new Cell_Of_Runtime_Int32(t27);
+            t28[index] = t31;
+            index = (index + 1);
+        }
+        Cell_Of_Runtime_Int32[] stamped = t28;
+        Console.WriteLine(("stamped: " + MistText.Format(stamped[1].Size())));
     }
-
     public static void Main()
     {
-        Boundary(15);
+        int t1 = ((int)15);
+        Program.Boundary(t1);
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public struct Cell_Of_Runtime_Int32
+{
+    internal int __value_Snippet_Cell___N;
+    public readonly int Size()
     {
+        return this.__value_Snippet_Cell___N;
     }
-
-    public static Program __CreateDefault()
+    public Cell_Of_Runtime_Int32(int N)
     {
-        return new Program();
+        this.__value_Snippet_Cell___N = N;
+    }
+    public override string ToString()
+    {
+        return "Snippet.Cell";
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Ring_Of_Runtime_Int32
+{
+    internal int __value_Snippet_Ring___Capacity;
+    public Ring_Of_Runtime_Int32(int Capacity)
+    {
+        this.__value_Snippet_Ring___Capacity = Capacity;
     }
 }

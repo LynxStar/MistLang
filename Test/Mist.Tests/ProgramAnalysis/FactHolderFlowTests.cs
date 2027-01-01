@@ -3,6 +3,8 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -12,6 +14,54 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class FactHolderFlowTests
 {
     internal const int Last = 40;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACompoundGetterThatWritesEndsTheFieldProofBeforeTheRightOperand(bool writes)
+    {
+        var f = new FactHolderFragments();
+        var update = CompoundUpdate(f, writes, null, FactHolderFragments.Own(f.A, Last));
+
+        AssertRefusedOnlyAfter(f, [FactHolderFragments.Set(FactHolderFragments.Own(f.A), f.Number(0L)), update], writes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACompoundGetterEndsOnlyItsOwnFreshReceiversGuard(bool same)
+    {
+        var f = new FactHolderFragments();
+        var a = new LocalVariable("a", f.Pair);
+        var b = new LocalVariable("b", f.Pair);
+        var guard = f.H.Binary(FactHolderFragments.Member(FactHolderFragments.Read(a), f.A), BinaryOperatorKind.Equal, f.Number(0L));
+        var update = CompoundUpdate(f, true, FactHolderFragments.Read(same ? a : b), FactHolderFragments.Member(FactHolderFragments.Read(a), f.A, Last));
+
+        AssertRefusedOnlyAfter(f, [FactHolderFragments.Declare(a, f.Create()), FactHolderFragments.Declare(b, f.Create()),
+            HandBuiltRefinements.If(guard, update)], same);
+    }
+
+    private static Statement CompoundUpdate(FactHolderFragments f, bool writes, Expression? receiver, Expression argument)
+    {
+        var returned = new ReturnStatement(f.Number(0L), f.H.Int);
+        var getter = writes
+            ? HandBuiltModel.Block(FactHolderFragments.Set(FactHolderFragments.Own(f.A), f.Number(9L)), returned)
+            : HandBuiltModel.Block(returned);
+        var property = new Property("P", f.H.Int, default)
+        {
+            DeclaringType = f.Pair,
+            Getter = new PropertyAccessor { Body = getter },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+        };
+        var zero = f.H.Refine(f.H.Int, ComparisonKind.Equal, 0L, "Zero");
+        var need = f.Method("Need", f.Pair, null, f.H.Int, new Parameter("n", zero));
+        var operand = f.Free(need, argument);
+        Expression target = receiver is null ? new PropertyReferenceExpression(HandBuiltModel.Node(), property)
+            : new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, property.Type, member: new PropertyResult(property, f.Pair, []));
+        var update = new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, operand, f.H.Int, null, IncrementForm.None)
+        { ResultType = f.H.Int };
+        return HandBuiltRefinements.Evaluate(update);
+    }
 
     [Theory]
     [InlineData(false)]

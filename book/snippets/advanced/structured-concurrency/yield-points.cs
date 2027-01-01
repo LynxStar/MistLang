@@ -1,35 +1,29 @@
-using Standard;
-
-async System.Threading.Tasks.Task<int> SlowCompute()
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    var __e1 = System.Threading.Tasks.Task.Yield();
-    try
+    public static int Main(string[] args)
     {
-        return 42;
-    }
-    finally
-    {
-        await __e1;
-    }
-}
-async System.Threading.Tasks.Task Main()
-{
-    System.Threading.Tasks.Task<int> task = SlowCompute();
-    try
-    {
-        var __e2 = System.Threading.Tasks.Task.Yield();
-        try
+        async System.Threading.Tasks.Task<int> SlowCompute()
         {
-            int result = await task;
-            System.Console.WriteLine(result.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            System.Threading.Tasks.Task.Yield();
+            return 42;
         }
-        finally
+        async System.Threading.Tasks.Task Main()
         {
-            await __e2;
+            System.Threading.Tasks.Task<int> task = SlowCompute();
+            try
+            {
+                System.Threading.Tasks.Task.Yield();
+                int t1 = await task;
+                int result = t1;
+                Console.WriteLine(MistText.Format(((object)result)));
+            }
+            finally
+            {
+                await task;
+            }
         }
-    }
-    finally
-    {
-        await task;
+        return 0;
     }
 }

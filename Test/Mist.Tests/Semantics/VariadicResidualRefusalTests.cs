@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -16,17 +17,15 @@ public sealed class VariadicResidualRefusalTests
     public void SpreadSuffixOnValueParameterIsRefusedAtItsDeclaration()
     {
         var f = Fixture();
-        var node = BindingFragments.At<ParameterNode>(20);
-        node.Name = BindingFragments.Token("args");
-        node.Type = Spread();
+        var parameters = ParsedSyntax.Parse("Ts... args", MistParser.WithPositions.ParseParameterList);
 
         var parameter = Assert.Single(new ParameterBuilder(f.Builder.Resolver, f.Builder.Attributes, f.Diagnostics)
-            .Resolve(new ParameterListNode { Parameter = node }, f.Types));
+            .Resolve(parameters, f.Types));
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0420", diagnostic.Number.Value);
         Assert.Contains("params", diagnostic.Message);
-        Assert.Equal(21, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
         Assert.True(parameter.IsFailed);
     }
 
@@ -45,23 +44,14 @@ public sealed class VariadicResidualRefusalTests
             Domain = f.Built.Type("Type"),
         });
         f.Register(family);
-        var syntax = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>();
-        syntax.Name = BindingFragments.Name("Family");
-        syntax.TypeArgs = new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = Spread() },
-        };
-
         if(construction)
         {
-            var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-            creation.Type = syntax.Name;
-            creation.TypeArgs = syntax.TypeArgs;
-            _ = f.Bind(creation);
+            _ = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("new Family<Ts...>()"), f.Binding, f.Builder);
         }
         else
         {
-            _ = f.Builder.Resolver.Resolve(new TypeReferenceNode { First = syntax }, f.Types);
+            var type = ParsedSyntax.Parse("Family<Ts...>", MistParser.WithPositions.ParseTypeReference);
+            _ = f.Builder.Resolver.Resolve(type, f.Types);
         }
 
         if(acceptsPack)
@@ -72,7 +62,7 @@ public sealed class VariadicResidualRefusalTests
         {
             var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
             Assert.Equal("MIST0421", diagnostic.Number.Value);
-            Assert.Equal(41, diagnostic.Position().Start.Column);
+            Assert.Equal(construction ? 12 : 8, diagnostic.Position().Start.Column);
         }
     }
 
@@ -92,44 +82,22 @@ public sealed class VariadicResidualRefusalTests
         _ = f.Local("api", route == "optional-call"
             ? f.Built.Interner.GetOrCreateUnionType([owner, f.Built.Type("Void")])
             : owner);
-        var arguments = new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = Spread() },
-        };
         using var target = f.Binding.PushTargetType(new FunctionType([], f.Built.Type("Int32")));
 
-        var result = route switch
+        var syntax = route switch
         {
-            "call" => f.Bind(new GenericInvocationExpressionPrimaryNode
-            {
-                Name = BindingFragments.Token("One"),
-                TypeArgs = arguments,
-            }),
-            "group" => f.Bind(new GenericNameExpressionPrimaryNode
-            {
-                Name = BindingFragments.Token("One"),
-                TypeArgs = arguments,
-            }),
-            "member-call" => f.Bind(BindingFragments.Identifier("api"), new MethodCallSuffixPostfixSuffixNode
-            {
-                Name = BindingFragments.Token("One"),
-                TypeArgs = arguments,
-            }),
-            "member-group" => f.Bind(BindingFragments.Identifier("api"), new GenericMethodGroupSuffixPostfixSuffixNode
-            {
-                Name = BindingFragments.Token("One"),
-                TypeArgs = arguments,
-            }),
-            _ => f.Bind(BindingFragments.Identifier("api"), new OptionalMethodCallSuffixPostfixSuffixNode
-            {
-                Name = BindingFragments.Token("One"),
-                TypeArgs = arguments,
-            }),
+            "call" => ParsedSyntax.Postfix("One<Ts...>()"),
+            "group" => ParsedSyntax.StatementPostfix("One<Ts...>;"),
+            "member-call" => ParsedSyntax.Postfix("api.One<Ts...>()"),
+            "member-group" => ParsedSyntax.StatementPostfix("api.One<Ts...>;"),
+            _ => ParsedSyntax.Postfix("api?.One<Ts...>()"),
         };
+        var result = PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder);
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0421", diagnostic.Number.Value);
-        Assert.Equal(41, diagnostic.Position().Start.Column);
+        var column = route switch { "call" or "group" => 5, "optional-call" => 10, _ => 9 };
+        Assert.Equal(column, diagnostic.Position().Start.Column);
         Assert.True(PriorFailure.Of(result));
         Assert.Empty(f.Built.Model.GenericCalls.All());
     }
@@ -148,14 +116,7 @@ public sealed class VariadicResidualRefusalTests
         });
         f.Binding.Scope = new BodyScope(new TypeScope(f.Scope, owner));
 
-        var result = f.Bind(new GenericInvocationExpressionPrimaryNode
-        {
-            Name = BindingFragments.Token("One"),
-            TypeArgs = new TypeArgumentListNode
-            {
-                TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = Spread() },
-            },
-        });
+        var result = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("One<Ts...>()"), f.Binding, f.Builder);
 
         var invocation = Assert.IsType<InvocationExpression>(result);
         Assert.Same(packMethod, invocation.Method);
@@ -172,12 +133,5 @@ public sealed class VariadicResidualRefusalTests
         var f = new BindingFragments();
         f.Register(new TypeParameter("Ts", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed });
         return f;
-    }
-
-    private static TypeReferenceNode Spread()
-    {
-        var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>(40);
-        spread.Name = BindingFragments.Name("Ts");
-        return new TypeReferenceNode { First = spread };
     }
 }

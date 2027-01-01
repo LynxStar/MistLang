@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -134,8 +135,7 @@ internal static class StaticThroughRefinement
             var children = node switch
             {
                 InvocationExpression invocation when Called(invocation) is not null => invocation.Arguments,
-                AssignmentExpression assignment when Storage(assignment.Target) is not null => [assignment.Value],
-                CompoundAssignmentExpression compound when Storage(compound.Target) is not null => [compound.Value],
+                _ when SourceWrite.Update(node) is { } write && Storage(write.Target) is not null => [write.Operand],
                 _ => BodyWalker.ChildrenOf(node),
             };
 
@@ -146,10 +146,7 @@ internal static class StaticThroughRefinement
         {
             switch(node)
             {
-                case AssignmentExpression { Target: var target } when Storage(target) is { } written:
-                    return new RefinementUse("it writes", written, through);
-
-                case CompoundAssignmentExpression { Target: var target } when Storage(target) is { } written:
+                case Expression when SourceWrite.Update(node) is { } write && Storage(write.Target) is { } written:
                     return new RefinementUse("it writes", written, through);
 
                 case TypeReferenceExpression { ReferencedType: TypeParameter read } when unnamed.Contains(read):

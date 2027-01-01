@@ -22,13 +22,9 @@ public sealed class WithBlockResolutionTests
     {
         var conformer = HandBuiltModel.Class("Logger");
         fragment.Register(conformer);
-        var declaration = Block("Logger", "Missing", "GetLabel", "Name");
-        if(generic)
-        {
-            declaration.AbstractTypeArgs = BindingFragments.TypeArguments("Int32");
-        }
+        var contract = generic ? "Missing<Int32>" : "Missing";
 
-        Build(declaration);
+        Build($"with Logger : {contract} {{ GetLabel as Name; }}");
 
         var diagnostic = Assert.Single(fragment.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0298", diagnostic.Number.Value);
@@ -52,7 +48,7 @@ public sealed class WithBlockResolutionTests
         fragment.Register(conformer);
         var contract = OrderContract();
 
-        Build(Block(conformer.Name, contract.Name, "Compare", "Compare"));
+        Build($"with {conformer.Name} : {contract.Name} {{ Compare as Compare; }}");
 
         Assert.Empty(fragment.Diagnostics.ToImmutableArray());
         var conformance = Assert.Single(conformer.ConformancesList);
@@ -74,7 +70,7 @@ public sealed class WithBlockResolutionTests
         fragment.Register(conformer);
         var contract = OrderContract();
 
-        Build(Block("Ints", contract.Name, "Compare", "Compare"));
+        Build($"with Ints : {contract.Name} {{ Compare as Compare; }}");
 
         Assert.Empty(fragment.Diagnostics.ToImmutableArray());
         var conformance = Assert.Single(conformer.ConformancesList);
@@ -113,13 +109,7 @@ public sealed class WithBlockResolutionTests
         _ = MethodWithPassing(contract, "CheckMutable", integer, integer, ByRefDirection.Ref);
         fragment.Register(contract);
 
-        var declaration = Block(conformer.Name, contract.Name, "Compare", "CheckInput");
-        declaration.Mappings = [.. declaration.Mappings, new MemberMappingNode
-        {
-            SourceName = BindingFragments.Token("Compare"),
-            TargetName = BindingFragments.Token("CheckMutable"),
-        }];
-        Build(declaration);
+        Build($"with {conformer.Name} : {contract.Name} {{ Compare as CheckInput; Compare as CheckMutable; }}");
 
         Assert.Empty(fragment.Diagnostics.ToImmutableArray());
         var mappings = Assert.Single(conformer.ConformancesList).Mappings;
@@ -158,7 +148,7 @@ public sealed class WithBlockResolutionTests
         _ = MethodWithPassing(contract, "Check", integer, integer, ByRefDirection.Ref);
         fragment.Register(contract);
 
-        Build(Block("Ints", contract.Name, "Compare", "Check"));
+        Build($"with Ints : {contract.Name} {{ Compare as Check; }}");
 
         Assert.Empty(fragment.Diagnostics.ToImmutableArray());
         var mapping = Assert.IsType<MethodMapping>(Assert.Single(Assert.Single(conformer.ConformancesList).Mappings));
@@ -193,13 +183,7 @@ public sealed class WithBlockResolutionTests
         _ = MethodWithPassing(contract, "Input", text, otherType, otherDirection);
         fragment.Register(contract);
 
-        var declaration = Block("Ints", contract.Name, "Compare", "Selected");
-        declaration.Mappings = [.. declaration.Mappings, new MemberMappingNode
-        {
-            SourceName = BindingFragments.Token("Compare"),
-            TargetName = BindingFragments.Token("Input"),
-        }];
-        Build(declaration);
+        Build($"with Ints : {contract.Name} {{ Compare as Selected; Compare as Input; }}");
 
         Assert.Empty(fragment.Diagnostics.ToImmutableArray());
         var mappings = Assert.Single(conformer.ConformancesList).Mappings;
@@ -241,14 +225,7 @@ public sealed class WithBlockResolutionTests
         _ = MethodWithPassing(contract, "Check", integer, integer, ByRefDirection.Ref, returnPassing: returnPassing);
         _ = MethodWithPassing(contract, "Other", otherReturn, integer, ByRefDirection.Ref, returnPassing: otherReturnPassing);
         fragment.Register(contract);
-        var declaration = Block(conformer.Name, contract.Name, "Compare", "Check");
-        declaration.Mappings = [.. declaration.Mappings, new MemberMappingNode
-        {
-            SourceName = BindingFragments.Token("Compare"),
-            TargetName = BindingFragments.Token("Other"),
-        }];
-
-        Build(declaration);
+        Build($"with {conformer.Name} : {contract.Name} {{ Compare as Check; Compare as Other; }}");
 
         Assert.Empty(fragment.Diagnostics.ToImmutableArray());
         Assert.Collection(Assert.Single(conformer.ConformancesList).Mappings,
@@ -284,7 +261,7 @@ public sealed class WithBlockResolutionTests
         fragment.Register(conformer);
         var contract = OrderContract();
 
-        Build(Block("Ints", contract.Name, "Compare", "Compare"));
+        Build($"with Ints : {contract.Name} {{ Compare as Compare; }}");
 
         Assert.Empty(fragment.Diagnostics.ToImmutableArray());
         var conformance = Assert.Single(conformer.ConformancesList);
@@ -315,7 +292,7 @@ public sealed class WithBlockResolutionTests
         fragment.Register(conformer);
         var contract = OrderContract();
 
-        Build(Block("Ints", contract.Name, "Compare", "Compare"));
+        Build($"with Ints : {contract.Name} {{ Compare as Compare; }}");
 
         Assert.Equal("MIST0402", Assert.Single(fragment.Diagnostics.ToImmutableArray()).Number.Value);
         var conformance = Assert.Single(conformer.ConformancesList);
@@ -333,10 +310,7 @@ public sealed class WithBlockResolutionTests
         var contract = new AbstractType("IOrder<>", "Probe", fragment.Types, null, null);
         var slot = BindingFragments.Member(contract, "Compare", integer, DeclarationFragments.Parameter(contract, contract.Scope, "T"));
         fragment.Register(contract);
-        var declaration = Block("Ints", "IOrder", "Compare", "Compare");
-        declaration.AbstractTypeArgs = BindingFragments.TypeArguments("Int32");
-
-        Build(declaration);
+        Build("with Ints : IOrder<Int32> { Compare as Compare; }");
 
         Assert.Empty(fragment.Diagnostics.ToImmutableArray());
         var mapping = Assert.IsType<MethodMapping>(Assert.Single(Assert.Single(conformer.ConformancesList).Mappings));
@@ -361,10 +335,9 @@ public sealed class WithBlockResolutionTests
         var types = elements.Select(name => (IMistType)fragment.Built.Type(name)).ToArray();
         var other = BindingFragments.Member(conformer, "Other", text, types);
         fragment.Register(conformer);
-        var declaration = Block("Runner", "IRun", "Other", "Run");
-        declaration.AbstractTypeArgs = elements.Length == 0 ? null : BindingFragments.TypeArguments(elements);
+        var typeArguments = elements.Length == 0 ? "" : $"<{string.Join(", ", elements)}>";
 
-        Build(declaration);
+        Build($"with Runner : IRun{typeArguments} {{ Other as Run; }}");
 
         Assert.Empty(fragment.Diagnostics.ToImmutableArray());
         var mapping = Assert.IsType<MethodMapping>(Assert.Single(Assert.Single(conformer.ConformancesList).Mappings));
@@ -394,7 +367,7 @@ public sealed class WithBlockResolutionTests
 
         fragment.Register(conformer);
 
-        Build(Block("Half", "IMade", "Whole", "Make"));
+        Build("with Half : IMade { Whole as Make; }");
 
         Assert.Equal(refusal, fragment.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
         var mappings = Assert.Single(conformer.ConformancesList).Mappings.Cast<MethodMapping>().ToList();
@@ -429,7 +402,7 @@ public sealed class WithBlockResolutionTests
 
         fragment.Register(conformer);
 
-        Build(Block("Store", "IHold", "Pack", "Wrap"));
+        Build("with Store : IHold { Pack as Wrap; }");
 
         Assert.Equal(refusal, fragment.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
         var mappings = Assert.Single(conformer.ConformancesList).Mappings.Cast<MethodMapping>().ToList();
@@ -501,25 +474,10 @@ public sealed class WithBlockResolutionTests
         return method;
     }
 
-    private void Build(WithDeclarationNode declaration)
+    private void Build(string text)
     {
+        var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseWithDeclaration);
         fragment.Builder.PendingConformances.Add(new PendingConformance(declaration, fragment.Types, "Probe"));
         new ConformanceBuilder(fragment.Builder, fragment.Builder.Resolver).BuildAll();
-    }
-
-    private static WithDeclarationNode Block(string type, string contract, string source, string target)
-    {
-        var declaration = BindingFragments.At<WithDeclarationNode>();
-        declaration.TypeName = BindingFragments.Token(type);
-        declaration.AbstractName = BindingFragments.Token(contract);
-        declaration.Mappings =
-        [
-            new MemberMappingNode
-            {
-                SourceName = BindingFragments.Token(source),
-                TargetName = BindingFragments.Token(target),
-            },
-        ];
-        return declaration;
     }
 }

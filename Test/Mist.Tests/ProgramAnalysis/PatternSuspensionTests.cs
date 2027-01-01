@@ -80,7 +80,7 @@ public sealed class PatternSuspensionTests
         var body = HandBuiltModel.Block(Return(new SwitchExpression(node, receiver, [first, later, fallback], f.Int32)));
 
         var graph = FlowGraphBuilder.Build(body);
-        var plan = LocalLifetimes.Plan(body, graph: graph);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, graph: graph);
         var awaits = PatternSuspensions.AwaitingExits(graph, plan);
 
         Assert.DoesNotContain(awaits, step => ReferenceEquals(step.Node, first) && !step.Holds);
@@ -107,7 +107,7 @@ public sealed class PatternSuspensionTests
         var body = HandBuiltModel.Block(Return(new SwitchExpression(node, number, [arm, later, fallback], f.Int32)));
 
         var graph = FlowGraphBuilder.Build(body);
-        var plan = LocalLifetimes.Plan(body, graph: graph);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, graph: graph);
         var awaits = PatternSuspensions.AwaitingExits(graph, plan);
 
         Assert.Same(test, Assert.IsType<RelevantPatternLifetime>(Assert.Single(plan.Bound(arm))).Site.Test);
@@ -119,7 +119,7 @@ public sealed class PatternSuspensionTests
     private static void Judge(Block body, LocalVariable binding, bool conflicts)
     {
         var graph = FlowGraphBuilder.Build(body);
-        var plan = LocalLifetimes.Plan(body, graph: graph);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, graph: graph);
         var refused = PatternSuspensions.Conflicts(graph, plan);
         if(conflicts)
         {

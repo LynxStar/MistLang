@@ -1,4 +1,7 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -9,6 +12,58 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class RefinementDisplayTests
 {
+    [Theory]
+    [InlineData(true, "await Later(1)", "(await Later(1)).N")]
+    [InlineData(false, "Later(1).Drop()", "Later(1).Drop().N")]
+    public void ATaskDropKeepsTheWrittenForm(bool awaited, string expected, string member)
+    {
+        var h = new HandBuiltRefinements();
+        var task = new ClassType("Task<>", "Standard", null, null, null);
+        var result = new ConstructedType(task, [h.Int]);
+        var later = new Method("Later", result, [new Parameter("n", h.Int)], default);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), later),
+            [h.Literal(1L)], result, later, [h.Int]);
+        var drop = new Method("Drop", h.Int, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task };
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), call, "Drop", h.Int);
+        var completion = new InvocationExpression(awaited ? new AwaitExpressionUnaryNode() : HandBuiltModel.Node(), access, [], h.Int, drop, []);
+
+        Assert.Equal(expected, RefinementFindings.Display(completion));
+        Assert.Equal(member, RefinementFindings.Display(new MemberAccessExpression(HandBuiltModel.Node(), completion, "N", h.Int)));
+        var converted = new ImplicitConversionExpression(HandBuiltModel.Node(), completion, h.Int, []);
+        Assert.Equal(member, RefinementFindings.Display(new MemberAccessExpression(HandBuiltModel.Node(), converted, "N", h.Int)));
+    }
+
+    [Theory]
+    [InlineData("new", "new Bag<Bag<int>>()")]
+    [InlineData("cast", "(Bag<Bag<int>>)b")]
+    [InlineData("array", "new Bag<Bag<int>>[3]")]
+    [InlineData("stackalloc", "stackalloc Bag<Bag<int>>[3]")]
+    [InlineData("other", "Bag<Bag<int>>")]
+    public void AnExpressionSpellsPackArgumentsAsWritten(string form, string expected)
+    {
+        var h = new HandBuiltRefinements();
+        var bag = new ClassType("Bag<>", "Probe", null, null, null);
+        bag.TypeParametersList.Add(new TypeParameter("Ts", 0, bag.Scope, bag) { PackKind = TypePackKind.Unbracketed });
+        var domain = new ClassType("Array<,>", "Standard", null, null, null);
+        ConstructedType bagOf(IMistType element)
+        {
+            return new(bag, [new LiftedType(domain, new TypePackValue([element]))]);
+        }
+
+        var type = bagOf(bagOf(h.Int));
+        var node = HandBuiltModel.Node();
+        Expression expression = form switch
+        {
+            "new" => new NewExpression(node, type, [], null, [], []),
+            "cast" => new CastExpression(node, HandBuiltRefinements.Local(type, "b"), type, [], type),
+            "array" => new ArrayCreationExpression(node, type, h.Literal(3L), type),
+            "stackalloc" => new StackallocExpression(node, type, h.Literal(3L), type),
+            _ => new DefaultExpression(node, type),
+        };
+
+        Assert.Equal(expected, RefinementFindings.Display(expression));
+    }
+
     [Fact]
     public void ACallReadsAsItsCalleeAndArguments()
     {

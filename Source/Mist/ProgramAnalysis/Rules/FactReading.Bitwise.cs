@@ -7,7 +7,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactReading
 {
-    private static Term Bitwise(ref FactState state, BinaryExpression operation, Term left, Term right)
+    private Term Bitwise(ref FactState state, BinaryExpression operation, Term left, Term right)
     {
         if(left.Variables.IsEmpty && right.Variables.IsEmpty
             && left.Constant >= (BigInteger)Int128.MinValue && left.Constant <= (BigInteger)Int128.MaxValue
@@ -48,7 +48,7 @@ internal sealed partial class FactReading
         return null;
     }
 
-    private static IntegralInterval Bounds(ref FactState state, Expression expression, Term term)
+    private IntegralInterval Bounds(ref FactState state, Expression expression, Term term)
     {
         if(term.Variables.IsEmpty)
         {

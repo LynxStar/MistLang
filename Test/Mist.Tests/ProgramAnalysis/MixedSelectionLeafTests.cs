@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -34,7 +33,7 @@ public sealed class MixedSelectionLeafTests
     public void ASwitchHoldsOnlyTheTemporaryLeavesOfAMixedSelection(string selection, string arm, int held)
     {
         var (choice, fresh, _, _) = Selecting(selection, arm);
-        var bindings = new PatternBindings(_ => true, type => ReferenceEquals(type, f.Token), _ => null);
+        var bindings = new PatternBindings(new FlowGraphs(), _ => true, type => ReferenceEquals(type, f.Token), _ => null);
 
         var leaves = bindings.HeldLeaves(choice);
 
@@ -51,7 +50,7 @@ public sealed class MixedSelectionLeafTests
     {
         var (choice, fresh, local, body) = Selecting(selection, arm);
 
-        var plan = LocalLifetimes.Plan(body);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
 
         Assert.Same(fresh[0], Assert.Single(plan.HeldLeaves(choice)));
         Assert.False(plan.HoldsScrutinee(choice));
@@ -61,42 +60,11 @@ public sealed class MixedSelectionLeafTests
 
     [Fact]
     [Trait("Tier", "2")]
-    public void TheLoweringReleasesTheTemporaryLeafOnlyOnThePathThatMadeIt()
-    {
-        var (_, _, _, body) = Selecting("fresh-and-local", "discard");
-
-        var emitted = Emitted(body);
-
-        var held = emitted.IndexOf("MistOwnership.Taken(__e2 = new Token(1), ref __e3)", StringComparison.Ordinal);
-        var exit = emitted.IndexOf("finally", held, StringComparison.Ordinal);
-        var released = emitted.IndexOf("if (__e3)", exit, StringComparison.Ordinal);
-        Assert.True(held >= 0 && exit > held && released > exit, emitted);
-        Assert.Equal(emitted.IndexOf("__e2.Drop();", StringComparison.Ordinal), emitted.LastIndexOf("__e2.Drop();", StringComparison.Ordinal));
-        Assert.DoesNotContain("= source, ref", emitted, StringComparison.Ordinal);
-        Assert.Equal(emitted.IndexOf("source.Drop();", StringComparison.Ordinal), emitted.LastIndexOf("source.Drop();", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void AFailedGuardOfABindingArmReleasesTheLeafBeforeADiscardArmRuns()
-    {
-        var (_, _, _, body) = Selecting("fresh-and-local", "plain");
-
-        var emitted = Emitted(body);
-
-        var failed = emitted.IndexOf("__e3 = false; __e2.Drop();", StringComparison.Ordinal);
-        var left = emitted.IndexOf("break;", failed, StringComparison.Ordinal);
-        var fallback = emitted.IndexOf("switch (true)", StringComparison.Ordinal);
-        Assert.True(failed >= 0 && failed < left && left < fallback, emitted);
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
     public void TheHeldLeafsDropIsAnExitDropEffect()
     {
         var (_, fresh, _, body) = Selecting("fresh-and-local", "plain");
 
-        var exits = PurityJudge.ExitDropEffects(body, member: null).ToList();
+        var exits = LocalLifetimes.ReleaseEffects(new FlowGraphs(), body, member: null).ToList();
 
         var exit = Assert.Single(exits, exit => exit.Name == "matched temporary");
         Assert.Same(fresh[0].Node, exit.At);

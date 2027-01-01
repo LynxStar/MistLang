@@ -41,7 +41,9 @@ public sealed class TupleLiteralArgumentSettlementTests
 
         Expression argument = location == "arm" ? PatternFragments.Switch(scrutinee, target, PatternFragments.Arm(pattern, literal)) : literal;
 
-        var arguments = ArgumentBinder.Settle([argument], [new Parameter("value", target)], TypeSubstitution.ForParameters([parameter], [inferred]), binding.Binding, binding.Builder);
+        var substitution = TypeSubstitution.ForParameters([parameter], [inferred]);
+        var form = CallForm.Close([new Parameter("value", target)], substitution, [argument], interner);
+        var arguments = ArgumentBinder.Settle([argument], form, substitution, binding.Binding, binding.Builder);
         var result = Assert.Single(arguments);
         if(location == "arm")
         {

@@ -1,4 +1,4 @@
-using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -26,21 +26,19 @@ public sealed class ConditionalReceiverBindingTests
         var ordinary = form == "ordinary property";
         _ = f.Local("r", ordinary ? owner : new UnionType([owner, f.Built.Type("Void")]));
 
-        var call = At<OptionalMethodCallSuffixPostfixSuffixNode>();
-        call.Name = Token("M");
         if(form == "stated call")
         {
             _ = Parameter(method, "T");
-            call.TypeArgs = TypeArguments("Int32");
         }
 
-        PostfixSuffixNode suffix = form switch
+        var text = form switch
         {
-            "ordinary property" => new MemberAccessSuffixPostfixSuffixNode { Name = Token("P") },
-            "property" => new OptionalMemberAccessSuffixPostfixSuffixNode { Name = Token("P") },
-            _ => call,
+            "ordinary property" => "r.P",
+            "property" => "r?.P",
+            "stated call" => "r?.M<Int32>()",
+            _ => "r?.M()",
         };
-        var bound = f.Bind(Identifier("r"), suffix);
+        var bound = PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), f.Binding, f.Builder);
         var access = form is "call" or "stated call"
             ? Assert.IsType<MemberAccessExpression>(Assert.IsType<InvocationExpression>(bound).Receiver)
             : Assert.IsType<MemberAccessExpression>(bound);

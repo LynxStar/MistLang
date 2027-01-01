@@ -2,7 +2,7 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 internal static class NameFormatTranslator
 {
-    public static string MistNameToClrName(string mistName)
+    public static string MistNameToClrName(string mistName, int erasedParameters = 0)
     {
         var angleBracketStart = mistName.IndexOf('<');
         if(angleBracketStart < 0)
@@ -12,8 +12,12 @@ internal static class NameFormatTranslator
 
         var baseName = mistName[..angleBracketStart];
         var commas = mistName.Count(c => c == ',');
-        var arity = commas + 1;
-        return $"{baseName}`{arity}";
+        return ClrName(baseName, commas + 1 - erasedParameters);
+    }
+
+    public static string ClrName(string baseName, int arity)
+    {
+        return arity == 0 ? baseName : $"{baseName}`{arity}";
     }
 
     public static string ClrNameToMistName(string clrName)

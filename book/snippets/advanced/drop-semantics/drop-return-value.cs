@@ -1,39 +1,29 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippets;
-
-public class SecretBox
-{
-    private string Secret;
-
-    public SecretBox(string secret)
-    {
-        this.Secret = "";
-        this.Secret = secret;
-    }
-
-    public string Drop()
-    {
-        System.Console.WriteLine("SecretBox consumed");
-        return this.Secret;
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
         SecretBox box = new SecretBox("password123");
         string secret = box.Drop();
-        System.Console.WriteLine($"Got: {secret}");
+        Console.WriteLine(("Got: " + secret));
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class SecretBox
+{
+    private string Secret;
+    public SecretBox(string secret)
     {
+        this.Secret = secret;
     }
-
-    public static Program __CreateDefault()
+    public string Drop()
     {
-        return new Program();
+        Console.WriteLine("SecretBox consumed");
+        return this.Secret;
     }
 }

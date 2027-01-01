@@ -1,10 +1,10 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Handling;
@@ -46,14 +46,8 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
     /// </summary>
     public bool RunsAtOnce(HandedArgument given)
     {
-        return IsForeign && Member is Method method && given.Parameter is Parameter { Type: not TypeParameter } && MistType.StripArity(ClassType.Unprojected(DeclaringType ?? method.DeclaringBlock?.ResolvedReceiverType as MistType)?.FullyQualifiedName ?? "") switch
-        {
-            "Standard.List" or "System.Collections.Generic.List" or "System.Array" => method is not Constructor,
-            "Standard.Array" => true,
-            "System.Exception" => method.Name is "Catch",
-            "System.Linq.Enumerable" => PurityJudge.DefinitionOf(method.ReturnType) is not AbstractType,
-            _ => false,
-        };
+        return IsForeign && Member is Method method && given.Parameter is Parameter { Type: not TypeParameter }
+            && ClrCallbacks.RunsAtOnce(method, DeclaringType);
     }
 
     public bool IsAbstract => RunsOnInstance && !IsForeign && DeclaringType is AbstractType;
@@ -88,7 +82,7 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
                 yield return Calling(node, add, [entry.Value], enclosing) with { Building = building, Closing = FormattingCallbacks.Inherited(building?.Type, add.DeclaringType) };
                 break;
 
-            case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: { Setter: { IsAuto: false } setter } property } } entry:
+            case ObjectInitializerAssignment { IsTargetFailed: false } entry when AccessorSlot.Initialized(entry) is { Setter: { IsAuto: false } setter } property:
                 yield return new CalledMember(
                     setter, property.Name, FormattingCallbacks.Inherited(building?.Type, property.DeclaringType), [new HandedArgument(entry.Value, setter.ValueParameter, "value", false)])
                 {
@@ -98,40 +92,17 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
                 };
                 break;
 
-            case BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } binary:
-                yield return Calling(node, called, [binary.Left, binary.Right], enclosing);
+            case Expression when AppliedOperator.Dispatch(node) is { } applied:
+                yield return Calling(node, applied.Method, applied.Operands, enclosing);
                 break;
 
-            case UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } unary:
-                yield return Calling(node, called, [unary.Operand], enclosing);
+            case Expression when AccessorSlot.Of(node) is { Property: { } property, Getter: { } getter } slot && directionOf(node).HasFlag(AccessDirection.Read):
+                var read = Getting(node, property, getter, slot.Receiver, enclosing);
+                yield return node is ExtensionPropertyAccessExpression extension ? read with { Closing = extension.BlockClosing ?? TypeSubstitution.Empty } : read;
                 break;
 
-            case CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false } called } compound:
-                yield return Calling(node, called, [compound.Target, compound.Value], enclosing);
-                break;
-
-            case CastExpression { Operator: { Modifiers.IsIntrinsic: false } called } cast:
-                yield return Calling(node, called, [cast.Operand], enclosing);
-                break;
-
-            case ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } called } conversion:
-                yield return Calling(node, called, [conversion.Operand], enclosing);
-                break;
-
-            case PropertyReferenceExpression { Property: { Getter: { } getter } property } when directionOf(node).HasFlag(AccessDirection.Read):
-                yield return Getting(node, property, getter, null, enclosing);
-                break;
-
-            case MemberAccessExpression { Member: PropertyResult { Property: { Getter: { } getter } property } } access when directionOf(node).HasFlag(AccessDirection.Read):
-                yield return Getting(node, property, getter, access.Receiver, enclosing);
-                break;
-
-            case ExtensionPropertyAccessExpression { Property: { Getter: { } getter } property } extension when directionOf(node).HasFlag(AccessDirection.Read):
-                yield return Getting(node, property, getter, extension.Receiver, enclosing) with { Closing = extension.BlockClosing ?? TypeSubstitution.Empty };
-                break;
-
-            case IndexExpression { Indexer: { Getter: { } getter } indexer } index when directionOf(node).HasFlag(AccessDirection.Read):
-                yield return new CalledMember(getter, "this[]", ClosingOf(node, enclosing), [Indexing(index, indexer)])
+            case IndexExpression index when AccessorSlot.Of(index) is { Indexer: { } indexer, Getter: { } getter } && directionOf(node).HasFlag(AccessDirection.Read):
+                yield return new CalledMember(getter, "this[]", ClosingOf(node, enclosing), [.. Indexing(index, indexer)])
                 {
                     Receiver = index.Receiver,
                     RunsOnInstance = true,
@@ -179,17 +150,9 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
             return null;
         }
 
-        var (receiver, property, indexer) = target switch
-        {
-            PropertyReferenceExpression set => (null, set.Property, null),
-            MemberAccessExpression { Member: PropertyResult found } access => (access.Receiver, found.Property, null),
-            ExtensionPropertyAccessExpression extension => (extension.Receiver, extension.Property, null),
-            IndexExpression { Indexer: { } indexed } index => (index.Receiver, null, indexed),
-            _ => default((Expression?, Property?, Indexer?)),
-        };
-
-        var setter = property?.Setter ?? indexer?.Setter;
-
+        var slot = AccessorSlot.Of(target);
+        var (receiver, property, indexer) = slot;
+        var setter = slot.Setter;
         if(setter is null)
         {
             return null;
@@ -199,7 +162,7 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
         var closing = target is ExtensionPropertyAccessExpression { BlockClosing: { } block } ? block
             : FormattingCallbacks.Inherited(receiver?.Type ?? enclosing, property?.DeclaringType ?? indexer?.DeclaringType);
 
-        return new CalledMember(setter, property?.Name ?? "this[]", closing, target is IndexExpression at ? [Indexing(at, indexer!), stored] : [stored])
+        return new CalledMember(setter, property?.Name ?? "this[]", closing, target is IndexExpression at ? [.. Indexing(at, indexer!), stored] : [stored])
         {
             Receiver = receiver,
             RunsOnInstance = property is null or { Modifiers.IsStatic: false },
@@ -218,27 +181,17 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
     public static CalledMember? Chaining(Constructor constructor)
     {
         var arguments = constructor.ChainArgumentsList;
-        object? next = constructor.ChainedConstructor;
-
-        if(next is null && arguments.Count == 0)
-        {
-            next = PurityJudge.ChainedOf(constructor);
-
-            while(next is ConcreteType defaulted)
-            {
-                next = PurityJudge.ChainedOf(defaulted);
-            }
-        }
+        var next = ConstructionCalls.WithArguments(constructor);
 
         return next is Constructor chained
             ? Declared(chained, TypeSubstitution.ForReceiver((constructor.DeclaringType as ConcreteType)?.BaseType as ConstructedType),
-                [.. arguments.Select((value, index) => Handed(chained, arguments.Count, index, value))])
+                [.. Handed(chained, arguments)])
             : null;
     }
 
     private static CalledMember Calling(object node, Method method, IReadOnlyList<Expression> arguments, MistType? enclosing)
     {
-        return Declared(method, ClosingOf(node, enclosing), [.. arguments.Select((value, index) => Handed(method, arguments.Count, index, value))]);
+        return Declared(method, ClosingOf(node, enclosing), [.. Handed(method, arguments)]);
     }
 
     private static CalledMember Declared(Method method, TypeSubstitution closing, IReadOnlyList<HandedArgument> arguments)
@@ -253,19 +206,21 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
         };
     }
 
-    private static HandedArgument Handed(Method method, int count, int index, Expression value)
+    private static IEnumerable<HandedArgument> Handed(Method method, IReadOnlyList<Expression> arguments)
     {
-        var declared = (method.SourceDeclaration ?? method).ParametersList;
-        var slot = Math.Min(ValuePack.SlotOf(method.ParametersList, count, index), declared.Count - 1);
-
-        return slot < 0
-            ? new HandedArgument(value, null, "", false)
-            : new HandedArgument(value, declared[slot], declared[slot].Name, Rules.PositionDecision.WritableArgument(declared[slot].Modifier) is not null);
+        foreach(var input in ArgumentInput.Bind(arguments, method.ParametersList))
+        {
+            var declared = input.DeclaredBy(method);
+            yield return new HandedArgument(input.Source, declared, declared?.Name ?? "", declared is not null && ArgumentInput.CanWrite(declared.Modifier));
+        }
     }
 
-    private static HandedArgument Indexing(IndexExpression index, Indexer indexer)
+    private static IEnumerable<HandedArgument> Indexing(IndexExpression index, Indexer indexer)
     {
-        return new HandedArgument(index.Index, indexer.ParametersList.FirstOrDefault(), indexer.ParametersList.FirstOrDefault()?.Name ?? "", false);
+        foreach(var input in ArgumentInput.Bind(index.Arguments, indexer.ParametersList))
+        {
+            yield return new HandedArgument(input.Source, input.Formal, input.Formal?.Name ?? "", false);
+        }
     }
 
     private static CalledMember Getting(object node, Property property, PropertyAccessor getter, Expression? receiver, MistType? enclosing)
@@ -281,6 +236,6 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
 
     private static TypeSubstitution ClosingOf(object node, MistType? enclosing)
     {
-        return FormattingCallbacks.Uses(node, enclosing).Select(use => use.Closing).FirstOrDefault() ?? TypeSubstitution.Empty;
+        return FormattingCalls.Uses(node, enclosing).Select(use => use.Closing).FirstOrDefault() ?? TypeSubstitution.Empty;
     }
 }

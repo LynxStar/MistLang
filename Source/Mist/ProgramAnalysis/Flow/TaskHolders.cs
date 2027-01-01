@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -16,34 +17,34 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal static class TaskHolders
 {
-    public static HeldTask? Following(LocalDeclarationStatement declaration, object scope)
+    public static HeldTask? Following(FlowGraphs flowGraphs, LocalDeclarationStatement declaration, object scope)
     {
         var local = declaration.Local;
-        if(!Holds(local) || (declaration.Initializer is null && !IsAssigned(local, scope)))
+        if(!Holds(flowGraphs, local) || (declaration.Initializer is null && !IsAssigned(local, scope)))
         {
             return null;
         }
 
-        return declaration.Initializer is not { } initializer ? Reading(local, local.Type, scope)
-            : IsPassedOn(local, scope) || (IsAssigned(local, scope) && IsHandedOn(local, scope)) ? Reading(local, local.Type, scope, IsStarted(initializer))
+        return declaration.Initializer is not { } initializer ? Reading(flowGraphs, local, local.Type, scope)
+            : IsPassedOn(flowGraphs, local, scope) || (IsAssigned(local, scope) && IsHandedOn(flowGraphs, local, scope)) ? Reading(flowGraphs, local, local.Type, scope, IsStarted(initializer))
             : null;
     }
 
-    public static HeldTask? Following(LocalVariable target, Expression element, object scope)
+    public static HeldTask? Following(FlowGraphs flowGraphs, LocalVariable target, Expression element, object scope)
     {
-        return Holds(target) ? Reading(target, target.Type, scope, IsStarted(element)) : null;
+        return Holds(flowGraphs, target) ? Reading(flowGraphs, target, target.Type, scope, IsStarted(element)) : null;
     }
 
-    public static HeldTask? Following(Parameter parameter, object body)
+    public static HeldTask? Following(FlowGraphs flowGraphs, Parameter parameter, object body)
     {
         return parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
-            && TaskResult.IsTask(OptionalUnion.InnerType(parameter.Type) ?? parameter.Type) && (HoldsValueTask(parameter.Type) || IsAssigned(parameter, body))
-                ? Reading(parameter, parameter.Type, body) : null;
+            && TaskResult.IsTask(OptionalUnion.InnerType(parameter.Type) ?? parameter.Type) && (EntryOf(parameter.Type) == Holding.Owned || IsAssigned(parameter, body))
+                ? Reading(flowGraphs, parameter, parameter.Type, body) : null;
     }
 
-    public static Holding EntryOf(Parameter parameter)
+    public static Holding EntryOf(IMistType type)
     {
-        return HoldsValueTask(parameter.Type) ? Holding.Owned : Holding.Unowned;
+        return IsTaskReference(OwnedTypes.Unwrapped(type)) ? Holding.Unowned : Holding.Owned;
     }
 
     public static bool HoldsFromDeclaration(LocalVariable local)
@@ -69,7 +70,13 @@ internal static class TaskHolders
 
     public static bool Names(object node, object holder)
     {
-        return node is LocalReferenceExpression { Local: var local } && (ReferenceEquals(local, holder) || (holder is Parameter && ReferenceEquals(local.Parameter, holder)));
+        return SourcePlace.Of(node).Local is { } local && (ReferenceEquals(local, holder) || (holder is Parameter && ReferenceEquals(local.Parameter, holder)));
+    }
+
+    public static IEnumerable<object> NamedBy(Expression argument)
+    {
+        return SourcePlace.Of(argument).Local is not { } local ? [argument]
+            : local.Parameter is { } parameter ? [argument, local, parameter] : [argument, local];
     }
 
     public static bool IsTaskReference(IMistType type)
@@ -79,19 +86,15 @@ internal static class TaskHolders
 
     public static IEnumerable<Expression> LentAt(object node, object holder)
     {
-        var (arguments, parameters) = node switch
-        {
-            InvocationExpression call => (call.Arguments, call.Parameters),
-            NewExpression { Constructor: { } constructor } creation => (creation.Arguments, constructor.ParametersList),
-            _ => ([], null),
-        };
-        return arguments.Where((argument, index) => Names(argument, holder)
-            && parameters is not null && index < parameters.Count && parameters[index].Modifier.Direction is ByRefDirection.Ref);
+        return node is InvocationExpression or NewExpression
+            ? ArgumentInput.Of(node).Where(input => input.Modifier.Direction == ByRefDirection.Ref && Names(input.Source, holder))
+                .Select(input => input.Source)
+            : [];
     }
 
-    private static HeldTask? Reading(object holder, IMistType type, object scope, bool started = true)
+    private static HeldTask? Reading(FlowGraphs flowGraphs, object holder, IMistType type, object scope, bool started = true)
     {
-        if(started && !MayBeRead(holder, scope))
+        if(started && !MayBeRead(flowGraphs, holder, scope))
         {
             return HeldTask.Unread;
         }
@@ -101,38 +104,38 @@ internal static class TaskHolders
             return null;
         }
 
-        var last = ReplacedTasks.AtEnd(holder, scope);
-        return last is HeldTask.Watched || (last is HeldTask.Unread && started && !MayBeRead(holder, scope, exceptPassed: true)) ? last : HeldTask.Read;
+        var last = ReplacedTasks.AtEnd(flowGraphs, holder, scope);
+        return last is HeldTask.Watched || (last is HeldTask.Unread && started && !MayBeRead(flowGraphs, holder, scope, exceptPassed: true)) ? last : HeldTask.Read;
     }
 
-    private static bool Holds(LocalVariable local)
+    private static bool Holds(FlowGraphs flowGraphs, LocalVariable local)
     {
-        return !local.IsRef && TaskResult.Awaits(local.Type) && !LocalLifetimes.IsTracked(local.Type);
+        return !local.IsRef && TaskResult.Awaits(local.Type) && !LocalLifetimes.IsTracked(flowGraphs, local.Type);
     }
 
     private static bool IsAssigned(object holder, object scope)
     {
-        return BodyWalker.DescendantsAndSelf(scope).Any(node => node is AssignmentExpression assignment && Names(assignment.Target, holder));
+        return BodyWalker.DescendantsAndSelf(scope).Any(node => SourceWrite.Assignment(node) is { } assignment && Names(assignment.Target, holder));
     }
 
-    private static bool IsHandedOn(LocalVariable local, object scope)
+    private static bool IsHandedOn(FlowGraphs flowGraphs, LocalVariable local, object scope)
     {
-        return PurityJudge.ScopeNodes(scope).SelectMany(RelevantHandoffs.Of).Any(handoff => Names(handoff.Operands[handoff.Index], local));
+        return BodyWalker.ScopeNodes(scope).SelectMany(node => RelevantHandoffs.Of(flowGraphs, node)).Any(handoff => Names(handoff.Value, local));
     }
 
-    private static bool IsPassedOn(LocalVariable local, object scope)
+    private static bool IsPassedOn(FlowGraphs flowGraphs, LocalVariable local, object scope)
     {
-        return PurityJudge.ScopeNodes(scope).Any(node => PassedTasks.PassedBy(node).Any(passed => passed.Held is not HeldTask.Unread && Names(passed.Argument, local))
+        return BodyWalker.ScopeNodes(scope).Any(node => PassedTasks.PassedBy(flowGraphs, node).Any(passed => (passed.Held is not HeldTask.Unread || passed.MayHandOn) && Names(passed.Argument, local))
             || (node is ReturnStatement or InvocationExpression or NewExpression && TaskResult.Dropped((node as Expression)!) is null
-                && RelevantHandoffs.Of(node).Any(handoff => Names(handoff.Operands[handoff.Index], local))));
+                && RelevantHandoffs.Of(flowGraphs, node).Any(handoff => Names(handoff.Value, local))));
     }
 
-    private static bool MayBeRead(object holder, object scope, bool exceptPassed = false)
+    private static bool MayBeRead(FlowGraphs flowGraphs, object holder, object scope, bool exceptPassed = false)
     {
         var settled = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        foreach(var node in PurityJudge.ScopeNodes(scope))
+        foreach(var node in BodyWalker.ScopeNodes(scope))
         {
-            if(node is AssignmentExpression { IsCoalescing: false } assignment && IsStarted(assignment.Value))
+            if(SourceWrite.Assignment(node) is { Coalescing: false } assignment && IsStarted(assignment.Value))
             {
                 _ = settled.Add(assignment.Target);
             }
@@ -142,12 +145,12 @@ internal static class TaskHolders
                 _ = settled.Add(dropped);
             }
 
-            foreach(var (operands, index) in RelevantHandoffs.Of(node))
+            foreach(var handoff in RelevantHandoffs.Of(flowGraphs, node))
             {
-                _ = settled.Add(Operands.Unwrapped(operands[index]));
+                _ = settled.Add(Operands.Unwrapped(handoff.Value));
             }
 
-            settled.UnionWith(PassedTasks.PassedBy(node).Where(passed => exceptPassed || passed.Held is HeldTask.Unread).Select(passed => passed.Argument));
+            settled.UnionWith(PassedTasks.PassedBy(flowGraphs, node).Where(passed => exceptPassed || passed.Held is HeldTask.Unread).Select(passed => passed.Argument));
         }
 
         return BodyWalker.DescendantsAndSelf(scope).Any(node => Names(node, holder) && !settled.Contains(node));

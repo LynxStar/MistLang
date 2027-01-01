@@ -13,7 +13,7 @@ internal sealed class UnboundLambdaType : MistType, IMistType
     public static readonly UnboundLambdaType Instance = new();
 
     private UnboundLambdaType()
-        : base("<lambda>", new Scope(null), declaringType: null)
+        : base("<lambda>", new Scope(null), declaringType: null, isPlaceholder: true)
     {
     }
 }

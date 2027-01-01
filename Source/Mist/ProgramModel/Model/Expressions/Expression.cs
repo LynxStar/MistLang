@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
@@ -9,6 +10,8 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// </summary>
 internal abstract class Expression(SyntaxNode node)
 {
+    public virtual SequenceOperation? Sequence => null;
+
     public SyntaxNode Node { get; } = node;
 
     /// <summary>

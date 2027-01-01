@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -15,7 +16,7 @@ namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
 /// </summary>
 internal sealed class StorageWriteSummaries
 {
-    private static readonly IReadOnlySet<TypeParameter> None = new HashSet<TypeParameter>();
+    private static readonly IReadOnlySet<TypeParameter> None = ImmutableHashSet<TypeParameter>.Empty;
 
     private readonly HashSet<object> complete = new(ReferenceEqualityComparer.Instance);
 

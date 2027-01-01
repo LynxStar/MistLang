@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -126,7 +127,7 @@ public sealed class LeasedSelectionTests
         var body = HandBuiltModel.Block(Declare(held, Made(u.Gauge)), Declare(other, Made(u.Gauge)), Declare(g, Yielding(selection, name)));
         var view = f.View(body);
 
-        var findings = BodyCheck.Check(
+        var findings = BodyCheck.Check(new FlowGraphs(),
             new CheckedBody(f.S.Sink("owned", u.Gauge), [body], Holder.Borrowed) { Body = body, Parameters = [selector] }, view.Signatures, view.Clones);
 
         Assert.Equal(Holder.Borrowed, findings.Annotation.Tiers[g]);

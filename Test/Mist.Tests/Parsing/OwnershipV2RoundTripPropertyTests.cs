@@ -7,18 +7,15 @@ using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
 using Mist.Parsing;
-using Mist.Parsing.Contracts;
 using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class OwnershipV2RoundTripPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     public static Arbitrary<OwnershipV2SourceScenario> ArbitraryOwnershipV2SourceScenario()
     {
         return MistOwnershipV2Generator.GenOwnershipV2Source().ToArbitrary();
@@ -30,10 +27,7 @@ public class OwnershipV2RoundTripPropertyTests
 
     private static ParseAttempt TryParse(string source)
     {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(source, "test.mist");
 
         var errors = bag.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)

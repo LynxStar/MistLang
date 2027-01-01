@@ -1,106 +1,82 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Context;
-
-#pragma warning disable CS0660, CS0661
-internal class Origin : IClonable<Origin>
-{
-    public readonly string Value;
-
-    public Origin(string value)
-    {
-        Value = value;
-    }
-
-    public override string ToString() => Value.ToString();
-
-    public int Length => Value.Length;
-
-    public char this[int index]
-        => Value[index];
-
-    public Origin Clone()
-        => new Origin(Value);
-
-    public Origin Substring(int startIndex)
-        => new Origin(Value.Substring(startIndex));
-
-    public bool Contains(Origin value)
-        => Value.Contains(value.Value);
-
-    public Origin ToUpper()
-        => new Origin(Value.ToUpperInvariant());
-
-    public char[] ToCharArray()
-        => Value.ToCharArray();
-
-    public static implicit operator string(Origin value)
-        => value is null ? null! : value.Value;
-
-    public static explicit operator Origin(string value)
-        => new Origin(value);
-
-    public static Origin operator +(Origin a, Origin b)
-        => new Origin((a.Value + b.Value));
-
-    public static bool operator ==(Origin a, Origin b)
-        => (a.Value == b.Value);
-
-    public static bool operator !=(Origin a, Origin b)
-        => (a.Value != b.Value);
-}
-#pragma warning restore CS0660, CS0661
-
 public class Program
 {
     public static string Route(string to)
     {
-        var from = (Origin)MistContext.Peek<Origin>();
-        return $"{from} to {to}";
+        Origin from = MistContext.slot0.Value;
+        string t1 = ((string)from);
+        string t2 = to;
+        return ((t1 + " to ") + t2);
     }
-
     public static string Ticket()
     {
-        return Route("JFK");
+        return Program.Route("JFK");
     }
-
     public static void Main()
     {
-        Origin london = ((Origin)("LHR"));
-        Origin paris = ((Origin)("CDG"));
+        Origin london = ((Origin)"LHR");
+        Origin paris = ((Origin)"CDG");
         {
-            var __e1 = london;
-            MistContext.Push<Origin>(__e1);
+            Origin installed = london;
+            Origin t1 = MistContext.slot0.Value;
+            MistContext.slot0.Value = installed;
             try
             {
-                System.Console.WriteLine(Ticket());
+                Console.WriteLine(Program.Ticket());
                 {
-                    var __e2 = paris;
-                    MistContext.Push<Origin>(__e2);
+                    Origin installed_1 = paris;
+                    Origin t3 = MistContext.slot0.Value;
+                    MistContext.slot0.Value = installed_1;
                     try
                     {
-                        System.Console.WriteLine(Ticket());
+                        Console.WriteLine(Program.Ticket());
                     }
                     finally
                     {
-                        MistContext.Pop<Origin>();
+                        MistContext.slot0.Value = t3;
                     }
                 }
-                System.Console.WriteLine(Ticket());
+                Console.WriteLine(Program.Ticket());
             }
             finally
             {
-                MistContext.Pop<Origin>();
+                MistContext.slot0.Value = t1;
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Context;
+internal class Origin
+{
+    public readonly string Value;
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static implicit operator string?(Origin? value)
     {
+        if ((value is null))
+        {
+            return default(string);
+        }
+        return value.Value;
     }
-
-    public static Program __CreateDefault()
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator Origin?(string? value)
     {
-        return new Program();
+        if ((value is null))
+        {
+            return default(Origin);
+        }
+        return new Origin(value);
+    }
+    internal Origin(string value)
+    {
+        this.Value = value;
+    }
+    public override string ToString()
+    {
+        return MistText.Format(this.Value);
     }
 }

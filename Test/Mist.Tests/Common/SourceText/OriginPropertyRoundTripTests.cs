@@ -7,6 +7,7 @@ using Storm.Runtime;
 
 namespace Mist.Tests.Common.SourceText;
 
+[Trait("Tier", "1")]
 public class OriginPropertyRoundTripTests
 {
     private static Gen<Mist.Common.Source.SourceText> GenSourceText()

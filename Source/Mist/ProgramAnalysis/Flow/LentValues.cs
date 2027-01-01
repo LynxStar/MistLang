@@ -1,12 +1,11 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -26,94 +25,25 @@ internal static class LentValues
                 or InvocationExpression { Signature.Modifiers.IsRef: not true } or ReplaceExpression { DisplacesLoan: false } || IsConversionCall(leaf));
     }
 
-    public static IEnumerable<(Expression Value, Parameter Parameter)> Of(object node)
+    public static IEnumerable<(Expression Value, Parameter Parameter)> Of(FlowGraphs flowGraphs, object node)
     {
-        var (arguments, parameters) = node switch
-        {
-            InvocationExpression invocation => (invocation.Arguments, invocation.Parameters),
-            NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
-            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unary } argument => ([argument.Operand], unary.ParametersList),
-            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binary } argument => ([argument.Left, argument.Right], binary.ParametersList),
-            CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false, ParametersList: [_, var right] } } compound
-                => ([compound.Value], [right]),
-            CastExpression { IsConditional: false, Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
-                => ([argument.Operand], [cast.SourceParameter]),
-            ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
-                => ([argument.Operand], [cast.SourceParameter]),
-            _ => ([], null),
-        };
-
-        for(var i = 0; i < arguments.Count && parameters is not null; i++)
-        {
-            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(slot >= parameters.Count)
-            {
-                continue;
-            }
-
-            var parameter = parameters[slot];
-            var byLocation = LendingConvention.LendsStorage(parameter, arguments[i].Type);
-            var readonlyTemporary = ReadonlyTemporary(arguments[i], parameter, CallArguments.Callee(node), FlowGraphs.Shared.Clones);
-            if(!byLocation && !readonlyTemporary && (node is not (InvocationExpression or NewExpression)
-                || parameter.Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
-            {
-                continue;
-            }
-
-            var fresh = Fresh(arguments[i], byLocation || readonlyTemporary, yieldedOwners: true);
-            foreach(var leaf in PatternBindings.YieldedBy(arguments[i]).Concat(fresh).Concat(PatternBindings.LentTemporaries(arguments[i])).Distinct())
-            {
-                yield return (leaf, parameter);
-            }
-        }
+        return flowGraphs.HandoffsOf(node).ArgumentLoans().SelectMany(loan =>
+            loan.Lent(flowGraphs).Select(value => (value, (Parameter)loan.Recipient)));
     }
 
-    public static IEnumerable<Expression> HeldReceiver(object node, Signatures? signatures = null)
+    public static IEnumerable<Expression> HeldReceiver(FlowGraphs flowGraphs, object node, Signatures? signatures = null)
     {
-        var (receiver, method) = node switch
-        {
-            InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } call => (called, call.Method),
-            MemberAccessExpression { MovesReceiver: false, Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
-            IndexExpression element => (element.Receiver, null),
-            CloneExpression copy when FlowGraphs.Shared.Check()?.RunsClone(copy) == true => (copy.Source, null),
-            _ => (null, null),
-        };
-
-        if(receiver is null || (method is not null && TakesThis(method, signatures)))
-        {
-            return [];
-        }
-
-        return Operands.Unwrapped(receiver) switch
-        {
-            SwitchExpression or CoalesceExpression => Operands.Selected(receiver).SelectMany<Expression, Expression>(leaf =>
-                IsHeldTemporary(leaf) ? [leaf] : PatternBindings.YieldedOwners(receiver, leaf))
-                .Concat(PatternBindings.LentTemporaries(receiver)),
-            _ => IsHeldTemporary(receiver) ? [receiver] : [],
-        };
-    }
-
-    private static bool IsHeldTemporary(Expression value)
-    {
-        return (Operands.Unwrapped(value) is ArrayLiteralExpression && LocalLifetimes.IsTracked(value.Type))
-            || (PatternBindings.Temporary(value)
-                && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(propagated) is not null));
-    }
-
-    internal static bool TakesThis(Method method, Signatures? signatures = null)
-    {
-        return method.Name == "Drop" || method.DeclaredThisTier is ThisTier.Owned
-            || (signatures ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method).Level is ThisTier.Owned;
+        return flowGraphs.HandoffsOf(node, signatures).Receiver()?.Lent(flowGraphs) ?? [];
     }
 
     /// <summary>
     /// A temporary used only as a receiver is held for its full expression alone.
     /// </summary>
-    public static IEnumerable<Expression> HeldReceivers(object scope)
+    public static IEnumerable<Expression> HeldReceivers(FlowGraphs flowGraphs, object scope)
     {
         if(scope is LocalDeclarationStatement { Initializer: { } initializer })
         {
-            return ReceiversOf(initializer);
+            return ReceiversOf(flowGraphs, initializer);
         }
 
         var roots = scope switch
@@ -124,42 +54,42 @@ internal static class LentValues
             _ => [],
         };
 
-        return Nodes(roots).SelectMany(node => HeldReceiver(node));
+        return Nodes(roots).SelectMany(node => HeldReceiver(flowGraphs, node));
     }
 
-    public static IEnumerable<Expression> HeldReceiversAt(object node, object root)
+    public static IEnumerable<Expression> HeldReceiversAt(FlowGraphs flowGraphs, object node, object root)
     {
         return node is Statement or LambdaExpression { Body: null } || ReferenceEquals(node, root)
-            ? HeldReceivers(node is LambdaExpression { Result: { } result } ? result : node) : [];
+            ? HeldReceivers(flowGraphs, node is LambdaExpression { Result: { } result } ? result : node) : [];
     }
 
-    public static List<Expression> Once(Statement statement, LocalTiers? tiers = null)
+    public static List<Expression> Once(FlowGraphs flowGraphs, Statement statement, LocalTiers? tiers = null)
     {
         if(statement is LocalDeclarationStatement { Initializer: { } initializer } declaration)
         {
-            return [.. Initializing(initializer), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)];
+            return [.. Initializing(flowGraphs, initializer), .. LoanedBy(flowGraphs, declaration, tiers ?? flowGraphs.Tiers)];
         }
 
-        return In(Roots(statement), HoldsReceivers(statement) ? node => HeldReceiver(node) : null);
+        return In(flowGraphs, Roots(statement), HoldsReceivers(statement) ? node => HeldReceiver(flowGraphs, node) : null, statement as IfStatement);
     }
 
     /// <summary>
-    /// The receivers a root holds beyond what it lends: an if statement ends them once its condition has run.
+    /// An if statement ends these once its condition has run.
     /// </summary>
-    public static List<Expression> Receivers(Expression root)
+    public static List<Expression> Receivers(FlowGraphs flowGraphs, Expression root)
     {
-        var lent = In([root], null);
-        return [.. Within(root).Where(value => !lent.Contains(value))];
+        var lent = In(flowGraphs, [root], null);
+        return [.. Within(flowGraphs, root).Where(value => !lent.Contains(value))];
     }
 
-    public static IEnumerable<Expression> Arguments(Expression root)
+    public static IEnumerable<Expression> Arguments(FlowGraphs flowGraphs, Expression root)
     {
-        return Nodes([root]).SelectMany(Of).Select(lent => lent.Value);
+        return Nodes([root]).SelectMany(node => Of(flowGraphs, node)).Select(lent => lent.Value);
     }
 
-    public static IEnumerable<Expression> Receivers(Statement statement)
+    public static IEnumerable<Expression> Receivers(FlowGraphs flowGraphs, Statement statement)
     {
-        return HoldsReceivers(statement) ? Roots(statement).SelectMany(Receivers) : [];
+        return HoldsReceivers(statement) ? Roots(statement).SelectMany(root => Receivers(flowGraphs, root)) : [];
     }
 
     private static bool HoldsReceivers(Statement statement)
@@ -167,29 +97,29 @@ internal static class LentValues
         return statement is ExpressionStatement or ReturnStatement or IfStatement or WithBlockStatement or ForEachStatement or TupleDeconstructionStatement;
     }
 
-    public static IEnumerable<Expression> ReadonlyArgumentTemporaries(Expression initializer)
+    public static IEnumerable<Expression> ReadonlyArgumentTemporaries(FlowGraphs flowGraphs, Expression initializer)
     {
-        return Nodes([initializer]).SelectMany(Of)
+        return Nodes([initializer]).SelectMany(node => Of(flowGraphs, node))
             .Where(lent => lent.Parameter.Modifier is { IsRef: true, IsReadonly: true, Direction: ByRefDirection.In })
             .Select(lent => lent.Value);
     }
 
-    public static IEnumerable<(Expression Value, Expression Taker)> ArgumentTemporaries(Expression initializer)
+    public static IEnumerable<(Expression Value, Expression Taker)> ArgumentTemporaries(FlowGraphs flowGraphs, Expression initializer)
     {
-        return Nodes([initializer]).OfType<Expression>().SelectMany(taker => Of(taker)
-            .Where(lent => PatternBindings.Temporary(lent.Value)).Select(lent => (lent.Value, taker)));
+        return Nodes([initializer]).OfType<Expression>().SelectMany(taker => Of(flowGraphs, taker)
+            .Where(lent => PatternBindings.Temporary(flowGraphs, lent.Value)).Select(lent => (lent.Value, taker)));
     }
 
-    public static List<Expression> Initializing(Expression initializer)
+    public static List<Expression> Initializing(FlowGraphs flowGraphs, Expression initializer)
     {
-        var kept = Kept(initializer);
-        return In([initializer], node => InitializerReceiver(node, kept));
+        var kept = Kept(flowGraphs.Clones, initializer);
+        return In(flowGraphs, [initializer], node => InitializerReceiver(flowGraphs, node, kept));
     }
 
-    public static IEnumerable<Expression> InitializerReceivers(Expression initializer)
+    public static IEnumerable<Expression> InitializerReceivers(FlowGraphs flowGraphs, Expression initializer)
     {
-        var receivers = ReceiversOf(initializer).ToList();
-        if(receivers.Count == 0 || FlowGraphs.Shared.Check() is not { } ownership)
+        var receivers = ReceiversOf(flowGraphs, initializer).ToList();
+        if(receivers.Count == 0 || flowGraphs.Check() is not { } ownership)
         {
             return receivers;
         }
@@ -198,27 +128,21 @@ internal static class LentValues
         return receivers.Where(receiver => !switchOwners.Contains(Operands.Unwrapped(receiver)));
     }
 
-    private static IEnumerable<Expression> ReceiversOf(Expression initializer)
+    private static IEnumerable<Expression> ReceiversOf(FlowGraphs flowGraphs, Expression initializer)
     {
-        var kept = Kept(initializer);
-        return Nodes([initializer]).SelectMany(node => InitializerReceiver(node, kept));
+        var kept = Kept(flowGraphs.Clones, initializer);
+        return Nodes([initializer]).SelectMany(node => InitializerReceiver(flowGraphs, node, kept));
     }
 
-    private static IEnumerable<Expression> InitializerReceiver(object node, HashSet<Expression> kept)
+    private static IEnumerable<Expression> InitializerReceiver(FlowGraphs flowGraphs, object node, HashSet<Expression> kept)
     {
-        return OwnersOfLentFields(node).Concat(node switch
-        {
-            InvocationExpression { Method.Modifiers.IsRef: false } call when !kept.Contains(call) => HeldReceiver(call),
-            MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read when !kept.Contains(read) => HeldReceiver(read),
-            IndexExpression { Indexer.Modifiers.IsRef: not true } element when !kept.Contains(element) => HeldReceiver(element),
-            CloneExpression copy => HeldReceiver(copy),
-            _ => [],
-        });
+        var receiver = flowGraphs.HandoffsOf(node).Receiver();
+        return OwnersOfLentFields(flowGraphs, node).Concat(receiver?.EndsWithInitializer(kept) == true ? receiver.Lent(flowGraphs) : []);
     }
 
-    private static IEnumerable<Expression> OwnersOfLentFields(object node)
+    private static IEnumerable<Expression> OwnersOfLentFields(FlowGraphs flowGraphs, object node)
     {
-        return Of(node).Select(lent => lent.Value).OfType<LocalReferenceExpression>()
+        return Of(flowGraphs, node).Select(lent => lent.Value).OfType<LocalReferenceExpression>()
             .Where(owner => !BodyWalker.ChildrenOf(node).OfType<Expression>().SelectMany(Operands.Selected).Contains(owner));
     }
 
@@ -228,15 +152,15 @@ internal static class LentValues
     /// stack-only value made, which no hold can keep across the await. A read that only passes through an owned field
     /// to copy something out keeps nothing, so its fresh receiver ends with the statement.
     /// </summary>
-    private static HashSet<Expression> Kept(Expression initializer)
+    private static HashSet<Expression> Kept(CloneDerivation clones, Expression initializer)
     {
         var kept = Unawaited(initializer).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
         foreach(var leaf in Operands.Selected(initializer))
         {
-            var keeps = OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones);
+            var keeps = OwnedTypes.IsOwnedValue(leaf.Type, clones);
             for(var read = leaf as MemberAccessExpression; read is not null; read = Operands.Unwrapped(read.Receiver) as MemberAccessExpression)
             {
-                keeps |= read.Member is PropertyResult { Property.Modifiers.IsRef: true };
+                keeps |= SourcePlace.Of(read).ReturnsRef;
                 if(keeps)
                 {
                     _ = kept.Add(read);
@@ -272,34 +196,9 @@ internal static class LentValues
         return receiver is not null && RefStructs.Is(receiver.Type);
     }
 
-    public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)
+    public static IEnumerable<Expression> LoanedBy(FlowGraphs flowGraphs, LocalDeclarationStatement declaration, LocalTiers tiers)
     {
-        if(declaration.Initializer is not { } value
-            || !(tiers.IsLoan(declaration.Local) || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
-        {
-            return [];
-        }
-
-        return Fresh(value);
-    }
-
-    private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false, bool yieldedOwners = false)
-    {
-        return Operands.SelectedPayloads(value).SelectMany<Expression, Expression>(leaf => LocalLifetimes.IsTracked(leaf.Type) && fresh(leaf) ? [leaf]
-            : yieldedOwners ? PatternBindings.YieldedOwners(value, leaf) : []);
-
-        bool fresh(Expression leaf)
-        {
-            return leaf switch
-            {
-                InvocationExpression { Method.ReturnsWholeLoan: true } => false,
-                InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
-                NewExpression or CloneExpression or InvocationExpression or ArrayLiteralExpression => true,
-                ReplaceExpression replace => !replace.DisplacesLoan,
-                CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
-                _ => IsConversionCall(leaf),
-            };
-        }
+        return flowGraphs.HandoffsOf(declaration).DeclarationLoan(tiers)?.Lent(flowGraphs) ?? [];
     }
 
     public static bool IsConversionCall(Expression leaf)
@@ -309,24 +208,24 @@ internal static class LentValues
             && !ForeignMembers.Is(conversion);
     }
 
-    public static IEnumerable<Expression> HeldBy(Statement statement)
+    public static IEnumerable<Expression> HeldBy(FlowGraphs flowGraphs, Statement statement)
     {
-        return HeldOperands.Of(statement).Concat(HeldWithin([.. Roots(statement), .. RepeatedRoots(statement)]));
+        return HeldOperands.Of(flowGraphs, statement).Concat(HeldWithin(flowGraphs, [.. Roots(statement), .. RepeatedRoots(statement)]));
     }
 
-    public static IEnumerable<Expression> HeldWithin(IReadOnlyList<Expression> roots)
+    public static IEnumerable<Expression> HeldWithin(FlowGraphs flowGraphs, IReadOnlyList<Expression> roots)
     {
-        return Nodes(roots).SelectMany(HeldOperands.Of);
+        return Nodes(roots).SelectMany(node => HeldOperands.Of(flowGraphs, node));
     }
 
-    public static List<Expression> Within(Expression root)
+    public static List<Expression> Within(FlowGraphs flowGraphs, Expression root)
     {
-        return In([root], node => HeldReceiver(node));
+        return In(flowGraphs, [root], node => HeldReceiver(flowGraphs, node));
     }
 
-    public static List<Expression> Repeated(Statement statement)
+    public static List<Expression> Repeated(FlowGraphs flowGraphs, Statement statement)
     {
-        return In(RepeatedRoots(statement), node => HeldReceiver(node), statement);
+        return In(flowGraphs, RepeatedRoots(statement), node => HeldReceiver(flowGraphs, node), statement);
     }
 
     private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)
@@ -361,7 +260,7 @@ internal static class LentValues
         return branch.ElseBranch is IfStatement next ? [branch.Condition, .. Conditions(next)] : [branch.Condition];
     }
 
-    public static Expression? ResultCarrierOf(object node)
+    public static Expression? ResultCarrierOf(FlowGraphs flowGraphs, object node)
     {
         var carrier = node switch
         {
@@ -369,41 +268,49 @@ internal static class LentValues
             MemberAccessExpression { MemberName: "Value" } read => ResultTransfers.Source(read),
             _ => null,
         };
-        return carrier is not null && ResultTypes.Of(carrier.Type) is not null && LocalLifetimes.IsTracked(carrier.Type)
+        return carrier is not null && ResultTypes.Of(carrier.Type) is not null && LocalLifetimes.IsTracked(flowGraphs, carrier.Type)
             && carrier is not (LocalReferenceExpression or FieldReferenceExpression or MemberAccessExpression)
                 ? carrier : null;
     }
 
-    public static IEnumerable<Expression> HeldScrutinees(IReadOnlyList<object> nodes)
+    public static IEnumerable<Expression> HeldScrutinees(FlowGraphs flowGraphs, IReadOnlyList<object> nodes)
     {
-        var loops = new Dictionary<object, Statement>(ReferenceEqualityComparer.Instance);
-        foreach(var loop in nodes.OfType<Statement>())
+        var hosts = new Dictionary<object, object?>(ReferenceEqualityComparer.Instance);
+        foreach(var (node, host) in nodes.SelectMany(HostedBy))
         {
-            foreach(var test in Nodes(RepeatedRoots(loop)).OfType<IsPatternExpression>())
-            {
-                loops[test] = loop;
-            }
+            hosts[node] = host;
         }
 
-        return nodes.Select(node => HeldScrutinee(node, loops.GetValueOrDefault(node))).OfType<Expression>();
+        return nodes.Select(node => HeldScrutinee(flowGraphs, node, hosts.GetValueOrDefault(node))).OfType<Expression>();
     }
 
-    private static Expression? HeldScrutinee(object node, Statement? scope)
+    private static IEnumerable<(object Node, object? Host)> HostedBy(object node)
     {
-        return node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
-            && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression
-            && !PatternBindings.HasOwner(test, scope) ? test.Scrutinee : null;
+        return node switch
+        {
+            IfStatement branch => Hosted([branch.Condition], branch),
+            Statement statement => Hosted(RepeatedRoots(statement), statement),
+            SwitchArm arm => Hosted([arm], null),
+            _ => [],
+        };
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf, Statement? scope = null)
+    private static Expression? HeldScrutinee(FlowGraphs flowGraphs, object node, object? host)
+    {
+        return node is IsPatternExpression test && PatternBindings.PatternTemporary(flowGraphs, test.Scrutinee, host)
+            && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression
+            && !PatternBindings.HasOwner(flowGraphs, test, host) ? test.Scrutinee : null;
+    }
+
+    private static List<Expression> In(FlowGraphs flowGraphs, IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf, Statement? scope = null)
     {
         var lent = new List<Expression>();
-        var ownership = receiversOf is not null ? FlowGraphs.Shared.Check() : null;
+        var ownership = receiversOf is not null ? flowGraphs.Check() : null;
         var switchOwners = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
 
-        foreach(var node in Nodes(roots))
+        foreach(var (node, host) in Hosted(roots, scope))
         {
-            lent.AddRange(Of(node).Select(found => found.Value));
+            lent.AddRange(Of(flowGraphs, node).Select(found => found.Value));
             if(node is SwitchExpression choice && ownership?.SwitchFieldOwner(choice) is { } owner)
             {
                 _ = switchOwners.Add(owner);
@@ -417,12 +324,12 @@ internal static class LentValues
                 }
             }
 
-            if(HeldScrutinee(node, scope) is { } scrutinee && !lent.Contains(scrutinee))
+            if(HeldScrutinee(flowGraphs, node, host) is { } scrutinee && !lent.Contains(scrutinee))
             {
                 lent.Add(scrutinee);
             }
 
-            if(ResultCarrierOf(node) is { } carrier && !lent.Contains(carrier))
+            if(ResultCarrierOf(flowGraphs, node) is { } carrier && !lent.Contains(carrier))
             {
                 lent.Add(carrier);
             }
@@ -433,11 +340,21 @@ internal static class LentValues
 
     private static IEnumerable<object> Nodes(IReadOnlyList<Expression> roots)
     {
-        var pending = new Stack<object>(roots.Reverse());
+        return Hosted(roots, null).Select(hosted => hosted.Node);
+    }
+
+    /// <summary>
+    /// Every node under <paramref name="roots"/> with the scope its pattern names live in, which must be the scope
+    /// <see cref="PatternBindings.Sites"/> hands their temporaries over in: the innermost arm, a loop's step, or the statement.
+    /// </summary>
+    private static IEnumerable<(object Node, object? Host)> Hosted(IReadOnlyList<object> roots, Statement? scope)
+    {
+        var step = (scope as ForStatement)?.Iterator;
+        var pending = new Stack<(object Node, object? Host)>(roots.Reverse().Select(root => (root, ReferenceEquals(root, step) ? root : scope)));
 
         while(pending.Count > 0)
         {
-            var node = pending.Pop();
+            var (node, host) = pending.Pop();
 
             if(node is LambdaExpression or AsyncBlockExpression or Block or AsyncExpression { IsLift: true })
             {
@@ -446,10 +363,10 @@ internal static class LentValues
 
             foreach(var child in BodyWalker.ChildrenOf(node).Reverse())
             {
-                pending.Push(child);
+                pending.Push((child, node is SwitchArm ? node : host));
             }
 
-            yield return node;
+            yield return (node, host);
         }
     }
 }

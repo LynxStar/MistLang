@@ -1,35 +1,32 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Circle
-{
-    public Circle(int radius)
-    {
-        this.Radius = default(int);
-        this.Radius = radius;
-    }
-
-    public int Radius { get; }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Circle bigCircle = new Circle(10);
-        if (bigCircle is { Radius: > 5 })
+        if ((bigCircle.__storage_Radius > 5))
         {
-            System.Console.WriteLine("Found a circle with radius > 5");
+            Console.WriteLine("Found a circle with radius > 5");
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Circle
+{
+    internal int __storage_Radius;
+    public Circle(int radius)
     {
+        this.__storage_Radius = radius;
     }
-
-    public static Program __CreateDefault()
+    public int Radius
     {
-        return new Program();
+        get
+        {
+            return this.__storage_Radius;
+        }
     }
 }

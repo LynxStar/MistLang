@@ -1,5 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -16,11 +15,11 @@ namespace Mist.ProgramAnalysis;
 
 internal static partial class PurityJudge
 {
-    public static Finding? JudgeChain(object constructor, ScopeKind kind, ScopeDescription scope, Func<object, Promise> promiseOf)
+    public static Finding? JudgeChain(CloneDerivation clones, object constructor, ScopeKind kind, ScopeDescription scope, Func<object, Promise> promiseOf)
     {
         var chained = ChainedOf(constructor);
         var undeclared = chained is Constructor called
-            ? UndeclaredContext((constructor as Constructor)?.ContextBindingsList ?? [], called.ContextBindingsList)
+            ? UndeclaredContext(ContextBinding.TypesOf(constructor as Constructor), ConstructionCalls.ChainContextTypes(constructor, called))
             : null;
 
         if(chained is null || (Admits(kind, promiseOf(chained), Origin.Own) && undeclared is null))
@@ -50,7 +49,7 @@ internal static partial class PurityJudge
         return undeclared is null || !Admits(kind, promiseOf(chained), Origin.Own)
             ? new Finding(
                 ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, [],
-                [new NameValue($"chain to the constructor of '{built}'"), new NameValue(scope.Text), new EnumValue(promiseOf(chained).Display), new EnumValue(Needed(kind, promiseOf(chained)))])
+                [new NameValue($"chain to the constructor of '{built}'"), new NameValue(scope.Text), new EnumValue(promiseOf(chained).Display), new EnumValue(Needed(clones, kind, promiseOf(chained)))])
             : new Finding(
                 ProgramAnalysisDiagnostics.PureScopeReadsMutable, at, [],
                 [new NameValue($"the ambient '{undeclared}' through the constructor of '{built}'"), new NameValue(scope.Text),
@@ -72,9 +71,9 @@ internal static partial class PurityJudge
         return promise.Local && receiver is Origin.Own && kind is not ScopeKind.LocalReadonly;
     }
 
-    private static string Needed(ScopeKind kind, Promise promise, IMistType? receiverType = null)
+    private static string Needed(CloneDerivation clones, ScopeKind kind, Promise promise, IMistType? receiverType = null)
     {
-        var created = receiverType is not null && !OwnedTypes.IsOwnedType(receiverType, OwnedSlots.Clones)
+        var created = receiverType is not null && !OwnedTypes.IsOwnedType(receiverType, clones)
             ? "a receiver the scope creates itself (a value of an ordinary type is never lent owned or frozen)"
             : null;
 
@@ -104,72 +103,24 @@ internal static partial class PurityJudge
         } : null;
     }
 
-    private static string? UndeclaredContext(IReadOnlyList<ContextBinding> declared, IReadOnlyList<ContextBinding> required)
+    private static string? UndeclaredContext(IReadOnlyList<IMistType> declared, IReadOnlyList<IMistType> required)
     {
-        return required.FirstOrDefault(needed => !declared.Any(binding => SameType(binding.ContextType, needed.ContextType))) is { } missing
-            ? TypeDisplay.Mist(missing.ContextType)
+        return ContextKeys.Missing(required, declared).FirstOrDefault() is { } missing
+            ? TypeDisplay.Mist(missing)
             : null;
-    }
-
-    private static bool SameType(IMistType left, IMistType right)
-    {
-        return ReferenceEquals(left, right) || string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal);
     }
 
     public static object? ChainedOf(object constructor)
     {
-        return constructor switch
-        {
-            Constructor declared => declared.ChainedConstructor ?? ImplicitlyChained(declared),
-            ConcreteType type => Defaultability.IsDefaultable(type) && type.BaseType is { } baseType && Defaultability.DeclarationOf(baseType) is { } defaulted
-                ? defaulted
-                : ImplicitChains.Of(type),
-            _ => null,
-        };
-    }
-
-    public static object? ConstructorOf(NewExpression allocation)
-    {
-        return allocation.Constructor ?? (object?)ImplicitConstructorOf(allocation);
-    }
-
-    public static ConcreteType? ImplicitConstructorOf(NewExpression allocation)
-    {
-        return allocation.Constructor is null && DefinitionOf(allocation.Type) is ConcreteType { IsIntrinsic: false } type ? type : null;
-    }
-
-    public static bool AllocatesTypeParameter(NewExpression allocation)
-    {
-        return allocation.Constructor is null && DefinitionOf(allocation.Type) is TypeParameter;
-    }
-
-    public static bool DefaultsTypeParameter(DefaultExpression fallback)
-    {
-        return DefinitionOf(fallback.Type) is TypeParameter parameter
-            && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Default });
-    }
-
-    private static object? ImplicitlyChained(Constructor constructor)
-    {
-        var declaring = constructor.DeclaringType as ConcreteType;
-
-        if(constructor.ChainKind != ConstructorChainKind.This)
-        {
-            return ImplicitChains.Of(declaring);
-        }
-
-        return declaring is null
-            ? null
-            : ImplicitConstructorSelection.CalledWithNothing(
-                declaring.ConstructorsList.FindAll(candidate => !candidate.Modifiers.IsStatic && !ReferenceEquals(candidate, constructor)),
-                declaring);
+        return ConstructionCalls.ChainedOf(constructor);
     }
 
     private sealed partial class Walk
     {
-        private void JudgeInvocation(InvocationExpression invocation)
+        private void JudgeInvocation(CallTarget call, SourceUse use)
         {
-            var method = invocation.Method ?? (invocation.Receiver as MethodReferenceExpression)?.Method;
+            var invocation = call.Site;
+            var method = call.Named;
 
             if(method is null)
             {
@@ -190,16 +141,16 @@ internal static partial class PurityJudge
 
             var receiver = ReceiverOrigin(invocation, method);
             var promise = JudgeCall(method, receiver, $"call '{method.Name}'", invocation.Node, [invocation]);
-            foreach(var (name, drop) in InheritedDropReleases(invocation))
+            foreach(var (name, drop) in ReleaseCalls.InheritedDropReleases(origins.Graphs, invocation))
             {
                 _ = JudgeCall(drop, Origin.Own, $"drop '{name}' in inherited 'Drop'", invocation.Node, [invocation]);
             }
 
             JudgeFrozenReceiver(invocation, method, receiver, promise);
-            JudgeComparisons(ElementComparisons.Of(invocation, out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
+            JudgeComparisons(use.Comparisons(out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
             JudgeArguments(promise, new Slot(receiver, Owned: false, Operands.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);
-            JudgeLends(invocation.Arguments, method.ParametersList, method.Name);
-            JudgeContexts(method.ContextBindingsList, $"'{method.Name}'", invocation);
+            JudgeLends(invocation.Arguments, method.ParametersList, method.Name, invocation.Form);
+            JudgeContexts(invocation.ContextTypes, $"'{method.Name}'", invocation);
         }
 
         private void JudgeComparisons(IReadOnlyList<Method>? compared, string operation, Expression at)
@@ -247,7 +198,7 @@ internal static partial class PurityJudge
             if(method is not { Modifiers.IsStatic: false, DeclaringType: { } declaring } || origins.LevelOf(method) != ThisTier.Frozen
                 || (method.DeclaredThisTier is null && !promise.RequiresFrozenReceiver)
                 || silenced.Contains(invocation)
-                || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones)
+                || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, origins.Graphs.Clones)
                 || OwnedTypes.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring))
             {
                 return;
@@ -263,31 +214,34 @@ internal static partial class PurityJudge
         /// Frozen lends and whole params arrays are reads by the callee, so callers must admit those
         /// reads.
         /// </summary>
-        private void JudgeLends(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, string callee)
+        private void JudgeLends(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, string callee, CallForm? form)
         {
-            var flattened = ValuePack.FlattenedSlot(parameters);
-
-            for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
+            foreach(var input in ArgumentInput.Bind(arguments, parameters))
             {
-                var argument = arguments[i];
-                var lent = parameters[i].Modifier.Ownership == OwnershipKind.Frozen;
-                var whole = i == flattened && arguments.Count == parameters.Count && parameters[i].Type is not ITupleType
-                    && ParamsCollection.IsHandedWhole(Unwrapped(argument).Type);
-
-                if((!lent && !whole) || silenced.Contains(argument) || OwnedTypes.IsValue(argument.Type) || Origins.IsUnchangeable(argument.Type))
+                var argument = input.Source;
+                if(input.Formal is not { } parameter || (input.Modifier.Ownership != OwnershipKind.Frozen && !ReadsAsFrozen(input, form))
+                    || silenced.Contains(argument) || OwnedTypes.IsValue(argument.Type) || Origins.IsUnchangeable(argument.Type))
                 {
                     continue;
                 }
 
                 JudgeStorageRead(
-                    origins.Of(argument), $"{Spell(argument)}, lent to '{callee}' as '{parameters[i].Name}', which reads it as frozen,",
+                    origins.Of(argument), $"{Spell(argument)}, lent to '{callee}' as '{parameter.Name}', which reads it as frozen,",
                     argument.Node, [argument], argument);
             }
         }
 
-        private void JudgeContexts(IReadOnlyList<ContextBinding> required, string through, Expression at)
+        private static bool ReadsAsFrozen(ArgumentInput input, CallForm? form)
         {
-            if(silenced.Contains(at) || UndeclaredContext((origins.Member as Method)?.ContextBindingsList ?? [], required) is not { } context)
+            var supplied = Unwrapped(input.Source).Type;
+            // Purity also protects an enumerable passed as the sole element of a fresh collection.
+            return input.ReadsWholeCollection(form, supplied)
+                || (input.PackSize == 1 && form?.TakesCollectionWhole(input.Index) is false && EnumerableElement.Of(supplied) is not null);
+        }
+
+        private void JudgeContexts(IReadOnlyList<IMistType> required, string through, Expression at)
+        {
+            if(required.Count == 0 || silenced.Contains(at) || UndeclaredContext(ContextBinding.TypesOf(origins.Member as Method), required) is not { } context)
             {
                 return;
             }
@@ -298,16 +252,16 @@ internal static partial class PurityJudge
                 new NameValue($"it is an input the scope does not declare, so it can differ between calls; 'with {context}' on the scope would make it one"));
         }
 
-        private void JudgeLoop(ForEachStatement loop)
+        private void JudgeLoop(IterationCalls calls)
         {
-            var collection = loop.Collection;
+            var collection = calls.Loop.Collection;
 
             if(EnumerableElement.FlagsOf(collection.Type) is not null)
             {
                 return;
             }
 
-            if(ClrCallbacks.IsUnrecorded(loop))
+            if(calls.Unrecorded)
             {
                 Refuse(
                     ProgramAnalysisDiagnostics.PureScopeCallsImpure, collection.Node, [collection],
@@ -316,23 +270,29 @@ internal static partial class PurityJudge
                 return;
             }
 
-            if(loop.GetEnumerator is not { } getEnumerator)
+            if(calls.Open is not { } getEnumerator)
             {
                 JudgeStorageRead(origins.Of(collection), $"the elements of {Spell(collection)}", collection.Node, [collection], collection);
                 return;
             }
 
             var receiver = origins.Of(collection);
-            var dispose = ClrCallbacks.DisposeOf(loop);
             var isTrusted = SourceBodies.IsTrusted(getEnumerator);
 
-            foreach(var (callee, operation) in new (object?, string)[] { (getEnumerator, "call 'GetEnumerator'"), (loop.MoveNext, "call 'MoveNext'"), (loop.Current?.Getter, "read 'Current'"), (dispose, "call 'Dispose'") })
+            foreach(var (callee, role) in calls.Calls())
             {
-                if(callee is null || silenced.Contains(collection) || (isTrusted && !ReferenceEquals(callee, getEnumerator)))
+                if(silenced.Contains(collection) || (isTrusted && !ReferenceEquals(callee, getEnumerator)))
                 {
                     continue;
                 }
 
+                var operation = role switch
+                {
+                    RunKind.Call => "call 'GetEnumerator'",
+                    RunKind.Advance => "call 'MoveNext'",
+                    RunKind.Current => "read 'Current'",
+                    _ => "call 'Dispose'",
+                };
                 _ = JudgeCall(callee, receiver, $"{operation} to iterate {Spell(collection)}", collection.Node, [collection]);
             }
         }
@@ -358,26 +318,17 @@ internal static partial class PurityJudge
                 new EnumValue("a pure function type, whose values are proven pure where they convert"));
         }
 
-        private void JudgeClone(CloneExpression clone)
+        private void JudgeClone(CloneExpression clone, SourceUse use)
         {
             var source = origins.Of(clone.Source);
 
-            if(clone.CopiesOwnedFields)
+            foreach(var (type, method) in use.Copies(origins.Graphs, origins.Graphs.Clones))
             {
-                foreach(var (type, fieldClone) in CloneCalls.ForOwnedFields(clone, FlowGraphs.Shared.Clones))
-                {
-                    _ = JudgeCall(fieldClone, source, $"call 'Clone' on a '{TypeDisplay.Mist(type)}' field of {Spell(clone.Source)}", clone.Node, [clone]);
-                }
-
-                return;
+                var target = clone.CopiesOwnedFields ? $"a '{TypeDisplay.Mist(type)}' field of {Spell(clone.Source)}" : Spell(clone.Source);
+                _ = JudgeCall(method, source, $"call 'Clone' on {target}", clone.Node, [clone]);
             }
 
-            if(CloneOf(clone.Type) is { } method)
-            {
-                _ = JudgeCall(method, source, $"call 'Clone' on {Spell(clone.Source)}", clone.Node, [clone]);
-            }
-
-            if(!silenced.Contains(clone))
+            if(!clone.CopiesOwnedFields && !silenced.Contains(clone))
             {
                 JudgeStorageRead(source, $"a clone of {Spell(clone.Source)}", clone.Node, [clone], clone.Source);
             }
@@ -385,18 +336,15 @@ internal static partial class PurityJudge
 
         private void JudgeDefault(DefaultExpression fallback)
         {
-            if(DefaultsTypeParameter(fallback))
-            {
-                Refuse(
-                    ProgramAnalysisDiagnostics.PureScopeCallsImpure, fallback.Node, [fallback],
-                    new NameValue($"take the default of '{TypeDisplay.Mist(fallback.Type)}'"), new NameValue(scope.Text),
-                    new EnumValue("chosen by the type argument, and a default constraint states no promise"), new EnumValue("a default of a known type"));
-            }
+            Refuse(
+                ProgramAnalysisDiagnostics.PureScopeCallsImpure, fallback.Node, [fallback],
+                new NameValue($"take the default of '{TypeDisplay.Mist(fallback.Type)}'"), new NameValue(scope.Text),
+                new EnumValue("chosen by the type argument, and a default constraint states no promise"), new EnumValue("a default of a known type"));
         }
 
-        private void JudgeAllocation(NewExpression allocation)
+        private void JudgeAllocation(NewExpression allocation, SourceUse use)
         {
-            if(AllocatesTypeParameter(allocation))
+            if(use.OpenConstruction)
             {
                 Refuse(
                     ProgramAnalysisDiagnostics.PureScopeCallsImpure, allocation.Node, [allocation],
@@ -405,7 +353,7 @@ internal static partial class PurityJudge
                 return;
             }
 
-            var constructor = ConstructorOf(allocation);
+            var constructor = use.Constructor;
 
             if(constructor is null)
             {
@@ -423,8 +371,8 @@ internal static partial class PurityJudge
 
             if(allocation.Constructor is { } declared)
             {
-                JudgeLends(allocation.Arguments, declared.ParametersList, declared.DeclaringType?.Name ?? declared.Name);
-                JudgeContexts(declared.ContextBindingsList, $"the constructor of '{TypeDisplay.Mist(allocation.Type)}'", allocation);
+                JudgeLends(allocation.Arguments, declared.ParametersList, declared.DeclaringType?.Name ?? declared.Name, allocation.Form);
+                JudgeContexts(allocation.ContextTypes, $"the constructor of '{TypeDisplay.Mist(allocation.Type)}'", allocation);
             }
         }
 
@@ -437,7 +385,7 @@ internal static partial class PurityJudge
                 var reason = callee is Method method && refusingImplementation?.Invoke(method, kind, receiver) is { } filler
                     ? $"{promise.Display} through {filler.Describe()}"
                     : promise.Display;
-                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(reason), new EnumValue(Needed(kind, promise, ReceiverType(about))));
+                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(reason), new EnumValue(Needed(origins.Graphs.Clones, kind, promise, ReceiverType(about))));
             }
 
             return promise;

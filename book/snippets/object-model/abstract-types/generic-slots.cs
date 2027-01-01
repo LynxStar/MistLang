@@ -1,79 +1,56 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface IShow
+public class Program
 {
-    string Show();
+    public static void Main(string[] args)
+    {
+        IPicker picker = ((IPicker)new Picker());
+        Console.WriteLine(picker.Pick(new Card()));
+        Console.WriteLine(picker.Name(new Card()));
+        Console.WriteLine(new Picker().Name(5));
+    }
 }
 
+#nullable enable annotations
+namespace Snippet;
+public interface IShow
+{
+    public string Show();
+}
+
+#nullable enable annotations
+namespace Snippet;
 public class Card : IShow
 {
     public string Show()
     {
         return "card";
     }
-
-    public Card()
-    {
-    }
-
-    public static Card __CreateDefault()
-    {
-        return new Card();
-    }
 }
 
+#nullable enable annotations
+namespace Snippet;
 public interface IPicker
 {
-    string Pick<T>(T value)
-        where T : IShow;
-
-    string Name<T>(T value)
-        where T : IShow;
+    public string Pick(Card arg0);
+    public string Name(Card arg0);
 }
 
+#nullable enable annotations
+namespace Snippet;
 public class Picker : IPicker
 {
-    public string Pick<U>(U value)
-        where U : IShow
+    public string Pick(Card value)
     {
         return value.Show();
     }
-
-    public string Name<V>(V value)
+    public string Name(Card value)
     {
         return "any value";
     }
-
-    public Picker()
+    public string Name(int value)
     {
-    }
-
-    public static Picker __CreateDefault()
-    {
-        return new Picker();
-    }
-
-    string IPicker.Name<T>(T value) => this.Name<T>(value);
-}
-
-public class Program
-{
-    public static void Main(string[] args)
-    {
-        IPicker picker = new Picker();
-        System.Console.WriteLine(picker.Pick<Card>(new Card()));
-        System.Console.WriteLine(picker.Name<Card>(new Card()));
-        System.Console.WriteLine(new Picker().Name<int>(5));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        return "any value";
     }
 }

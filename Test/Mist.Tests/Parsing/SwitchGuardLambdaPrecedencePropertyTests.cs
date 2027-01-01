@@ -4,48 +4,21 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Parsing;
 
 /// <summary>
-/// Lambda sits at the lowest precedence, a peer of assignment at the <c>Expression</c> level, and a
-/// <c>when</c> guard is bounded to <c>VoidCoalescing</c>, so the guard never reaches the lambda
-/// alternative and the arm's arrow (<c>SUCH_THAT</c>) is always left for <c>SwitchArm</c>.
+/// The <c>WhenGuard</c> rule in <c>Mist.storm</c> says why a guard is bounded to <c>VoidCoalescing</c>.
 /// </summary>
+[Trait("Tier", "2")]
 public class SwitchGuardLambdaPrecedencePropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     // ═══════════════════════════════════════════════════════════════════════
     // Helpers
     // ═══════════════════════════════════════════════════════════════════════
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
-    }
 
     private static T? FindFirst<T>(SyntaxNode root) where T : SyntaxNode
     {
@@ -224,7 +197,7 @@ public class SwitchGuardLambdaPrecedencePropertyTests
     [Property(MaxTest = 200, Arbitrary = new[] { typeof(SwitchGuardLambdaPrecedencePropertyTests) })]
     public Property GuardAndResultSplitCorrectly_GuardIsNotALambda(SwitchGuardScenario scenario)
     {
-        var cu = ParseOrFail(scenario.Source);
+        var cu = ParsedSyntax.ParseFileOrFail(scenario.Source, "test.mist");
         var arm = SingleGuardedArm(cu);
 
         // Condition is typed VoidCoalescingNode, so non-null is enough.
@@ -264,7 +237,7 @@ public class SwitchGuardLambdaPrecedencePropertyTests
     public void Regression_BareIdentifierGuard_DoesNotSwallowTrailingLambda()
     {
         var source = Wrap("int n when predicate => n.ToString(), _ => \"none\"");
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
         var arm = SingleGuardedArm(cu);
 
         _ = Assert.IsType<VoidCoalescingNode>(arm.Guard!.Condition);
@@ -274,29 +247,18 @@ public class SwitchGuardLambdaPrecedencePropertyTests
         _ = Assert.IsType<AssignmentFormExpressionNode>(arm.Result);
     }
 
-    [Fact]
-    public void Regression_ComparisonGuard_SplitsCorrectly()
+    [Theory]
+    [InlineData("int n when n > 7 => n.ToString(), _ => \"none\"", "n > 7")]
+    [InlineData("int n when isOdd(n) => n.ToString(), _ => \"none\"", "isOdd(n)")]
+    public void GuardExpression_IsSeparateFromArmResult(string arms, string expectedGuard)
     {
-        var source = Wrap("int n when n > 7 => n.ToString(), _ => \"none\"");
-        var cu = ParseOrFail(source);
+        var source = Wrap(arms);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
         var arm = SingleGuardedArm(cu);
 
         _ = Assert.IsType<VoidCoalescingNode>(arm.Guard!.Condition);
         Assert.Null(FindFirst<LambdaExpressionNode>(arm.Guard!));
-        Assert.Equal("n > 7", NormalizeWs(SpanText(source, arm.Guard!.Condition.Span)));
-        Assert.Equal("n.ToString()", NormalizeWs(SpanText(source, arm.Result.Span)));
-    }
-
-    [Fact]
-    public void Regression_InvokedPredicateGuard_SplitsCorrectly()
-    {
-        var source = Wrap("int n when isOdd(n) => n.ToString(), _ => \"none\"");
-        var cu = ParseOrFail(source);
-        var arm = SingleGuardedArm(cu);
-
-        _ = Assert.IsType<VoidCoalescingNode>(arm.Guard!.Condition);
-        Assert.Null(FindFirst<LambdaExpressionNode>(arm.Guard!));
-        Assert.Equal("isOdd(n)", NormalizeWs(SpanText(source, arm.Guard!.Condition.Span)));
+        Assert.Equal(expectedGuard, NormalizeWs(SpanText(source, arm.Guard!.Condition.Span)));
         Assert.Equal("n.ToString()", NormalizeWs(SpanText(source, arm.Result.Span)));
     }
 }

@@ -109,6 +109,35 @@ public sealed class RetainedArrayElementTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void AGuardDependsOnTheSameUnchangedIndex(bool another, bool rebind, bool allowed)
+    {
+        var u = body.U;
+        var i = u.Local("i", u.F.Int32);
+        var j = u.Local("j", u.F.Int32);
+        var slot = new IndexExpression(Node(), Ref(pages), Ref(i), element);
+        var absent = new TypeTestPattern(Node(), u.F.Void, null) { TestsAbsence = true };
+        var condition = new IsPatternExpression(Node(), slot, absent, u.F.Model.Type("Boolean"));
+        var target = new IndexExpression(Node(), Ref(pages), Ref(another ? j : i), element);
+        var store = Run(StoreFragments.Assign(target, Ref(owner)));
+        var then = rebind ? Block(Run(StoreFragments.Assign(Ref(i), Literal(i.Type, 1))), store) : Block(store);
+        var result = body.Walk(Block(Declare(owner), Declare(pages), Declare(i, Literal(i.Type, 0)),
+            Declare(j, Literal(j.Type, 0)), new IfStatement(condition, then, null)));
+
+        Assert.Empty(result.Uses);
+        if(allowed)
+        {
+            Assert.Empty(result.Rows);
+        }
+        else
+        {
+            Assert.Same(target, Assert.Single(result.Rows).At);
+        }
+    }
+
     [Fact]
     public void AnArrayCannotRetainALenderWhoseScopeEndsFirst()
     {

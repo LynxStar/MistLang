@@ -1,67 +1,42 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        string message = "propagated";
+        string t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = message;
+        try
+        {
+            string result = Intermediary.Forward();
+            Console.WriteLine(result);
+        }
+        finally
+        {
+            MistContext.slot0.Value = t1;
+        }
+    }
+}
 
+#nullable enable annotations
+namespace Snippet;
 public class Consumer
 {
     public static string GetMessage()
     {
-        var msg = (string)MistContext.Peek<string>();
+        string msg = MistContext.slot0.Value;
         return msg;
-    }
-
-    public Consumer()
-    {
-    }
-
-    public static Consumer __CreateDefault()
-    {
-        return new Consumer();
     }
 }
 
+#nullable enable annotations
+namespace Snippet;
 public class Intermediary
 {
     public static string Forward()
     {
         return Consumer.GetMessage();
-    }
-
-    public Intermediary()
-    {
-    }
-
-    public static Intermediary __CreateDefault()
-    {
-        return new Intermediary();
-    }
-}
-
-public class Program
-{
-    public static void Main(string[] args)
-    {
-        {
-            var message = "propagated";
-            MistContext.Push<string>(message);
-            try
-            {
-                string result = Intermediary.Forward();
-                System.Console.WriteLine(result);
-            }
-            finally
-            {
-                MistContext.Pop<string>();
-            }
-        }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

@@ -1,14 +1,12 @@
 using Mist.Common.Diagnostics;
-using Mist.Lexing;
-using Mist.Parsing;
+using Mist.Common.Source;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests;
 
+[Trait("Tier", "2")]
 public class ParserAstPropertyTests
 {
-    private static MistLexer lexer = new();
-    private static MistParser parser = new();
-
     [Fact]
     public void ParserSpanCoverage_RootSpanCoversEntireTokenRange()
     {
@@ -23,12 +21,8 @@ public class ParserAstPropertyTests
 
         foreach(var input in inputs)
         {
-            var source = new Mist.Common.Source.SourceText("test.mist", input);
-            var lexBag = new DiagnosticBag();
-            var tokenStream = lexer.Lex(source, lexBag);
-
-            var parseBag = new DiagnosticBag();
-            var parseResult = parser.Parse(tokenStream, parseBag);
+            var tokenStream = LexedText.Scan(new SourceText("test.mist", input), new DiagnosticBag());
+            var parseResult = ParsedSyntax.ParseTokens(tokenStream, new DiagnosticBag());
 
             if(parseResult.Root is null)
             {
@@ -64,12 +58,8 @@ public class ParserAstPropertyTests
 
         foreach(var input in inputs)
         {
-            var source = new Mist.Common.Source.SourceText("test.mist", input);
-            var lexBag = new DiagnosticBag();
-            var tokenStream = lexer.Lex(source, lexBag);
-
-            var parseBag = new DiagnosticBag();
-            var parseResult = parser.Parse(tokenStream, parseBag);
+            var tokenStream = LexedText.Scan(new SourceText("test.mist", input), new DiagnosticBag());
+            var parseResult = ParsedSyntax.ParseTokens(tokenStream, new DiagnosticBag());
 
             if(parseResult.Root is null)
             {

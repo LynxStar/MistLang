@@ -7,7 +7,6 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
@@ -75,25 +74,13 @@ public sealed class ArithmeticBindingTests
     public void ExposedOriginalLocationsCannotSupplyProof(string exposure)
     {
         var f = new Fixture();
-        var read = BindingFragments.Expression(BindingFragments.Identifier("d"));
         Storm.Runtime.SyntaxNode syntax = exposure switch
         {
-            "ref-call" => new RefArgumentArgumentNode { Expression = read },
-            "inferred-ref-alias" => new InferredVariableDeclarationVariableDeclarationStatementNode
-            {
-                Name = BindingFragments.Token("alias"),
-                OwnershipSpecifier = new RefSpecifierOwnershipSpecifierNode(),
-                Initializer = read,
-            },
-            "ref-return" => new ReturnStatementNode { RefKeyword = BindingFragments.Token("ref"), Value = read },
-            _ => new TypedVariableDeclarationVariableDeclarationStatementNode
-            {
-                Name = BindingFragments.Token("alias"),
-                Type = BindingFragments.TypeName("Int32"),
-                OwnershipSpecifier = exposure == "readonly-ref-alias"
-                    ? new ReadonlyRefSpecifierOwnershipSpecifierNode() : new RefSpecifierOwnershipSpecifierNode(),
-                Initializer = read,
-            },
+            "ref-call" => ParsedSyntax.Parse("ref d", MistParser.WithPositions.ParseArgument),
+            "inferred-ref-alias" => ParsedSyntax.Parse("ref var alias = d;", MistParser.WithPositions.ParseVariableDeclarationStatement),
+            "ref-return" => ParsedSyntax.Parse("return ref d;", MistParser.WithPositions.ParseReturnStatement),
+            "readonly-ref-alias" => ParsedSyntax.Parse("readonly ref Int32 alias = d;", MistParser.WithPositions.ParseVariableDeclarationStatement),
+            _ => ParsedSyntax.Parse("ref Int32 alias = d;", MistParser.WithPositions.ParseVariableDeclarationStatement),
         };
         f.Fragments.Binding.AssignedLocals = OperandFacts.AssignedNames(syntax);
         _ = f.Local("d", 1);
@@ -107,23 +94,7 @@ public sealed class ArithmeticBindingTests
     public void BranchAndLoopWritesCannotRetainTheOriginalBindingProof(bool loop)
     {
         var f = new Fixture();
-        var target = (AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier("d"));
-        target.Assignment.Group0 = new AssignmentNodeGroup0
-        {
-            Operator = BindingFragments.Token("="),
-            Value = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("0") }),
-        };
-        var body = new BlockNode
-        {
-            Statements = [new ExpressionStatementStatementNode
-        {
-            ExpressionStatement = new ExpressionStatementNode { Expression = target },
-        }]
-        };
-        var condition = BindingFragments.Expression(new FalseLiteralExpressionPrimaryNode());
-        StatementNode statement = loop
-            ? new WhileStatementStatementNode { WhileStatement = new WhileStatementNode { Condition = condition, Body = body } }
-            : new IfStatementStatementNode { IfStatement = new IfStatementNode { Condition = condition, ThenBranch = body } };
+        var statement = ParsedSyntax.Statement(loop ? "while (false) { d = 0; }" : "if (false) { d = 0; }");
         f.Fragments.Binding.AssignedLocals = OperandFacts.AssignedNames(statement);
         _ = f.Local("d", 1);
         _ = StatementBinder.BindStatement(statement, f.Fragments.Binding, f.Fragments.Builder);
@@ -144,7 +115,7 @@ public sealed class ArithmeticBindingTests
         _ = f.Local("a", null);
         _ = f.Local("d", divisor);
 
-        var bound = f.Binary(BindingFragments.Identifier("a"), "%", BindingFragments.Identifier("d"));
+        var bound = f.Binary("a % d");
 
         Assert.Empty(f.Fragments.Diagnostics.ToImmutableArray());
         Assert.Same(f.Numeric, bound.Type);
@@ -238,8 +209,7 @@ public sealed class ArithmeticBindingTests
         OperandFacts.Learn(f.Fragments.Binding, guarded, condition, holds);
         f.Fragments.Binding.Scope = guarded;
 
-        _ = f.Binary(BindingFragments.Identifier("a"), "-",
-            new FloatLiteralExpressionPrimaryNode { FloatLiteral = BindingFragments.Token("79228162514264337593543950335m") });
+        _ = f.Binary("a - 79228162514264337593543950335m");
 
         Assert.Contains(f.Fragments.Diagnostics.ToImmutableArray(), diagnostic => diagnostic.Number == Mist.Common.Diagnostics.ProgramModelDiagnostics.InvalidArithmetic.Number);
     }
@@ -250,15 +220,15 @@ public sealed class ArithmeticBindingTests
     public void UpperUnsignedConstantsRetainThePlainNumericDivisionType(bool local)
     {
         var f = new Fixture("UInt64");
-        PrimaryNode right = new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("18446744073709551615UL") };
+        var right = "18446744073709551615UL";
         if(local)
         {
             var reference = (LocalReferenceExpression)f.Fragments.Local("d", f.Numeric);
             OperandFacts.Declared(f.Fragments.Binding, f.Fragments.Scope, reference.Local, HandBuiltModel.Literal(f.Numeric, ulong.MaxValue));
-            right = BindingFragments.Identifier("d");
+            right = "d";
         }
 
-        Assert.Same(f.Numeric, f.Binary(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1UL") }, "/", right).Type);
+        Assert.Same(f.Numeric, f.Binary($"1UL / {right}").Type);
     }
 
     [Theory]
@@ -271,7 +241,7 @@ public sealed class ArithmeticBindingTests
         var folded = new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Numeric, zero ? ulong.MaxValue : ulong.MaxValue - 1),
             BinaryOperatorKind.Add, HandBuiltModel.Literal(f.Numeric, 1UL), f.Numeric);
         OperandFacts.Declared(f.Fragments.Binding, f.Fragments.Scope, local.Local, folded);
-        var division = f.Binary(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1UL") }, "/", BindingFragments.Identifier("d"));
+        var division = f.Binary("1UL / d");
 
         if(zero)
         {
@@ -376,34 +346,12 @@ public sealed class ArithmeticBindingTests
 
         public Expression Divide(string? left = null)
         {
-            return Binary(left is null ? new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("20") }
-                : BindingFragments.Identifier(left), "/", BindingFragments.Identifier("d"));
+            return Binary($"{left ?? "20"} / d");
         }
 
-        public Expression Binary(PrimaryNode left, string op, PrimaryNode right)
+        public Expression Binary(string text)
         {
-            var expression = BindingFragments.Expression(left);
-            var assignment = ((AssignmentFormExpressionNode)expression).Assignment;
-            var additive = ((RelationalComparisonRelationalNode)assignment.Target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
-            if(op == "-")
-            {
-                additive.Group0 = [new AdditiveNodeGroup0
-                {
-                    Operator = BindingFragments.Token(op),
-                    Right = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = MistAstGenerator.ExtractUnary(BindingFragments.Expression(right)) } },
-                }];
-                return ExpressionBinder.BindExpression(expression, Fragments.Binding, Fragments.Builder);
-            }
-
-            additive.Left.Group0 = [new MultiplicativeNodeGroup0
-            {
-                Operator = BindingFragments.Token(op),
-                Right = new NonRangeRangeNode
-                {
-                    Operand = MistAstGenerator.ExtractUnary(BindingFragments.Expression(right)),
-                },
-            }];
-            return ExpressionBinder.BindExpression(expression, Fragments.Binding, Fragments.Builder);
+            return ExpressionBinder.BindExpression(ParsedSyntax.Expression(text), Fragments.Binding, Fragments.Builder);
         }
     }
 }

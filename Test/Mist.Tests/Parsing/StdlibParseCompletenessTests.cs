@@ -1,10 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Lexing;
-using Mist.Lexing.Contracts;
-using Mist.Parsing;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -31,15 +27,7 @@ public sealed class StdlibParseCompletenessTests
 
     private static (Storm.Runtime.SyntaxNode? Root, ImmutableArray<Diagnostic> Diagnostics) ParseFile(string filePath)
     {
-        var source = File.ReadAllText(filePath);
-        var sourceText = new SourceText(filePath, source);
-        ILexer lexer = new MistLexer();
-        IParser parser = new MistParser();
-        var diagnostics = new DiagnosticBag();
-
-        var tokens = lexer.Lex(sourceText, diagnostics);
-        var result = parser.Parse(tokens, diagnostics);
-
+        var (result, diagnostics) = ParsedSyntax.ParseFile(File.ReadAllText(filePath), filePath);
         return (result.Root, diagnostics.ToImmutableArray());
     }
 

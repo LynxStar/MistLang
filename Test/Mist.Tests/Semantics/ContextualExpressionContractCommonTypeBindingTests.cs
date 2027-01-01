@@ -209,7 +209,7 @@ public sealed class ContextualExpressionContractCommonTypeBindingTests
         Assert.Same(ErrorType.Instance, ResultType(Bind(consumer, fragments)));
         var diagnostic = Assert.Single(fragments.Diagnostics.ToImmutableArray());
         Assert.Equal(id, diagnostic.Number.Value);
-        Assert.Equal(45, diagnostic.Position().Start.Column);
+        Assert.Equal(consumer == "switch" ? 11 : 1, diagnostic.Position().Start.Column);
     }
 
     [Fact]
@@ -247,46 +247,18 @@ public sealed class ContextualExpressionContractCommonTypeBindingTests
 
     private static Expression Bind(string consumer, BindingFragments fragments, bool reverse = false)
     {
-        var first = BindingFragments.Expression(BindingFragments.Identifier(reverse ? "second" : "first"));
-        var second = BindingFragments.Expression(BindingFragments.Identifier(reverse ? "first" : "second"));
-        if(consumer == "array")
-        {
-            var literal = BindingFragments.At<ArrayLiteralExpressionPrimaryNode>(44);
-            literal.Elements = new ArrayElementListNode { First = first, Expressions = [second] };
-            return fragments.Bind(literal);
-        }
-
+        var first = reverse ? "second" : "first";
+        var second = reverse ? "first" : "second";
         if(consumer == "lambda")
         {
-            var lambda = BindingFragments.At<BlockLambdaLambdaExpressionNode>(44);
-            lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-            lambda.Body = new BlockNode { Statements = [Return(first), Return(second)] };
+            var lambda = ParsedSyntax.Parse($"() => {{ return {first}; return {second}; }}", MistParser.WithPositions.ParseLambdaExpression);
             return LambdaBinder.Bind(lambda, fragments.Binding, fragments.Builder);
         }
 
-        var selection = BindingFragments.At<SwitchExpressionSuffixPostfixSuffixNode>(44);
-        selection.Arms = new SwitchArmListNode
-        {
-            SwitchArm = new SwitchArmNode { Pattern = Discard(), Result = first },
-            SwitchArms = [new SwitchArmNode { Pattern = Discard(), Result = second }],
-        };
-        return fragments.Bind(BindingFragments.Identifier("condition"), selection);
-    }
-
-    private static PatternNode Discard()
-    {
-        return new PatternNode
-        {
-            OrPattern = new OrPatternNode
-            {
-                Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = new DiscardPatternPrimaryPatternNode() } },
-            },
-        };
-    }
-
-    private static ReturnStatementStatementNode Return(ExpressionNode result)
-    {
-        return new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = result } };
+        var expression = consumer == "array"
+            ? $"[{first}, {second}]"
+            : $"condition switch {{ _ => {first}, _ => {second} }}";
+        return fragments.BindPostfix(expression, fragments.Binding);
     }
 
     private static IMistType ResultType(Expression expression)

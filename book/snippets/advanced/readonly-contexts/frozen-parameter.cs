@@ -1,58 +1,45 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Pair
-{
-    public int X;
-    public int Y;
-
-    public Pair(int x, int y)
-    {
-        this.X = default(int);
-        this.Y = default(int);
-        this.X = x;
-        this.Y = y;
-    }
-
-    public int Sum()
-    {
-        return this.X + this.Y;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Pair({this.X}, {this.Y})");
-    }
-
-    public void SetX(int x)
-    {
-        this.X = x;
-    }
-}
-
 public class FrozenDemo
 {
     public static void FreezeAndRead(Pair p)
     {
         int sum = p.Sum();
-        System.Console.WriteLine(System.FormattableString.Invariant($"frozen sum={sum}"));
+        Console.WriteLine(("frozen sum=" + MistText.Format(sum)));
     }
-
     public static void Main(string[] args)
     {
         Pair p = new Pair(5, 10);
-        FreezeAndRead(p);
+        FrozenDemo.FreezeAndRead(p);
         p.SetX(50);
-        System.Console.WriteLine($"after thaw={p.Describe()}");
+        Console.WriteLine(("after thaw=" + p.Describe()));
     }
+}
 
-    public FrozenDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Pair
+{
+    public int X;
+    public int Y;
+    public Pair(int x, int y)
     {
+        this.X = x;
+        this.Y = y;
     }
-
-    public static FrozenDemo __CreateDefault()
+    public int Sum()
     {
-        return new FrozenDemo();
+        return (this.X + this.Y);
+    }
+    public string Describe()
+    {
+        string t2 = MistText.Format(this.X);
+        string t4 = MistText.Format(this.Y);
+        return (((("Pair(" + t2) + ", ") + t4) + ")");
+    }
+    public void SetX(int x)
+    {
+        this.X = x;
     }
 }

@@ -1,58 +1,46 @@
-using Standard;
-
-namespace Snippet;
-
-public class SizedCollection<TCount>
-    where TCount : IConstIntegral
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    public static int Count => ((int)TCount.Value);
-
-    public int GetCount()
+    public static int Main(string[] args)
     {
-        return ((int)TCount.Value);
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"SizedCollection<{((int)TCount.Value)}>");
-    }
-
-    public SizedCollection()
-    {
-    }
-
-    public static SizedCollection<TCount> __CreateDefault()
-    {
-        return new SizedCollection<TCount>();
+        Console.WriteLine(MistText.Format(((object)new Snippet.SizedCollection_Of_Runtime_Int32(3).GetCount())));
+        Snippet.FixedSlot_Of_Runtime_Int32 t4 = new Snippet.FixedSlot_Of_Runtime_Int32(1);
+        Console.WriteLine(MistText.Format(((object)t4.GetCapacity())));
+        return 0;
     }
 }
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct FixedSlot<TCapacity>
-    where TCapacity : IConstIntegral
+#nullable enable annotations
+namespace Snippet;
+public class SizedCollection_Of_Runtime_Int32
 {
-    public static int Capacity => ((int)TCapacity.Value);
-
-    private FixedSlot(Mist.Emission.CSharp.__StructInit marker)
+    internal int __value_Snippet_SizedCollection___Count;
+    public int GetCount()
     {
+        return this.__value_Snippet_SizedCollection___Count;
     }
-
-    internal static FixedSlot<TCapacity> __FromParts(Mist.Emission.CSharp.__StructInit marker)
+    public SizedCollection_Of_Runtime_Int32(int Count)
     {
-        return new FixedSlot<TCapacity>(default(Mist.Emission.CSharp.__StructInit));
+        this.__value_Snippet_SizedCollection___Count = Count;
     }
+}
 
+#nullable enable annotations
+namespace Snippet;
+public struct FixedSlot_Of_Runtime_Int32
+{
+    internal int __value_Snippet_FixedSlot___Capacity;
     public readonly int GetCapacity()
     {
-        return ((int)TCapacity.Value);
+        return this.__value_Snippet_FixedSlot___Capacity;
     }
-
-    public FixedSlot()
+    public FixedSlot_Of_Runtime_Int32(int Capacity)
     {
+        this.__value_Snippet_FixedSlot___Capacity = Capacity;
     }
-
-    public static FixedSlot<TCapacity> __CreateDefault()
+    public override string ToString()
     {
-        return new FixedSlot<TCapacity>();
+        return "Snippet.FixedSlot";
     }
 }

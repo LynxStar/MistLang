@@ -162,6 +162,12 @@ role = "composed-executable"
 note = "composed into AllFeaturesV2 and exercised through its RunDemo; defaults to executable but has no standalone entry point, so its standalone run is attempted and its MIST0108 failure recorded, never substituted by aggregate coverage"
 
 [[project]]
+path = "samples/CollectionInitializers"
+name = "CollectionInitializers"
+role = "executable"
+expectation = "CollectionInitializers.out"
+
+[[project]]
 path = "samples/ConstructorConstraintSignatures"
 name = "ConstructorConstraintSignatures"
 role = "executable"
@@ -233,6 +239,12 @@ path = "samples/Enums"
 name = "Enums"
 role = "executable"
 expectation = "Enums.out"
+
+[[project]]
+path = "samples/EvaluationOrder"
+name = "EvaluationOrder"
+role = "executable"
+expectation = "EvaluationOrder.out"
 
 [[project]]
 path = "samples/ExtensionMethodBinding"

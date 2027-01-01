@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -159,13 +160,26 @@ public sealed class StoredRangeDecisionTests
         Assert.Equal("MIST0275", Assert.Single(Findings(body)).Number.Value);
     }
 
-    [Theory]
-    [InlineData("foreach(var end in [3, 1]) { Range window = 0..end; var slice = numbers[window]; var last = slice[0]; }", "")]
-    [Trait("Tier", "4")]
-    public void AnUnknownForeachBound_ProvidesNoSliceLength(string loop, string types)
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnUnknownForeachBound_ProvidesNoSliceLength()
     {
-        var model = BuildResolved(loop, types);
-        var body = Body(model);
+        var h = flow.Values;
+        var (array, length, bounds) = IndexedArray(h.Built);
+        var erased = h.Built.Interner.GetOrCreateUnknownValue(h.Int);
+        var sequence = h.Built.Interner.GetOrCreateConstructedType(array, [h.Int, erased]);
+        var end = Read(new LocalVariable("end", h.Int) { IsReadonly = true });
+        var numbers = Local(sequence, "numbers");
+        var slice = Local(sequence, "slice");
+        var last = Local(h.Int, "last");
+        var slicing = new IndexExpression(HandBuiltModel.Node(), numbers, flow.Window, sequence);
+        var element = new IndexExpression(HandBuiltModel.Node(), slice, h.Literal(0), h.Int)
+        {
+            ParameterType = new RefinedType(bounds, bounds.BaseType, new Dictionary<TypeParameter, IMistType> { [length] = erased }),
+        };
+        var loop = new ForEachStatement(end.Local, flow.ArrayLiteral(3, 1), HandBuiltModel.Block(
+            Give(flow.Window, flow.To(end)), Give(slice, slicing), Give(last, element)));
+        var body = HandBuiltModel.Block(Give(numbers, flow.ArrayLiteral(10, 20, 30, 40, 50)), loop);
         var inspected = false;
 
         Solution(body).Replay((state, step) =>
@@ -175,12 +189,12 @@ public sealed class StoredRangeDecisionTests
                 return;
             }
 
-            Assert.NotNull(Held(state, BoundLocal(body, "window")).Slice);
+            Assert.NotNull(Held(state, flow.Window.Local).Slice);
             inspected = true;
         });
 
         Assert.True(inspected);
-        Assert.Equal("MIST0275", Assert.Single(Findings(model)).Number.Value);
+        Assert.Equal("MIST0275", Assert.Single(Findings(body)).Number.Value);
     }
 
     [Fact]
@@ -327,13 +341,13 @@ public sealed class StoredRangeDecisionTests
         var graph = FlowGraphBuilder.Build(body);
 
         return FlowSolution<FactState>.Solve(
-            graph, new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
+            graph, new FactFlow(new FlowGraphs(), BodyHolders.Of(body), new LiftedReturns(new FlowGraphs())), FactFlow.Nothing);
     }
 
     private static ImmutableArray<Diagnostic> Findings(ProgramModelClass model)
     {
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
         return findings.ToImmutableArray();
     }
 }

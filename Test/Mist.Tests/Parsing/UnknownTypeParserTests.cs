@@ -1,24 +1,18 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 /// <summary>
 /// Validates: Requirements 1.3, 1.4 of the unknown-type feature.
 /// </summary>
+[Trait("Tier", "2")]
 public class UnknownTypeParserTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     private static (CompilationUnitNode? Root, bool HasErrors) ParseSource(string source)
     {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(source, "test.mist");
 
         var hasErrors = bag.ToImmutableArray()
             .Any(d => d.Severity == DiagnosticSeverity.Error);
@@ -121,38 +115,18 @@ public class UnknownTypeParserTests
     // the enclosing construct is not produced. Each negative test therefore asserts that construct is
     // absent where a non-keyword analog produces it.
 
-    [Fact]
-    public void Rejects_Class_Named_Unknown()
+    [Theory]
+    [InlineData("class unknown { }", "class Foo { }")]
+    [InlineData("class T { public void M() { var unknown = 1; } }", "class T { public void M() { var x = 1; } }")]
+    [InlineData("class T { public void unknown() { } }", "class T { public void M() { } }")]
+    [InlineData("class Foo<unknown> { }", "class Foo<T> { }")]
+    public void UnknownKeyword_IsRejectedAsIdentifier(string invalidSource, string validSource)
     {
-        var (cuInvalid, _) = ParseSource("class unknown { }");
+        var (cuInvalid, _) = ParseSource(invalidSource);
         Assert.NotNull(cuInvalid);
         Assert.Empty(cuInvalid!.GetTypes());
 
-        var (cuValid, _) = ParseSource("class Foo { }");
-        Assert.NotNull(cuValid);
-        _ = Assert.Single(cuValid!.GetTypes());
-    }
-
-    [Fact]
-    public void Rejects_Local_Variable_Named_Unknown()
-    {
-        var (cuInvalid, _) = ParseSource("class T { public void M() { var unknown = 1; } }");
-        Assert.NotNull(cuInvalid);
-        Assert.Empty(cuInvalid!.GetTypes());
-
-        var (cuValid, _) = ParseSource("class T { public void M() { var x = 1; } }");
-        Assert.NotNull(cuValid);
-        _ = Assert.Single(cuValid!.GetTypes());
-    }
-
-    [Fact]
-    public void Rejects_Method_Named_Unknown()
-    {
-        var (cuInvalid, _) = ParseSource("class T { public void unknown() { } }");
-        Assert.NotNull(cuInvalid);
-        Assert.Empty(cuInvalid!.GetTypes());
-
-        var (cuValid, _) = ParseSource("class T { public void M() { } }");
+        var (cuValid, _) = ParseSource(validSource);
         Assert.NotNull(cuValid);
         _ = Assert.Single(cuValid!.GetTypes());
     }
@@ -167,17 +141,5 @@ public class UnknownTypeParserTests
         var (cuValid, _) = ParseSource("namespace Geometry;");
         Assert.NotNull(cuValid);
         Assert.NotNull(cuValid!.GetNamespace());
-    }
-
-    [Fact]
-    public void Rejects_Generic_Parameter_Named_Unknown()
-    {
-        var (cuInvalid, _) = ParseSource("class Foo<unknown> { }");
-        Assert.NotNull(cuInvalid);
-        Assert.Empty(cuInvalid!.GetTypes());
-
-        var (cuValid, _) = ParseSource("class Foo<T> { }");
-        Assert.NotNull(cuValid);
-        _ = Assert.Single(cuValid!.GetTypes());
     }
 }

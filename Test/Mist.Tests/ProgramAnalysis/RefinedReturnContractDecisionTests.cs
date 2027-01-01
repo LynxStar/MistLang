@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
@@ -179,7 +180,7 @@ public sealed class RefinedReturnContractDecisionTests
         }
 
         var make = new Method("Make", type, [], DeclarationFragments.Public) { DeclaringType = owner, Body = returns };
-        return RefinementContracts.ReturnFinding(type, promised, lifted: new LiftedReturns().Of(make));
+        return RefinementContracts.ReturnFinding(type, promised, lifted: new LiftedReturns(new FlowGraphs()).Of(make));
     }
 
     internal static ImmutableArray<Diagnostic> Analyse(string source)
@@ -191,7 +192,7 @@ public sealed class RefinedReturnContractDecisionTests
             .SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root));
         Assert.DoesNotContain(nodes.OfType<Expression>(), expression => expression.Type is ErrorType);
         var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
+        _ = ProgramAnalysisRunner.Run(model, findings);
         return findings.ToImmutableArray();
     }
 }

@@ -17,13 +17,12 @@ public sealed class NewtypeSourceTests
     {
         var fragments = new BindingFragments();
         var assembly = fragments.Built.Model.AddSelfAssembly("Probe", isLibrary: true);
-        var declaration = At<EnumDeclarationNode>();
-        declaration.Name = Token("Access");
+        var declaration = ParsedSyntax.Parse("enum Access : Byte { Read }", MistParser.WithPositions.ParseEnumDeclaration);
+        // A packed specifier with no word has no Mist spelling.
         declaration.Packed = At<PackedSpecifierNode>();
-        declaration.Type = TypeName("Byte");
-        declaration.Members = new EnumMemberListNode { EnumMember = new EnumMemberNode { Name = Token("Read") } };
         var source = new EnumType("Access", "Probe", fragments.Types, null, declaration) { Assembly = assembly };
-        var copy = new Newtype(generic ? "Rights<>" : "Rights", "Probe", fragments.Types, null, new NewtypeDeclarationNode { SourceType = TypeName("Access") }) { Assembly = assembly };
+        var copyDeclaration = ParsedSyntax.Parse("type Rights = new Access;", MistParser.WithPositions.ParseNewtypeDeclaration);
+        var copy = new Newtype(generic ? "Rights<>" : "Rights", "Probe", fragments.Types, null, copyDeclaration) { Assembly = assembly };
         if(generic)
         {
             copy.TypeParametersList.Add(new TypeParameter("T", 0, copy.Scope, copy));
@@ -63,24 +62,14 @@ public sealed class NewtypeSourceTests
         middle.NestedTypes.Add(inner);
         AddParameter(inner, "U");
 
-        var alias = Alias("Alias<>", "Outer", fragments.Types, null, TypeArguments("T"));
+        var alias = Alias("Alias<>", "type Alias = Outer<T>;", fragments.Types, null);
         alias.TypeParametersList.Add(new TypeParameter("T", 0, alias.Scope, alias));
         fragments.Register(alias);
 
-        var path = new QualifiedIdentifierNode { IDENTIFIER = Token("Middle"), IDENTIFIERs = [Token("Inner")] };
-        var source = new TypeReferenceNode
-        {
-            First = new NestedGenericSingleTypeRefSingleTypeRefNode
-            {
-                Outer = Name("Alias"),
-                OuterArgs = TypeArguments("Int32"),
-                Nested = path,
-                TypeArgs = TypeArguments("String"),
-            },
-        };
+        var source = TypeReference("Alias<Int32>.Middle.Inner<String>");
 
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
-        discovery.Discover(() => Assert.Same(inner, discovery.Find(source, fragments.Types)));
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
+        Assert.Same(inner, discovery.Find(source, fragments.Types));
     }
 
     [Fact]
@@ -95,20 +84,12 @@ public sealed class NewtypeSourceTests
         outer.NestedTypes.Add(inner);
         var leaf = new StructType("Leaf", "Probe", inner.Scope, inner, Body("Leaf"));
         inner.NestedTypes.Add(leaf);
-        var alias = Alias("OuterInt", "Outer", fragments.Types, null, TypeArguments("Int32"));
+        var alias = Alias("OuterInt", "type OuterInt = Outer<Int32>;", fragments.Types, null);
         fragments.Register(alias);
-        var source = new TypeReferenceNode
-        {
-            First = new NestedGenericSingleTypeRefSingleTypeRefNode
-            {
-                Outer = new QualifiedIdentifierNode { IDENTIFIER = Token("OuterInt"), IDENTIFIERs = [Token("Inner")] },
-                OuterArgs = TypeArguments("String"),
-                Nested = Name("Leaf"),
-            },
-        };
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+        var source = TypeReference("OuterInt.Inner<String>.Leaf");
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
 
-        discovery.Discover(() => Assert.Same(leaf, discovery.Find(source, fragments.Types)));
+        Assert.Same(leaf, discovery.Find(source, fragments.Types));
 
         var resolver = fragments.Builder.Resolver;
         alias.AliasedType = resolver.Resolve(alias.DeclarationNode.Type.First.Type, alias.Scope);
@@ -129,12 +110,12 @@ public sealed class NewtypeSourceTests
         fragments.Register(parent);
         var point = new StructType("Point", "Probe", parent.Scope, parent, Body("Point"));
         parent.NestedTypes.Add(point);
-        parent.NestedTypes.Add(Alias("Inherited", "Point", parent.Scope, parent));
+        parent.NestedTypes.Add(Alias("Inherited", "type Inherited = Point;", parent.Scope, parent));
 
         var child = new ClassType("Derived", "Probe", fragments.Types, null, Body("Derived", "Base"));
         var nested = new ClassType("Nested", "Probe", child.Scope, child, Body("Nested"));
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
-        discovery.Discover(() => Assert.Same(point, discovery.Find(TypeName("Inherited"), nested.Scope)));
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
+        Assert.Same(point, discovery.Find(TypeReference("Inherited"), nested.Scope));
         Assert.Null(child.BaseType);
     }
 
@@ -151,11 +132,10 @@ public sealed class NewtypeSourceTests
         var model = fragments.Built.Model;
         var assembly = model.AddSelfAssembly("Probe");
         var grand = new ClassType(generic ? "Grand<>" : "Grand", "Probe", fragments.Types, null, Body("Grand"));
-        var originalBody = Body("Original", "Grand");
+        var originalBody = Body("Original", generic ? "Grand<Int32>" : "Grand");
         if(generic)
         {
             AddParameter(grand, "T");
-            originalBody.TypeBody.BaseList!.First.TypeArgs = TypeArguments("Int32");
         }
 
         var pointOwner = grand;
@@ -170,30 +150,15 @@ public sealed class NewtypeSourceTests
         pointOwner.NestedTypes.Add(point);
         var original = new ClassType("Original", "Probe", fragments.Types, null, originalBody);
         var derived = new ClassType("Derived", "Probe", fragments.Types, null, Body("Derived", "BaseCopy"));
-        var source = TypeName("Point");
-        if(intermediateGeneric)
-        {
-            source.First = new NestedGenericSingleTypeRefSingleTypeRefNode
-            {
-                Outer = qualified
-                    ? new QualifiedIdentifierNode { IDENTIFIER = Token("BaseCopy"), IDENTIFIERs = [Token("Path")] }
-                    : Name("Path"),
-                OuterArgs = TypeArguments("String"),
-                Nested = Name("Point"),
-            };
-        }
-        else if(qualified)
-        {
-            ((NamedSingleTypeRefSingleTypeRefNode)source.First).Name =
-                new QualifiedIdentifierNode { IDENTIFIER = Token("BaseCopy"), IDENTIFIERs = [Token("Point")] };
-        }
-
-        var spot = new Newtype("Spot", "Probe", derived.Scope, derived, new NewtypeDeclarationNode { SourceType = source })
+        var qualifier = qualified ? "BaseCopy." : "";
+        var path = intermediateGeneric ? "Path<String>." : "";
+        var declaration = ParsedSyntax.Parse($"type Spot = new {qualifier}{path}Point;", MistParser.WithPositions.ParseNewtypeDeclaration);
+        var spot = new Newtype("Spot", "Probe", derived.Scope, derived, declaration)
         {
             Assembly = assembly,
         };
         derived.NestedTypes.Add(spot);
-        var baseCopy = new Newtype("BaseCopy", "Probe", fragments.Types, null, new NewtypeDeclarationNode { SourceType = TypeName("Original") })
+        var baseCopy = new Newtype("BaseCopy", "Probe", fragments.Types, null, ParsedSyntax.Parse("type BaseCopy = new Original;", MistParser.WithPositions.ParseNewtypeDeclaration))
         {
             Assembly = assembly,
         };
@@ -244,17 +209,11 @@ public sealed class NewtypeSourceTests
         AddParameter(inner, "U");
         outer.NestedTypes.Add(inner);
         var identity = RegisterIdentity(fragments);
-        var source = ThroughIdentity(new NestedGenericSingleTypeRefSingleTypeRefNode
-        {
-            Outer = Name("Outer"),
-            OuterArgs = TypeArguments("Int32"),
-            Nested = Name("Inner"),
-            TypeArgs = TypeArguments("String"),
-        });
+        var source = TypeReference("Identity<Outer<Int32>.Inner<String>>");
 
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
 
-        discovery.Discover(() => Assert.Same(inner, discovery.Find(source, fragments.Types)));
+        Assert.Same(inner, discovery.Find(source, fragments.Types));
         Assert.Null(identity.AliasedType);
     }
 
@@ -263,19 +222,12 @@ public sealed class NewtypeSourceTests
     {
         var fragments = new BindingFragments();
         _ = RegisterIdentity(fragments);
-        var source = ThroughIdentity(new TupleSingleTypeRefSingleTypeRefNode
-        {
-            First = new TupleTypeElementNode { Type = TypeName("Int32") },
-            Rest = new TupleTypeElementNode { Type = TypeName("String") },
-        });
+        var source = TypeReference("Identity<(Int32, String)>");
 
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+        var discovery = NewtypeSourceDeclarations.ForDiscovery(fragments.Builder);
 
-        discovery.Discover(() =>
-        {
-            var tuple = Assert.IsType<TupleType>(discovery.Find(source, fragments.Types));
-            Assert.Equal([fragments.Built.Type("Int32"), fragments.Built.Type("String")], tuple.ElementTypes);
-        });
+        var tuple = Assert.IsType<TupleType>(discovery.Find(source, fragments.Types));
+        Assert.Equal([fragments.Built.Type("Int32"), fragments.Built.Type("String")], tuple.ElementTypes);
     }
 
     [Fact]
@@ -287,7 +239,7 @@ public sealed class NewtypeSourceTests
         fragments.Register(parent);
         var point = new StructType("Point", "Probe", parent.Scope, parent, Body("Point"));
         parent.NestedTypes.Add(point);
-        var inherited = Alias("Inherited", "Point", parent.Scope, parent);
+        var inherited = Alias("Inherited", "type Inherited = Point;", parent.Scope, parent);
         inherited.AliasedType = point;
         parent.NestedTypes.Add(inherited);
         var child = new ClassType("Derived", "Probe", fragments.Types, null, Body("Derived"))
@@ -295,7 +247,7 @@ public sealed class NewtypeSourceTests
             BaseType = new ConstructedType(parent, [fragments.Built.Type("Int32")]),
         };
 
-        var actual = fragments.Builder.Resolver.Resolve(TypeName("Inherited"), child.Scope);
+        var actual = fragments.Builder.Resolver.Resolve(TypeReference("Inherited"), child.Scope);
 
         var closed = Assert.IsType<ConstructedType>(actual);
         Assert.Same(point, closed.Definition);
@@ -347,7 +299,7 @@ public sealed class NewtypeSourceTests
             Arguments = [text],
         };
 
-        var resolved = Assert.IsType<ConstructedType>(fragments.Builder.Resolver.Resolve(TypeName("Leaf"), lexical));
+        var resolved = Assert.IsType<ConstructedType>(fragments.Builder.Resolver.Resolve(TypeReference("Leaf"), lexical));
         Assert.Same(leaf, resolved.Definition);
         var enclosing = Assert.IsType<ConstructedType>(resolved.Enclosing);
         Assert.Same(child, enclosing.Definition);
@@ -357,52 +309,27 @@ public sealed class NewtypeSourceTests
 
     private static TypeAlias RegisterIdentity(BindingFragments fragments)
     {
-        var identity = Alias("Identity<>", "T", fragments.Types, null);
+        var identity = Alias("Identity<>", "type Identity = T;", fragments.Types, null);
         identity.TypeParametersList.Add(new TypeParameter("T", 0, identity.Scope, identity));
         fragments.Register(identity);
         return identity;
     }
 
-    private static TypeReferenceNode ThroughIdentity(SingleTypeRefNode argument)
+    private static TypeReferenceNode TypeReference(string text)
     {
-        return new TypeReferenceNode
-        {
-            First = new NamedSingleTypeRefSingleTypeRefNode
-            {
-                Name = Name("Identity"),
-                TypeArgs = new TypeArgumentListNode
-                {
-                    TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = argument } },
-                },
-            },
-        };
+        return ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeReference);
     }
 
     private static BodyTypeTypeDeclarationNode Body(string name, string? baseName = null)
     {
-        var body = new TypeBodyDeclarationNode { Name = Token(name), Keyword = new ClassKeywordTypeKeywordNode() };
-        if(baseName is not null)
-        {
-            var baseList = new BaseListNode { First = new BaseTypeRefNode { Name = Name(baseName) } };
-            body.BaseClause = baseList;
-            body.BaseList = baseList;
-        }
-
-        return new BodyTypeTypeDeclarationNode { TypeBody = body };
+        var baseClause = baseName is null ? "" : $" : {baseName}";
+        return Assert.IsType<BodyTypeTypeDeclarationNode>(
+            ParsedSyntax.Parse($"class {name}{baseClause} {{ }}", MistParser.WithPositions.ParseTypeDeclaration));
     }
 
-    private static TypeAlias Alias(string name, string target, Scope scope, MistType? declaringType, TypeArgumentListNode? arguments = null)
+    private static TypeAlias Alias(string name, string text, Scope scope, MistType? declaringType)
     {
-        var declaration = new TypeAliasDeclarationNode
-        {
-            Type = new RefinableTypeExpressionNode
-            {
-                First = new RefinableSingleTypeExprNode
-                {
-                    Type = new NamedSingleTypeRefSingleTypeRefNode { Name = Name(target), TypeArgs = arguments },
-                },
-            },
-        };
+        var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeAliasDeclaration);
         return new TypeAlias(name, "Probe", scope, declaringType, declaration);
     }
 

@@ -70,7 +70,7 @@ public sealed class FlagReadAnalysisTests
     [InlineData("maybe", "MIST0157")]
     public void TheIndexHasToBeAValueOfTheReceiversEnum(string index, string? refusal)
     {
-        var read = f.Bind(FlagsFragments.Local("read", FlagsFragments.Index(FlagsFragments.Local(index))));
+        var read = f.Bind(ParsedSyntax.Expression($"read[{index}]"));
 
         var findings = f.Built.Analyze(new AssignabilityAnalyzer(), read);
 

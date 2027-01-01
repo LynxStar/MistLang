@@ -1,18 +1,23 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-public class GenericBox<T> : IGenericContainer<T>
+internal class BoxExample
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private T item;
-
-    public GenericBox(T item)
+    public static IGenericContainer_Of_Int32 Create()
     {
-        MistǀReceiver<T>.Rebind(ref this.item, item);
+        return ((IGenericContainer_Of_Int32)new GenericBox_Of_Int32(42));
     }
+}
 
-    public T GetItem()
+#nullable enable annotations
+namespace Snippet;
+public class GenericBox_Of_Int32 : IGenericContainer_Of_Int32
+{
+    private int item;
+    public GenericBox_Of_Int32(int item)
+    {
+        this.item = item;
+    }
+    public int GetItem()
     {
         return this.item;
     }

@@ -1,8 +1,7 @@
-using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
+using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Refinements;
@@ -14,43 +13,41 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// </summary>
 internal static class UnseenWrites
 {
-    public static readonly IReadOnlySet<object> None = new HashSet<object>();
+    public static readonly IReadOnlySet<object> None = ImmutableHashSet<object>.Empty;
 
-    public static IReadOnlySet<object> Of(object root, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
+    public static IReadOnlySet<object> Of(object root, CompoundAssignments compounds)
+    {
+        return Of(NestedBodies.Of(root, compounds));
+    }
+
+    public static IReadOnlySet<object> Of(NestedBodies nested, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
     {
         var unseen = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
-        foreach(var node in BodyWalker.DescendantsAndSelf(root))
+        foreach(var capture in nested.Scopes)
+        {
+            unseen.UnionWith(writes is null ? capture.Writes : capture.Captured(capture.Inside.SelectMany(site => writes.GetValueOrDefault(site) ?? [])));
+        }
+
+        foreach(var node in nested.Nodes)
         {
             switch(node)
             {
-                case LambdaExpression lambda:
-                    AddCapturedWrites(unseen, lambda.Parameters, Captures.Inside(lambda), writes);
-                    break;
-
-                case LocalFunctionStatement function:
-                    AddCapturedWrites(unseen, function.Parameters, Captures.Inside(function), writes);
-                    break;
-
-                case AsyncBlockExpression block:
-                    AddCapturedWrites(unseen, [], BodyWalker.DescendantsAndSelf(block.Body).ToList(), writes);
-                    break;
-
                 case Expression { Type: var type } built and (InvocationExpression or NewExpression) when RefStructs.Is(type):
-                    unseen.UnionWith(BodyHolders.Places(built).Select(Referenced).OfType<object>());
+                    unseen.UnionWith(WriteEffects.Referents(built).Select(Referenced).OfType<object>());
                     break;
 
                 case InvocationExpression call:
-                    AddByRef(unseen, call.Arguments, call.Parameters);
+                    AddByRef(unseen, call);
                     break;
 
                 case NewExpression creation:
-                    AddByRef(unseen, creation.Arguments, creation.Constructor?.ParametersList);
+                    AddByRef(unseen, creation);
                     break;
 
-                case RefRebindStatement { Local: { } local } rebind:
+                case RefRebindStatement when SourceBinding.Of(node) is { Local: var local } rebind:
                     _ = unseen.Add(local);
-                    var locations = BodyHolders.ReturnsRef(rebind.Source) ? BodyHolders.Places(rebind.Source) : [rebind.Source];
+                    var locations = BodyHolders.ReturnsRef(rebind.Source) ? WriteEffects.Referents(rebind.Source) : [rebind.Source];
                     unseen.UnionWith(locations.Select(Referenced).OfType<object>());
 
                     break;
@@ -58,7 +55,7 @@ internal static class UnseenWrites
                 case LocalDeclarationStatement { Local: { IsRef: true } alias, Initializer: var aliased } when BodyHolders.Named(aliased) is null:
                     if(aliased is not null && BodyHolders.ReturnsRef(aliased))
                     {
-                        unseen.UnionWith(BodyHolders.Places(aliased).Where(place => BodyHolders.Named(place) is null).Select(Referenced).OfType<object>());
+                        unseen.UnionWith(WriteEffects.Referents(aliased).Where(place => BodyHolders.Named(place) is null).Select(Referenced).OfType<object>());
                         break;
                     }
 
@@ -75,51 +72,11 @@ internal static class UnseenWrites
         return unseen;
     }
 
-    private static void AddCapturedWrites(
-        HashSet<object> unseen, IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? writes)
+    private static void AddByRef(HashSet<object> unseen, Expression site)
     {
-        unseen.UnionWith(CapturedWrites(Captures.OwnNames(parameters, inside), inside, writes));
-    }
-
-    public static IEnumerable<object> CapturedWrites(HashSet<LocalVariable> own, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
-    {
-        var targets = writes is null
-            ? inside.SelectMany(node => Stores(node).Select(store => store.Target))
-            : inside.SelectMany(node => writes.GetValueOrDefault(node) ?? []);
-
-        return targets.Select(Referenced).OfType<object>().Where(written => written is not LocalVariable local || !own.Contains(local));
-    }
-
-    public static IEnumerable<(Expression Target, Expression? Value)> Stores(object node)
-    {
-        return node switch
+        foreach(var source in WriteEffects.Writable(site))
         {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(store => (store.Target, (Expression?)store.Value)),
-            CompoundAssignmentExpression compound => [(compound.Target, CompoundAssignments.LongForm(compound).Value)],
-            SwapExpression or ReplaceExpression => Exchanges.Stores(node).Select(store => (store.Target, (Expression?)store.Value)),
-            LocalDeclarationStatement { Local.IsRef: true, Initializer: { } initializer } => [(initializer, null)],
-            RefRebindStatement { Local: not null } rebind => [(rebind.Source, null)],
-            Expression expression => ByRef(expression).Select(target => (target, (Expression?)null)),
-            _ => [],
-        };
-    }
-
-    private static IEnumerable<Expression> ByRef(Expression node)
-    {
-        if(BodyHolders.ReturnsRef(node) || RefStructs.Is(node.Type))
-        {
-            return BodyHolders.Places(node);
-        }
-
-        var (arguments, parameters) = BodyHolders.Arguments(node);
-        return (arguments ?? []).Where((_, i) => parameters is not null && i < parameters.Count && parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out);
-    }
-
-    private static void AddByRef(HashSet<object> unseen, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
-    {
-        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
-        {
-            if(parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out && BodyHolders.Named(arguments[i]) is null && Referenced(arguments[i]) is { } passed)
+            if(BodyHolders.Named(source) is null && Referenced(source) is { } passed)
             {
                 _ = unseen.Add(passed);
             }
@@ -128,12 +85,6 @@ internal static class UnseenWrites
 
     private static object? Referenced(Expression? expression)
     {
-        return expression switch
-        {
-            LocalReferenceExpression local => local.Local,
-            FieldReferenceExpression field => field.Field,
-            MemberAccessExpression { Member: FieldResult field, Receiver: var receiver } => TupleStorage.PositionalField(receiver.Type, field.Field),
-            _ => null,
-        };
+        return SourcePlace.Of(expression).Referenced;
     }
 }

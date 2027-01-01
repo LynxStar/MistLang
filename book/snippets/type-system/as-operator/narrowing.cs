@@ -1,53 +1,53 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Animal
-{
-    public string Name;
-
-    public Animal(string name)
-    {
-        this.Name = "";
-        this.Name = name;
-    }
-}
-
-public class Dog : Animal
-{
-    public string Breed;
-
-    public Dog(string name, string breed) : base(name)
-    {
-        this.Breed = "";
-        this.Breed = breed;
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        Animal animal = new Dog("Fido", "Beagle");
-        Dog? maybeDog = (animal as Dog);
+        Animal animal = ((Animal)new Dog("Fido", "Beagle"));
+        Animal t2 = animal;
+        Dog t3 = default(Dog);
+        if ((((object)t2) is Dog))
         {
-            if (maybeDog is Dog d)
+            t3 = ((Dog)((object)t2));
+        }
+        Dog maybeDog = t3;
+        Dog d = default(Dog);
+        {
+            Dog t7 = maybeDog;
+            bool t8 = (t7 is not null);
+            if (t8)
             {
-                System.Console.WriteLine($"Got a dog: {d.Breed}");
+                d = t7;
+                Console.WriteLine(("Got a dog: " + d.Breed));
             }
             else
             {
-                System.Console.WriteLine("Not a dog");
+                Console.WriteLine("Not a dog");
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Animal
+{
+    public string Name;
+    public Animal(string name)
     {
+        this.Name = name;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public class Dog : Animal
+{
+    public string Breed;
+    public Dog(string name, string breed) : base(name)
     {
-        return new Program();
+        this.Breed = breed;
     }
 }

@@ -27,7 +27,7 @@ public sealed class LentTemporaryTests
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(1), f.Token);
         var statement = Run(use == "receiver" ? f.CallOn(replace, conditional: false) : f.Call(f.Peek, replace));
 
-        Assert.Contains(replace, LentValues.Once(statement));
+        Assert.Contains(replace, LentValues.Once(new FlowGraphs(), statement));
     }
 
     [Theory]
@@ -41,7 +41,7 @@ public sealed class LentTemporaryTests
         var callee = new Method("Glance", f.Void, [new Parameter("items", type, new ParameterModifier(false, false, ownership))], new MemberModifiers { IsStatic = true })
         { DeclaringType = f.Sink };
 
-        Assert.Equal(lent ? [array] : [], LentValues.Of(f.Call(callee, array)).Select(item => item.Value));
+        Assert.Equal(lent ? [array] : [], LentValues.Of(new FlowGraphs(), f.Call(callee, array)).Select(item => item.Value));
     }
 
     [Theory]
@@ -58,7 +58,7 @@ public sealed class LentTemporaryTests
         var fresh = f.New(1);
         var argument = Wrapping(made, fresh, shapes);
 
-        Assert.Equal(lent ? [fresh] : [], LentValues.Of(f.Call(Reading(argument.Type, ownership), argument)).Select(item => item.Value));
+        Assert.Equal(lent ? [fresh] : [], LentValues.Of(new FlowGraphs(), f.Call(Reading(argument.Type, ownership), argument)).Select(item => item.Value));
     }
 
     [Theory]
@@ -71,7 +71,7 @@ public sealed class LentTemporaryTests
         var shapes = new ResultModel();
         var argument = Wrapping(made, Ref(f.Local("named")), shapes);
 
-        Assert.Empty(LentValues.Of(f.Call(Reading(argument.Type, OwnershipKind.Frozen), argument)));
+        Assert.Empty(LentValues.Of(new FlowGraphs(), f.Call(Reading(argument.Type, OwnershipKind.Frozen), argument)));
     }
 
     [Fact]
@@ -82,8 +82,8 @@ public sealed class LentTemporaryTests
         var declaration = Declare(local, made);
         var tiers = new LocalTiers(asked => ReferenceEquals(asked, local) ? Holder.Borrowed : null, _ => null);
 
-        Assert.Same(made, Assert.Single(LentValues.Once(declaration, tiers)));
-        Assert.Empty(LentValues.Once(declaration, LocalTiers.Declared));
+        Assert.Same(made, Assert.Single(LentValues.Once(new FlowGraphs(), declaration, tiers)));
+        Assert.Empty(LentValues.Once(new FlowGraphs(), declaration, LocalTiers.Declared));
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class LentTemporaryTests
     {
         var made = f.New(1);
 
-        Assert.DoesNotContain(made, LentValues.Once(Run(DropOf(made))));
+        Assert.DoesNotContain(made, LentValues.Once(new FlowGraphs(), Run(DropOf(made))));
     }
 
     [Fact]
@@ -100,8 +100,8 @@ public sealed class LentTemporaryTests
         var made = f.New(1);
         var call = CallOn(made, new Method("Close", f.Void, [], default) { DeclaringType = f.Token, DeclaredThisTier = ThisTier.Owned });
 
-        Assert.Empty(LentValues.HeldReceiver(call));
-        Assert.DoesNotContain(made, LentValues.Once(Run(call)));
+        Assert.Empty(LentValues.HeldReceiver(new FlowGraphs(), call));
+        Assert.DoesNotContain(made, LentValues.Once(new FlowGraphs(), Run(call)));
     }
 
     [Fact]
@@ -114,8 +114,8 @@ public sealed class LentTemporaryTests
             new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
         var call = CallOn(made, finish);
 
-        Assert.Empty(LentValues.HeldReceiver(call, signatures));
-        Assert.Same(made, Assert.Single(LentValues.HeldReceiver(call, Signatures.Empty)));
+        Assert.Empty(LentValues.HeldReceiver(new FlowGraphs(), call, signatures));
+        Assert.Same(made, Assert.Single(LentValues.HeldReceiver(new FlowGraphs(), call, Signatures.Empty)));
     }
 
     [Theory]
@@ -127,7 +127,7 @@ public sealed class LentTemporaryTests
         var field = new Field("Payload", f.Int32, default, default) { DeclaringType = f.Token };
         var read = new MemberAccessExpression(HandBuiltModel.Node(), made, field.Name, field.Type, member: new FieldResult(field, f.Token, [])) { MovesReceiver = moves };
 
-        Assert.Equal(moves ? [] : [made], LentValues.HeldReceiver(read));
+        Assert.Equal(moves ? [] : [made], LentValues.HeldReceiver(new FlowGraphs(), read));
     }
 
     [Theory]
@@ -156,8 +156,8 @@ public sealed class LentTemporaryTests
             _ => new TupleDeconstructionStatement([f.Local("a", f.Int32), f.Local("b", f.Int32)], f.Tuple(call, HandBuiltModel.Literal(f.Int32, 2))),
         };
 
-        Assert.Contains(made, LentValues.Once(statement));
-        Assert.Contains(made, LentValues.HeldReceivers(statement));
+        Assert.Contains(made, LentValues.Once(new FlowGraphs(), statement));
+        Assert.Contains(made, LentValues.HeldReceivers(new FlowGraphs(), statement));
     }
 
     [Theory]
@@ -169,8 +169,8 @@ public sealed class LentTemporaryTests
         var initializer = Run(role == "receiver" ? f.CallOn(made, conditional: false) : f.Call(f.Peek, made));
         var loop = new ForStatement(initializer, HandBuiltModel.Literal(f.Boolean, false), null, HandBuiltModel.Block());
 
-        Assert.Same(made, Assert.Single(LentValues.Once(initializer)));
-        Assert.Empty(LentValues.Once(loop));
+        Assert.Same(made, Assert.Single(LentValues.Once(new FlowGraphs(), initializer)));
+        Assert.Empty(LentValues.Once(new FlowGraphs(), loop));
     }
 
     [Theory]
@@ -203,8 +203,8 @@ public sealed class LentTemporaryTests
             _ => f.CallOn(holder, conditional: false),
         };
 
-        Assert.Equal(held, LentValues.InitializerReceivers(initializer).Contains(holder));
-        Assert.Equal(held, LentValues.Initializing(initializer).Contains(holder));
+        Assert.Equal(held, LentValues.InitializerReceivers(new FlowGraphs(), initializer).Contains(holder));
+        Assert.Equal(held, LentValues.Initializing(new FlowGraphs(), initializer).Contains(holder));
     }
 
     [Fact]
@@ -214,8 +214,8 @@ public sealed class LentTemporaryTests
         var lent = f.New(2);
         var condition = new BinaryExpression(HandBuiltModel.Node(), f.CallOn(receiver, conditional: false), BinaryOperatorKind.LogicalAnd, f.Call(f.Peek, lent), f.Boolean);
 
-        Assert.Equal([receiver], LentValues.Receivers(condition));
-        Assert.Contains(lent, LentValues.Within(condition));
+        Assert.Equal([receiver], LentValues.Receivers(new FlowGraphs(), condition));
+        Assert.Contains(lent, LentValues.Within(new FlowGraphs(), condition));
     }
 
     [Fact]
@@ -224,8 +224,8 @@ public sealed class LentTemporaryTests
         var made = f.New(1);
         var lifted = new AsyncExpression(HandBuiltModel.Node(), f.CallOn(made, conditional: false), f.Task, isLift: true);
 
-        Assert.DoesNotContain(made, LentValues.Within(lifted));
-        Assert.Empty(LentValues.HeldReceivers(Run(lifted)));
+        Assert.DoesNotContain(made, LentValues.Within(new FlowGraphs(), lifted));
+        Assert.Empty(LentValues.HeldReceivers(new FlowGraphs(), Run(lifted)));
     }
 
     [Theory]
@@ -243,7 +243,7 @@ public sealed class LentTemporaryTests
         var bump = new Method("Bump", f.Int32, [], default) { DeclaringType = type };
         var initializer = CallOn(receiver, bump);
 
-        var held = LentValues.Initializing(initializer);
+        var held = LentValues.Initializing(new FlowGraphs(), initializer);
 
         if(fresh)
         {
@@ -264,8 +264,8 @@ public sealed class LentTemporaryTests
         var made = Fresh(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear));
         var read = ReadAt(made, isRef: false);
 
-        Assert.Equal([made], LentValues.HeldReceiver(read));
-        Assert.Equal([made], LentValues.InitializerReceivers(read));
+        Assert.Equal([made], LentValues.HeldReceiver(new FlowGraphs(), read));
+        Assert.Equal([made], LentValues.InitializerReceivers(new FlowGraphs(), read));
     }
 
     [Fact]
@@ -274,8 +274,8 @@ public sealed class LentTemporaryTests
         var made = f.New(1);
         var read = ReadAt(made, isRef: true);
 
-        Assert.Equal([made], LentValues.HeldReceiver(read));
-        Assert.Empty(LentValues.InitializerReceivers(read));
+        Assert.Equal([made], LentValues.HeldReceiver(new FlowGraphs(), read));
+        Assert.Empty(LentValues.InitializerReceivers(new FlowGraphs(), read));
     }
 
     [Theory]
@@ -290,8 +290,8 @@ public sealed class LentTemporaryTests
         var started = CallOn(made, new Method("Start", tasks.Task, [], default) { DeclaringType = (MemberType)type });
         Expression initializer = awaited ? tasks.Await(started) : started;
 
-        Assert.Equal(held ? [made] : [], LentValues.InitializerReceivers(initializer));
-        Assert.Equal(held ? [made] : [], LentValues.Initializing(initializer));
+        Assert.Equal(held ? [made] : [], LentValues.InitializerReceivers(new FlowGraphs(), initializer));
+        Assert.Equal(held ? [made] : [], LentValues.Initializing(new FlowGraphs(), initializer));
     }
 
     private IndexExpression ReadAt(Expression receiver, bool isRef)
@@ -333,10 +333,10 @@ public sealed class LentTemporaryTests
         var body = shape == "var t or, read" ? HandBuiltModel.Block(Run(f.Call(f.Peek, Ref(local)))) : HandBuiltModel.Block();
         Statement loop = isFor ? new ForStatement(null, condition, null, body) : new WhileStatement(condition, body);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(loop));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(loop));
 
         Assert.Equal(owned, plan.Bound(loop).Any(lifetime => ReferenceEquals(lifetime.Site.Binding, local)));
-        Assert.Equal(!owned, LentValues.Repeated(loop).Contains(made));
+        Assert.Equal(!owned, LentValues.Repeated(new FlowGraphs(), loop).Contains(made));
 
         UnaryExpression not(Expression operand)
         {

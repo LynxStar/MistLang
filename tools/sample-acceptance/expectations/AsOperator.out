@@ -16,4 +16,6 @@
   unknown->int failed: void
 --- Compose with ?? ---
   fallback: Default, Unknown
+  breed through union: Beagle, none
+  length 3=True length 2=False cast absent=True
 Done!

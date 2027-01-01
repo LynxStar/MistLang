@@ -1,0 +1,61 @@
+using Standard;
+
+namespace AsyncDropChaining;
+
+public linear class PendingWrite
+{
+    int Id;
+
+    public PendingWrite(int id)
+    {
+        Id = id;
+    }
+
+    public Task<int> Drop()
+    {
+        Console.Write($"drop {Id}, ");
+        var id = Id;
+        return async ReturnCleanup.Flush(id);
+    }
+}
+
+public class ReturnCleanup
+{
+    public static async int Flush(int id)
+    {
+        await Task.Yield();
+        Console.Write($"flushed {id}, ");
+        return id;
+    }
+
+    static int Pick(int n)
+    {
+        var write = new PendingWrite(n);
+        if (n > 2)
+        {
+            Console.Write($"early {n}, ");
+            return 1;
+        }
+
+        Console.Write($"late {n}, ");
+        return 2;
+    }
+
+    static int Twice(int n)
+    {
+        var pending = async Flush(n);
+        return n * 2;
+    }
+
+    public static void Run()
+    {
+        Console.WriteLine($"picked {Pick(5)}");
+        Console.WriteLine($"picked {Pick(1)}");
+
+        var total = 0;
+        var add = (int n) => { total += Twice(n); };
+        add(4);
+        add(6);
+        Console.WriteLine($"total {total}");
+    }
+}

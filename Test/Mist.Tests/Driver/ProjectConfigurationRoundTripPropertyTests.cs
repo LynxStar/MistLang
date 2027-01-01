@@ -9,6 +9,7 @@ using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Driver;
 
+[Trait("Tier", "3")]
 public sealed class ProjectConfigurationRoundTripPropertyTests
 {
     private static Gen<string> GenProjectName()

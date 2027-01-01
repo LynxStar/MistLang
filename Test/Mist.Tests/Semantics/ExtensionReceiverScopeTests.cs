@@ -1,95 +1,76 @@
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-public sealed class ExtensionReceiverScopeTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class ExtensionReceiverScopeTests
 {
-    public ExtensionReceiverScopeTests()
-        : base("MistExtReceiver_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Greeting
-        {
-            public int Size;
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
-    private ImmutableArray<Diagnostic> Errors(string block)
-    {
-        return [.. BuildRun("var unused = 1;", block).Where(d => d.Severity == DiagnosticSeverity.Error)];
-    }
-
     [Fact]
     public void InstanceMember_SeesTheReceiver()
     {
-        Assert.Empty(Errors("""
-            extension(Greeting self)
-            {
-                public int Read()
-                {
-                    return self.Size;
-                }
-            }
-            """));
+        var f = new BindingFragments();
+
+        BindMethod(f, "public int Read() { return self.Size; }");
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    /// <summary>
-    /// The static rule FALLS OUT rather than being judged. MethodScope narrows an outward request to
-    /// static-only for a static member, and the receiver is instance state, so the scope simply does
-    /// not answer. No pass walks a finished body looking for this, which is what keeps it out of the
-    /// analysis phase.
-    /// </summary>
-    [Fact]
-    public void StaticMember_DoesNotSeeTheReceiver()
+    [Theory]
+    [InlineData("public static int Read() { return self.Size; }")]
+    [InlineData("public int Read() { return zzzNoSuchIdentifier; }")]
+    public void AnUnavailableNameInAnExtensionMethodIsReported(string declaration)
     {
-        var errors = Errors("""
-            extension(Greeting self)
-            {
-                public static int Read()
-                {
-                    return self.Size;
-                }
-            }
-            """);
+        var f = new BindingFragments();
 
-        var error = Assert.Single(errors);
-        Assert.Equal("MIST0296", error.Number.Value);
-    }
+        BindMethod(f, declaration);
 
-    [Fact]
-    public void UnknownIdentifierInABody_IsReported()
-    {
-        var errors = Errors("""
-            extension(Greeting self)
-            {
-                public int Read()
-                {
-                    return zzzNoSuchIdentifier;
-                }
-            }
-            """);
-
-        var error = Assert.Single(errors);
-        Assert.Equal("MIST0296", error.Number.Value);
+        Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray(), d => d.Severity == DiagnosticSeverity.Error).Number.Value);
     }
 
     [Fact]
     public void PropertyAccessorBody_IsBoundToo()
     {
-        var errors = Errors("""
-            extension(Greeting self)
-            {
-                public int Doubled => zzzNoSuchIdentifier;
-            }
-            """);
+        var f = new BindingFragments();
+        var block = Extension(f);
+        var declaration = ParsedSyntax.Parse("public int Doubled => zzzNoSuchIdentifier;", MistParser.WithPositions.ParsePropertyDeclaration);
+        var builder = new PropertyBuilder(f.Builder, f.Builder.Resolver, new AccessorBuilder(f.Builder));
+        builder.Resolve(declaration, block);
 
-        var error = Assert.Single(errors);
-        Assert.Equal("MIST0296", error.Number.Value);
+        MemberBinder.BindExtensions([block], f.Builder);
+
+        Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray(), d => d.Severity == DiagnosticSeverity.Error).Number.Value);
+    }
+
+    private static void BindMethod(BindingFragments f, string text)
+    {
+        var block = Extension(f);
+        var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseMethodDeclaration);
+        var resolver = f.Builder.Resolver;
+        var parameters = new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics);
+        var builder = new MethodBuilder(f.Builder, resolver, new DelegateResolver(f.Builder, parameters, resolver), new ConstraintResolver(f.Builder, resolver));
+        builder.Resolve(declaration, block);
+        _ = Assert.Single(block.MethodsList);
+
+        MemberBinder.BindExtensions([block], f.Builder);
+    }
+
+    private static ExtensionBlock Extension(BindingFragments f)
+    {
+        var greeting = HandBuiltModel.Class("Greeting");
+        greeting.FieldsList.Add(new Field("Size", f.Built.Type("Int32"), default, DeclarationFragments.Public) { DeclaringType = greeting });
+        var declaration = ParsedSyntax.Parse("extension(Greeting self) { }", MistParser.WithPositions.ParseExtensionBlockDeclaration);
+        return new ExtensionBlock("self", "Probe", new ExtensionScope(f.Types), declaration)
+        {
+            ResolvedReceiverType = greeting,
+            Receiver = new LocalVariable("self", greeting),
+        };
     }
 }

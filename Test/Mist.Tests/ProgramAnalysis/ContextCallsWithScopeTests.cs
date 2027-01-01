@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -26,6 +27,6 @@ public sealed class ContextCallsWithScopeTests
         var tiers = new LocalTiers(asked => ReferenceEquals(asked, alias) ? Enum.Parse<Holder>(inferred) : null, asked => ReferenceEquals(asked, scope) ? owns : null);
         var program = new AnalysisScope([], [new SourceRoot(body, null, MistAssembly.Synthetic, null)], [], []);
 
-        Assert.Equal(drops, new ContextCalls(program, f.Model.Interner, tiers).Sites.Count(site => ReferenceEquals(site.About, scope.Value)));
+        Assert.Equal(drops, new ContextCalls(new FlowGraphs(), program, f.Model.Interner, tiers).Sites.Count(site => ReferenceEquals(site.About, scope.Value)));
     }
 }

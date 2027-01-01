@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -253,7 +254,7 @@ public sealed class AnalysisTypeFactSnapshotTests
     {
         var bag = new DiagnosticBag();
         var context = fragment.Built.Context(new RefinementAnalyzer(), bag, types: fragment.Types);
-        RefinementContracts.Judge(context, concrete, new LiftedReturns());
+        RefinementContracts.Judge(context, concrete, new LiftedReturns(new FlowGraphs()));
         return bag.ToImmutableArray();
     }
 

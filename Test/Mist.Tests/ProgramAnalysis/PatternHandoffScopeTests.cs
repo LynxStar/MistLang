@@ -1,4 +1,6 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -21,7 +23,7 @@ public sealed class PatternHandoffScopeTests
         var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
         var test = Moving(Ref(source));
         var declaration = Declare(f.Local("matched", f.Boolean), test);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), declaration));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(source, f.New(1)), declaration));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(declaration)));
         Assert.Same(handoff, plan.Taken(test));
@@ -40,7 +42,7 @@ public sealed class PatternHandoffScopeTests
             : f.Selected(selection, f.New(1), f.New(2));
         var test = Moving(scrutinee);
         var branch = new IfStatement(test, HandBuiltModel.Block(), null);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(branch));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(branch));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.Same(scrutinee, handoff.Holder);
@@ -75,9 +77,14 @@ public sealed class PatternHandoffScopeTests
         var lastArm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, last) { MovesScrutinee = true }, null, HandBuiltModel.Literal(f.Int32, 3));
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, [firstArm, secondArm, lastArm], f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var body = HandBuiltModel.Block(Return(choice));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
+        var scope = BodyWalker.ScopeNodes(body).ToHashSet(ReferenceEqualityComparer.Instance);
 
         Assert.True(plan.HoldsScrutinee(choice));
+        var release = plan.MatchedReleases([choice], [], scope);
+        Assert.Same(scrutinee, Assert.Single(release.ByHolder).Key);
+        Assert.Equal([first, second, last], release.Alternatives.Select(path => path.Holder).OfType<LocalVariable>());
         foreach(var arm in choice.Arms)
         {
             var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(arm)));
@@ -85,6 +92,24 @@ public sealed class PatternHandoffScopeTests
             Assert.True(handoff.Temporary);
             Assert.Equal(arm.Guard is not null, handoff.Site.ResumesOnFailure);
             Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(handoff.Site.Binding));
+        }
+    }
+
+    [Fact]
+    public void NestedSwitchReleasesFollowHandoffsAcrossRepeatedHolders()
+    {
+        var result = HandBuiltModel.Literal(f.Int32, 1);
+        var inner = new SwitchExpression(HandBuiltModel.Node(), f.Call(f.Make), [arm("inner", result)], f.Int32);
+        var outer = new SwitchExpression(HandBuiltModel.Node(), f.Call(f.Make), [arm("first", inner, f.Condition()), arm("last", result)], f.Int32);
+        var body = HandBuiltModel.Block(Return(outer));
+
+        var exits = LocalLifetimes.ReleaseEffects(new FlowGraphs(), body, member: null);
+
+        Assert.Equal(["first", "matched temporary", "inner", "matched temporary", "last", "matched temporary"], exits.Select(exit => exit.Name));
+
+        SwitchArm arm(string name, Expression value, Expression? guard = null)
+        {
+            return new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, f.Local(name)), guard, value);
         }
     }
 
@@ -109,7 +134,7 @@ public sealed class PatternHandoffScopeTests
         arms.Add(new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, result));
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, arms, f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
 
         Assert.True(plan.HoldsScrutinee(choice));
         for(var i = 0; i < bindings.Length; i++)
@@ -142,7 +167,7 @@ public sealed class PatternHandoffScopeTests
         arms.Add(new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), union, null), null, result));
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, arms, f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
 
         Assert.True(plan.HoldsScrutinee(choice));
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(matched)));
@@ -173,7 +198,7 @@ public sealed class PatternHandoffScopeTests
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, result),
         ], f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, f.New(3)), Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(local, f.New(3)), Return(choice)));
 
         Assert.Equal(source != "local", plan.HoldsScrutinee(choice));
         Assert.Empty(plan.Handoffs);
@@ -193,7 +218,7 @@ public sealed class PatternHandoffScopeTests
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, HandBuiltModel.Literal(f.Int32, 0)),
         ], f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(outer)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(outer)));
 
         Assert.True(plan.HoldsScrutinee(outer));
         Assert.Null(plan.Taken(outer.Arms[0]));
@@ -249,7 +274,7 @@ public sealed class PatternHandoffScopeTests
         var discard = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, null), null, HandBuiltModel.Literal(f.Int32, 0));
         var outer = new SwitchExpression(HandBuiltModel.Node(), inner, [discard], f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(outer)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(outer)));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(matched)));
         Assert.Same(source, handoff.Holder);
@@ -279,7 +304,7 @@ public sealed class PatternHandoffScopeTests
         arms.Add(discard);
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, arms, f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(first)));
         Assert.Same(handoff, plan.Taken(first));
@@ -306,7 +331,7 @@ public sealed class PatternHandoffScopeTests
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), union, null), null, result),
         ], f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(last)));
         Assert.Same(scrutinee, handoff.Holder);
@@ -333,7 +358,7 @@ public sealed class PatternHandoffScopeTests
         var lastArm = new SwitchArm(HandBuiltModel.Node(), lastPattern, null, HandBuiltModel.Literal(f.Int32, 3));
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, [firstArm, secondArm, lastArm], f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
 
         Assert.True(plan.HoldsScrutinee(choice));
         Assert.Null(plan.Taken(firstArm));
@@ -378,7 +403,7 @@ public sealed class PatternHandoffScopeTests
             new SwitchArm(HandBuiltModel.Node(), lastPattern, null, HandBuiltModel.Literal(f.Int32, 3)),
         ], f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
 
         Assert.True(plan.HoldsScrutinee(choice));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(otherHeld));
@@ -398,7 +423,7 @@ public sealed class PatternHandoffScopeTests
         var lastArm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, last), null, HandBuiltModel.Literal(f.Int32, 2));
         var choice = new SwitchExpression(HandBuiltModel.Node(), inner, [firstArm, lastArm], f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
 
         Assert.True(plan.HoldsScrutinee(choice));
         Assert.Same(inner, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(firstArm))).Holder);
@@ -428,7 +453,7 @@ public sealed class PatternHandoffScopeTests
         var lastArm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, last) { MovesScrutinee = true }, null, HandBuiltModel.Literal(f.Int32, 2));
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, [firstArm, lastArm], f.Int32);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(firstArm)));
         Assert.Same(scrutinee, handoff.Holder);

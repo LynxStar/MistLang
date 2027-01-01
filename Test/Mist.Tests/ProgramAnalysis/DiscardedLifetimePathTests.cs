@@ -28,7 +28,7 @@ public sealed class DiscardedLifetimePathTests
             _ => f.New(3),
         };
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(discarded)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(discarded)));
 
         Assert.True(plan.EndsAtStatement(discarded));
     }
@@ -40,7 +40,7 @@ public sealed class DiscardedLifetimePathTests
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(slot), f.New(1), f.Token);
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], replace, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Void));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("reset", lambda.Type), lambda)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(f.Local("reset", lambda.Type), lambda)));
 
         Assert.True(plan.EndsAtStatement(replace));
     }
@@ -51,7 +51,7 @@ public sealed class DiscardedLifetimePathTests
         var first = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(1), f.Token);
         var second = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(2), f.Token);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(f.Selected("switch", first, second))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(f.Selected("switch", first, second))));
 
         Assert.True(plan.EndsAtStatement(first));
         Assert.True(plan.EndsAtStatement(second));

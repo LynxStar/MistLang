@@ -297,10 +297,11 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     same-type operator compares its own fields, including inherited fields, without converting the whole
     value to a base. It also takes precedence over declared wider or optional overloads: those remain callable
     for operands matching their signatures. A declared exact same-type operator takes precedence over the
-    generated operator. This rule follows Requirements 8.1 and 8.3. A declared operator whose result is
-    not Boolean does not stop unused codec code compiling: comparing that component throws
-    `InvalidCastException`, as the previous reflection comparison does when it casts the result to Boolean.
-    This preserves read/write-only programs containing `SqlInt32` or a Mist operator returning a number.
+    generated operator. This rule follows Requirements 8.1 and 8.3. Where the operator selected for a
+    component does not return Boolean, as `SqlInt32`'s does not, Stage 5 refuses `==` and `!=` on the packed
+    struct at the comparison with `MIST0732`. That holds at any depth the generated comparison reaches, and for
+    what the program closes a type parameter with. A struct inside whose own `==` returns Boolean is not
+    looked into. The declaration stays valid, so a program that only reads and writes such a component compiles.
     Operators taking `Object` retain C#'s boxing cost; direct typed field equality does not add boxing.
 
 34. **Pack projections select aggregate storage.** A projection uses its recorded aggregate field and

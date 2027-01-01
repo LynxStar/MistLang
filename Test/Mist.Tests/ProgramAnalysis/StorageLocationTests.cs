@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -115,9 +116,9 @@ public sealed class StorageLocationTests
         };
         var property = new Property("Slot", Integer, modifiers);
 
-        Assert.Equal(expected, StorageLocations.ReturnedReference(PropertyOf(Local(HandBuiltModel.Class("Holder")), property)));
-        Assert.Equal(expected, StorageLocations.ReturnedReference(new PropertyReferenceExpression(HandBuiltModel.Node(), property)));
-        Assert.Equal(expected is null ? null : "this[]", StorageLocations.ReturnedReference(IndexedBy(modifiers)));
+        Assert.Equal(expected, SourcePlace.Of(PropertyOf(Local(HandBuiltModel.Class("Holder")), property)).WriteThrough);
+        Assert.Equal(expected, SourcePlace.Of(new PropertyReferenceExpression(HandBuiltModel.Node(), property)).WriteThrough);
+        Assert.Equal(expected is null ? null : "this[]", SourcePlace.Of(IndexedBy(modifiers)).WriteThrough);
     }
 
     [Theory]

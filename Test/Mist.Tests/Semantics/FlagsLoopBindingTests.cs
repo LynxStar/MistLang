@@ -59,9 +59,8 @@ public sealed class FlagsLoopBindingTests
         f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), many, f.Diagnostics);
         _ = f.Local("one", access);
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(
-            BindingFragments.Identifier("Many"),
-            new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("one"))) }));
+        var syntax = ParsedSyntax.Postfix("Many(one)");
+        var call = Assert.IsType<InvocationExpression>(f.Bind(syntax.Target, [.. syntax.Suffix]));
 
         Assert.Same(many, call.Method);
         Assert.Same(access, Assert.Single(call.Arguments).Type);
@@ -83,13 +82,7 @@ public sealed class FlagsLoopBindingTests
     private ForEachStatement Bind(IMistType collection, string? written)
     {
         _ = f.Local("held", collection);
-        var name = BindingFragments.Token("one");
-        var source = BindingFragments.Expression(BindingFragments.Identifier("held"));
-        var body = new BlockNode { Statements = [] };
-        ForeachStatementNode loop = written is null
-            ? new VarForeachForeachStatementNode { Name = name, Collection = source, Body = body }
-            : new TypedForeachForeachStatementNode { Type = BindingFragments.TypeName(written), Name = name, Collection = source, Body = body };
-
-        return Assert.IsType<ForEachStatement>(StatementBinder.BindStatement(new ForeachStatementStatementNode { ForeachStatement = loop }, f.Binding, f.Builder));
+        var syntax = ParsedSyntax.Statement($"foreach ({written ?? "var"} one in held) {{ }}");
+        return Assert.IsType<ForEachStatement>(StatementBinder.BindStatement(syntax, f.Binding, f.Builder));
     }
 }

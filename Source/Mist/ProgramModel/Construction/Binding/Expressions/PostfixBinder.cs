@@ -52,9 +52,8 @@ internal static partial class PostfixBinder
         // A group is born inside this walk, so this is the last point that still knows one went
         // unconsumed -- unless an enclosing call has yet to choose the overload that would consume it,
         // which is what the context's settled postfix says: this one, or the one inside these
-        // parentheses, the only way a group can leave a nested postfix unconverted. Left to the emitter it
-        // would surface as MethodGroupReachedEmission, which blames the compiler for what is a gap in the
-        // frontend.
+        // parentheses, the only way a group can leave a nested postfix unconverted. Emission has no
+        // representation for a group.
         if(result is MethodGroupExpression group)
         {
             if(group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
@@ -82,8 +81,7 @@ internal static partial class PostfixBinder
 
     /// <summary>
     /// A call that states its type arguments on an UNQUALIFIED name, which the grammar makes a
-    /// primary rather than a postfix suffix. The same group, the same arguments and the same
-    /// selection as the qualified form; only the shape reaching the binder differs.
+    /// primary rather than a postfix suffix.
     /// </summary>
     internal static Expression BindGenericInvocation(
         GenericInvocationExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
@@ -216,7 +214,7 @@ internal static partial class PostfixBinder
         }
 
         return ExtensionFallback.Bind(
-            node, group, arguments, ctx, context, answering => BindMethodInvocation(node, receiver, answering, arguments, typeArguments, ctx, context, isImplicit, captures));
+            node, group, arguments, ctx, context, (answering, child, builder) => BindMethodInvocation(node, receiver, answering, arguments, typeArguments, child, builder, isImplicit, captures));
     }
 
     private static Expression BindMethodInvocation(
@@ -250,7 +248,8 @@ internal static partial class PostfixBinder
             var selection = OverloadResolution.Select(
                 group.Candidates, tried, group.ReceiverConstructed, typeArguments, interner,
                 writtenRef, group.Paths, new LambdaTrials(ctx, context, group.Candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context),
-                context.Resolver.ConstructTask, statedFor, captured, sourceReceiver, retypesArrays: retypesArrays, callerConditions: group.CallerConditions);
+                context.Resolver.ConstructTask, statedFor, captured, sourceReceiver, retypesArrays: retypesArrays, callerConditions: group.CallerConditions,
+                readsEnums: !ctx.Enums.IsWithheld);
             inferred.Add(selection, captured);
             return selection;
         });
@@ -276,7 +275,7 @@ internal static partial class PostfixBinder
         var inferredCaptures = slots.CapturesOf(selected);
         var defaultClosing = selected.DefaultClosing;
         selected = selected.DefaultDeclaration ?? selected.ConstraintDeclaration ?? selected;
-        bound = ArgumentBinder.Settle(bound, selected.ParametersList, choice.Substitution, ctx, context);
+        bound = ArgumentBinder.Settle(bound, choice.Form, choice.Substitution, ctx, context);
 
         var declaredReturn = ClrInboundLifting.Close(
             selected.Modifiers,
@@ -298,8 +297,7 @@ internal static partial class PostfixBinder
             return conversion;
         }
 
-        // The receiver's type arguments are already spelled in the receiver expression, and
-        // repeating them on the member would be C# for something else entirely.
+        // The method's own only: the receiver's are already spelled in the receiver expression.
         var methodTypeArguments = selected.TypeParametersList
             .ConvertAll(parameter => choice.Substitution.Apply(parameter, interner));
 
@@ -316,7 +314,7 @@ internal static partial class PostfixBinder
         parameterTypes = ClrInboundLifting.Parameters(
             selected.ParametersList, parameterTypes, bound, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
         var placed = OwnedProvenance.AtParameters(
-            context.ProgramModel.Clones, ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner, (ctx.Scope, context)), selected.ParametersList);
+            context.ProgramModel.Clones, ImplicitConversions.AtParameters(bound, choice.Form, interner, (ctx.Scope, context)), selected.ParametersList);
         (returnType, var lengths) = ReturnLengths.Close(returnType, placed, selected, arguments?.GetAllExpressions() ?? [], context);
 
         var callee = group.Receiver is null
@@ -328,7 +326,7 @@ internal static partial class PostfixBinder
 
         context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, selected);
 
-        var invocation = new InvocationExpression(node, callee, placed, returnType, selected, parameterTypes)
+        var invocation = new InvocationExpression(node, callee, placed, returnType, selected, parameterTypes, choice.Form)
         {
             ReceiverPath = receiverPath,
             CatchAdapter = catchAdapter,
@@ -346,13 +344,9 @@ internal static partial class PostfixBinder
 
     /// <summary>
     /// A task-returning call in a SYNC context yields its result, with the drop supplied here. The
-    /// same call in an async context yields the task and the author drops it, which is the whole of
-    /// the difference between the two contexts.
-    /// <para>
-    /// Keyed on the call's TYPE rather than on the callee being declared async, so a method returning
-    /// a task it built itself reads the same as one the transform wrapped -- there is no way to tell
-    /// them apart at the call site, and no reason to.
-    /// </para>
+    /// same call in an async context yields the task and the author drops it. Callers key on the call's
+    /// TYPE rather than on the callee being declared async, since a method returning a task it built
+    /// itself cannot be told apart at the call site.
     /// </summary>
     private static Expression AutoDrop(
         InvocationExpression invocation, BindingContext ctx, BuilderContext context)
@@ -404,9 +398,8 @@ internal static partial class PostfixBinder
     /// <summary>
     /// Binds <c>receiver?.member</c>: the member is looked up on the receiver's non-void
     /// PORTION rather than its type, and the result is lifted back to optional, since the
-    /// receiver's absence short-circuits into the result. A non-optional receiver projects to
-    /// itself and binds as if the access were unconditional -- reporting that misuse is an
-    /// analyzer's, as nothing stops the model building.
+    /// receiver's absence short-circuits into the result. A receiver that does not admit the
+    /// access is left with an error type, unreported: that misuse is an analyzer's to report.
     /// </summary>
     private static Expression BindConditionalAccessCore(
         Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)
@@ -541,6 +534,11 @@ internal static partial class PostfixBinder
         if(found is TypeResult { Type: DeclaredType nested } typeResult)
         {
             context.ProgramModel.TypeNamings.Record(nested, ctx.Scope, node);
+            if(nested is TypeAlias { IsFailed: true })
+            {
+                return new ErrorExpression(node);
+            }
+
             var carried = receiver is TypeReferenceExpression
                 ? TypeSubstitution
                     .ForPath(constructed, typeResult.BaseConstructions, context.ProgramModel.TypeInterner)
@@ -593,6 +591,7 @@ internal static partial class PostfixBinder
 
         return result switch
         {
+            TypeResult { Type: TypeAlias { IsFailed: true } } => new ErrorExpression(node),
             TypeResult type => new TypeReferenceExpression(node, type.Type),
             NamespaceResult ns => new NamespaceReferenceExpression(node, ns.NamespaceName),
             _ => ReportUnresolvedQualification(node, $"{namespaceRef.NamespaceName}.{memberName}", context),

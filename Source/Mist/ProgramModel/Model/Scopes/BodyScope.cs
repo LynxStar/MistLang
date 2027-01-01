@@ -12,29 +12,123 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// not where staticness lives: a body can be many blocks deep and the request must narrow exactly once
 /// on the way out, which is the <see cref="MethodScope"/> above it.
 /// </summary>
-internal sealed class BodyScope(Scope parent) : Scope(parent)
+internal sealed class BodyScope : Scope
 {
-    private readonly Dictionary<string, LocalVariable> locals = [];
+    private readonly BodyScope? source;
+    private readonly Changes? changes;
+    private State? state;
 
-    private readonly Dictionary<string, Method> functions = [];
+    public BodyScope(Scope parent) : base(parent)
+    {
+        state = new State(null);
+        Identity = this;
+    }
 
-    private readonly Dictionary<LocalFunctionDeclarationNode, Method> functionsByNode = new(ReferenceEqualityComparer.Instance);
+    private BodyScope(Scope parent, BodyScope source, Changes changes) : base(parent)
+    {
+        this.source = source;
+        this.changes = changes;
+        Identity = source.Identity;
+    }
 
-    private readonly Dictionary<LocalVariable, IMistType?> narrowed = new(ReferenceEqualityComparer.Instance);
+    internal BodyScope Identity { get; }
 
-    private readonly HashSet<LocalVariable> forgotten = new(ReferenceEqualityComparer.Instance);
+    private State Current => changes is null ? state! : changes.Read(source!);
 
-    private readonly Dictionary<LocalVariable, (LocalVariable Root, bool Whole)> aliases = new(ReferenceEqualityComparer.Instance);
+    private State Writable => changes is null ? state! : changes.Write(source!);
 
-    private readonly HashSet<(LocalVariable Alias, LocalVariable Root)> rebound = [];
+    internal sealed class State(State? source)
+    {
+        internal Dictionary<string, LocalVariable> Locals { get; } = source is null
+            ? [] : new(source.Locals);
 
-    public IReadOnlyDictionary<string, LocalVariable> Locals => locals;
+        internal Dictionary<string, Method> Functions { get; } = source is null
+            ? [] : new(source.Functions);
+
+        internal Dictionary<LocalFunctionDeclarationNode, Method> FunctionsByNode { get; } = source is null
+            ? new(ReferenceEqualityComparer.Instance) : new(source.FunctionsByNode, ReferenceEqualityComparer.Instance);
+
+        internal Dictionary<LocalVariable, IMistType?> Narrowed { get; } = source is null
+            ? new(ReferenceEqualityComparer.Instance) : new(source.Narrowed, ReferenceEqualityComparer.Instance);
+
+        internal HashSet<LocalVariable> Forgotten { get; } = source is null
+            ? new(ReferenceEqualityComparer.Instance) : new(source.Forgotten, ReferenceEqualityComparer.Instance);
+
+        internal Dictionary<LocalVariable, (LocalVariable Root, bool Whole)> Aliases { get; } = source is null
+            ? new(ReferenceEqualityComparer.Instance) : new(source.Aliases, ReferenceEqualityComparer.Instance);
+
+        internal HashSet<(LocalVariable Alias, LocalVariable Root)> Rebound { get; } = source is null
+            ? [] : new(source.Rebound);
+    }
+
+    // A local function can put a signature scope between two bodies. Both bodies still belong to this attempt.
+    internal sealed class Changes(BodyScope root, bool nested)
+    {
+        private readonly Dictionary<BodyScope, (BodyScope Target, State Value)> writes = new(ReferenceEqualityComparer.Instance);
+
+        internal BodyScope Fork()
+        {
+            var view = (BodyScope)View(root)!;
+            return nested ? new BodyScope(view) : view;
+        }
+
+        private Scope? View(Scope? scope)
+        {
+            if(scope is null)
+            {
+                return null;
+            }
+
+            var parent = View(scope.Parent);
+            return scope is BodyScope body ? new BodyScope(parent!, body, this)
+                : ReferenceEquals(parent, scope.Parent) ? scope : scope.WithParent(parent!);
+        }
+
+        internal State Read(BodyScope original)
+        {
+            return writes.TryGetValue(original.Identity, out var entry) ? entry.Value : original.Current;
+        }
+
+        internal State Write(BodyScope original)
+        {
+            if(!writes.TryGetValue(original.Identity, out var entry))
+            {
+                entry = (original, new State(original.Current));
+                writes.Add(original.Identity, entry);
+            }
+
+            return entry.Value;
+        }
+
+        internal void Apply()
+        {
+            foreach(var (target, value) in writes.Values)
+            {
+                if(nested || !ReferenceEquals(target, root))
+                {
+                    var enclosing = target.Writable;
+                    enclosing.Forgotten.UnionWith(value.Forgotten);
+                    enclosing.Rebound.UnionWith(value.Rebound);
+                }
+                else if(target.changes is { } outer)
+                {
+                    outer.writes[target.Identity] = (target.source!, value);
+                }
+                else
+                {
+                    target.state = value;
+                }
+            }
+        }
+    }
+
+    public IReadOnlyDictionary<string, LocalVariable> Locals => Current.Locals;
 
     /// <summary>
     /// Keyed by node rather than by name so a declaration whose name is refused as a duplicate still
     /// binds its own body rather than the first declaration's.
     /// </summary>
-    public IReadOnlyDictionary<LocalFunctionDeclarationNode, Method> LocalFunctions => functionsByNode;
+    public IReadOnlyDictionary<LocalFunctionDeclarationNode, Method> LocalFunctions => Current.FunctionsByNode;
 
     /// <summary>
     /// What a `??=` established about a local for the statements after it in this scope and its
@@ -45,20 +139,20 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
     {
         if(type is not null)
         {
-            narrowed[local] = type;
+            Writable.Narrowed[local] = type;
             return;
         }
 
         foreach(var sharing in Sharing(this, local))
         {
-            narrowed[sharing] = null;
+            Writable.Narrowed[sharing] = null;
         }
     }
 
     public void Alias(LocalVariable alias, LocalVariable root, bool whole)
     {
         var (resolved, resolvedWhole) = Resolve(this, root);
-        aliases[alias] = (resolved, whole && resolvedWhole);
+        Writable.Aliases[alias] = (resolved, whole && resolvedWhole);
     }
 
     public static void Rebind(Scope scope, LocalVariable alias, LocalVariable? source)
@@ -74,7 +168,7 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
         {
             if(current is BodyScope body)
             {
-                _ = body.rebound.Add((alias, source));
+                _ = body.Writable.Rebound.Add((alias, source));
             }
         }
     }
@@ -118,12 +212,12 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
 
             if(innermost)
             {
-                body.narrowed[local] = null;
+                body.Writable.Narrowed[local] = null;
                 innermost = false;
             }
             else
             {
-                _ = body.forgotten.Add(local);
+                _ = body.Writable.Forgotten.Add(local);
             }
         }
     }
@@ -146,7 +240,7 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
         {
             if(current is BodyScope body)
             {
-                rebinding.AddRange(body.rebound);
+                rebinding.AddRange(body.Current.Rebound);
             }
         }
 
@@ -186,7 +280,7 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
     {
         for(var current = scope; current is not null; current = current.Parent)
         {
-            if(current is BodyScope body && body.aliases.TryGetValue(local, out var resolved))
+            if(current is BodyScope body && body.Current.Aliases.TryGetValue(local, out var resolved))
             {
                 return resolved;
             }
@@ -201,7 +295,7 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
         {
             if(current is BodyScope body)
             {
-                foreach(var alias in body.aliases)
+                foreach(var alias in body.Current.Aliases)
                 {
                     yield return alias;
                 }
@@ -222,19 +316,19 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
 
     public void Settle()
     {
-        foreach(var local in forgotten)
+        foreach(var local in Current.Forgotten)
         {
-            narrowed[local] = null;
+            Writable.Narrowed[local] = null;
         }
 
-        forgotten.Clear();
+        Writable.Forgotten.Clear();
     }
 
     private static LocalVariable? LocalNamed(Scope scope, string name)
     {
         for(var current = scope; current is not null; current = current.Parent)
         {
-            if(current is BodyScope body && body.locals.TryGetValue(name, out var local))
+            if(current is BodyScope body && body.Current.Locals.TryGetValue(name, out var local))
             {
                 return local;
             }
@@ -247,7 +341,7 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
     {
         for(var current = scope; current is not null; current = current.Parent)
         {
-            if(current is BodyScope body && body.narrowed.TryGetValue(local, out var type))
+            if(current is BodyScope body && body.Current.Narrowed.TryGetValue(local, out var type))
             {
                 return type;
             }
@@ -256,37 +350,16 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
         return null;
     }
 
-    public Action Remember()
-    {
-        return restoring(locals) + restoring(functions) + restoring(functionsByNode) + restoring(narrowed)
-            + restoring(forgotten) + restoring(aliases) + restoring(rebound);
-
-        static Action restoring<T>(ICollection<T> held)
-        {
-            T[] remembered = [.. held];
-
-            return () =>
-            {
-                held.Clear();
-
-                foreach(var item in remembered)
-                {
-                    held.Add(item);
-                }
-            };
-        }
-    }
-
     protected override LookupResult LookupSelf(LookupRequest request)
     {
         // A local is neither instance nor static state, so member visibility does not apply: one
         // declared in a static member's body is reachable from it.
-        if(locals.TryGetValue(request.Name, out var local))
+        if(Current.Locals.TryGetValue(request.Name, out var local))
         {
             return new VariableResult(local);
         }
 
-        return functions.TryGetValue(request.Name, out var function)
+        return Current.Functions.TryGetValue(request.Name, out var function)
             ? new MethodGroupResult([function])
             : new NotFoundResult();
     }
@@ -301,7 +374,7 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
             return;
         }
 
-        if(functions.ContainsKey(local.Name) || !locals.TryAdd(local.Name, local))
+        if(Current.Functions.ContainsKey(local.Name) || !Writable.Locals.TryAdd(local.Name, local))
         {
             diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateLocalVariable, declaration, nameSpan ?? declaration.Span, null, new NameValue(local.Name));
         }
@@ -309,9 +382,9 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
 
     public void DeclareLocalFunction(LocalFunctionDeclarationNode node, Method function, DiagnosticBag diagnostics)
     {
-        functionsByNode[node] = function;
+        Writable.FunctionsByNode[node] = function;
 
-        if(locals.ContainsKey(function.Name) || !functions.TryAdd(function.Name, function))
+        if(Current.Locals.ContainsKey(function.Name) || !Writable.Functions.TryAdd(function.Name, function))
         {
             diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateLocalFunction, node, null, new NameValue(function.Name));
         }

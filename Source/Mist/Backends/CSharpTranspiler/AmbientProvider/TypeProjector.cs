@@ -10,9 +10,8 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 internal static class TypeProjector
 {
-
-    private static string isReadOnlyAttribute = "System.Runtime.CompilerServices.IsReadOnlyAttribute";
-    private static string isByRefLikeAttribute = "System.Runtime.CompilerServices.IsByRefLikeAttribute";
+    private const string IsReadOnlyAttribute = "System.Runtime.CompilerServices.IsReadOnlyAttribute";
+    private const string IsByRefLikeAttribute = "System.Runtime.CompilerServices.IsByRefLikeAttribute";
 
     public static DeclaredType CreateShell(Type clrType, string namespaceName)
     {
@@ -54,8 +53,8 @@ internal static class TypeProjector
                     : clrType.IsPublic ? Accessibility.Public : Accessibility.Private,
                 IsSealed = clrType.IsSealed && !isStaticClass,
                 IsStatic = isStaticClass,
-                IsReadonly = clrType.IsValueType && HasCustomAttribute(clrType, isReadOnlyAttribute),
-                IsRef = clrType.IsValueType && HasCustomAttribute(clrType, isByRefLikeAttribute),
+                IsReadonly = clrType.IsValueType && HasCustomAttribute(clrType, IsReadOnlyAttribute),
+                IsRef = clrType.IsValueType && HasCustomAttribute(clrType, IsByRefLikeAttribute),
             };
         }
 

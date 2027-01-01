@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
@@ -13,11 +12,11 @@ public sealed class FieldKeywordBindingTests
     [Fact]
     public void FieldOutsideAPropertyAccessorIsRefusedAtTheKeyword()
     {
-        _ = Assert.IsType<ErrorExpression>(f.Bind(BindingFragments.At<FieldKeywordExpressionPrimaryNode>()));
+        _ = Assert.IsType<ErrorExpression>(f.Bind(ParsedSyntax.Primary("field")));
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0343", diagnostic.Number.Value);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
     }
 
     [Fact]
@@ -26,7 +25,7 @@ public sealed class FieldKeywordBindingTests
         var property = new Property("Count", f.Built.Type("Int32"), DeclarationFragments.Public);
         f.Binding.EnclosingProperty = property;
 
-        var reference = Assert.IsType<BackingFieldReferenceExpression>(f.Bind(BindingFragments.At<FieldKeywordExpressionPrimaryNode>()));
+        var reference = Assert.IsType<BackingFieldReferenceExpression>(f.Bind(ParsedSyntax.Primary("field")));
 
         Assert.Same(property, reference.Property);
         Assert.True(property.UsesBackingField);

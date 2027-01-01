@@ -1,157 +1,193 @@
-// Tier 3 (Component): tests PatternAnalyzer deliberately admits: indeterminate inputs, unsealed
-// classes against abstracts, refinements, numeric or enum comparisons, widening arms and a final
-// catch-all. The analyzer states the input-flow and comparability rules; these rows also pin model
-// reach facts.
-
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-public sealed class PatternDecisionTests : ProgramModelProbe
+public sealed class PatternDecisionTests
 {
-    private static readonly string[] Ids =
-    [
-        "MIST0193", "MIST0194",
-        "MIST0196", "MIST0197", "MIST0198",
-        "MIST0199",
-    ];
-
-    public PatternDecisionTests()
-        : base("MistPattern_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public abstract IShape
-        {
-            int Sides();
-        }
-
-        public class Animal
-        {
-        }
-
-        public class Dog : Animal
-        {
-        }
-
-        public class Cat : Animal
-        {
-        }
-
-        public class Square : IShape
-        {
-            public int Sides() { return 4; }
-        }
-
-        public class Person
-        {
-            public string Name = "p";
-            public int Age = 3;
-        }
-
-        public enum Color : byte { Red, Green }
-
-        type AdultAge = int >= 18;
-
-        public class Generic<T>
-        {
-            public int Kind(T value)
-            {
-                if(value is Dog d) { return 1; }
-                return 0;
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        Animal animal = new Dog();
-        Dog dog = new Dog();
-        IShape shape = new Square();
-        Person person = new Person();
-        unknown any = 1;
-        int n = 5;
-        long l = 5;
-        Color color = Color.Red;
-        int | string mixed = 1;
-        (int, int) pair = (1, 2);
-        var box = new { X = 1 };
-        """;
+    private readonly HandBuiltRefinements values = new();
+    private readonly ClassType animal = Class("Animal");
+    private readonly AbstractType shape = new("IShape", "Probe", new Scope(null), null, null);
 
     [Theory]
-    [InlineData("if(animal is Dog d) { n = 1; }")]
-    [InlineData("if(dog is Animal a) { n = 1; }")]
-    [InlineData("if(dog is Dog same) { n = 1; }")]
-    [InlineData("if(shape is Dog d) { n = 1; }")]
-    [InlineData("if(dog is IShape sh) { n = 1; }")]
-    [InlineData("if(any is Dog d) { n = 1; }")]
-    [InlineData("if(animal is Dog { } d) { n = 1; }")]
-    [InlineData("if(any is Person { Name: var name } person) { n = 1; }")]
-    [InlineData("if(any is int i) { n = 1; }")]
-    [InlineData("if(n is AdultAge age) { n = 1; }")]
-    [InlineData("if(mixed is string s) { n = 1; }")]
-    [InlineData("if(person is { Name: string name }) { n = 1; }")]
-    [InlineData("if(person is { Age: > 2 }) { n = 1; }")]
-    [InlineData("if(pair is (int a, int b)) { n = 1; }")]
-    [InlineData("if(box is { X: > 3 }) { n = 1; }")]
-    public void ATestSomeValueCouldPass_IsAdmitted(string statement)
+    [Trait("Tier", "1")]
+    [InlineData("IShape", "Dog", "d", null)]
+    [InlineData("Dog", "IShape", "sh", null)]
+    [InlineData("Int32", "AdultAge", "age", null)]
+    [InlineData("mixed", "String", "s", null)]
+    public void ATypeTestIsJudgedAgainstTheHeldType(string held, string named, string binding, string? expected)
     {
-        AssertSilent(statement);
+        var input = Type(held);
+        var tested = held == named ? input : Type(named);
+        var pattern = new TypeTestPattern(Node(), tested, new LocalVariable(binding, tested),
+            input is UnionType ? tested : null, (tested as RefinedType)?.Predicate);
+
+        Assert.Equal(expected, PatternAnalyzer.TypeFinding(pattern, input, values.Built.Interner)?.Number.Value);
     }
 
     [Theory]
-    [InlineData("if(n is > 3 and < 10) { n = 1; }")]
-    [InlineData("if(l is > 3) { n = 1; }")]
-    [InlineData("if(n is 3) { n = 1; }")]
-    [InlineData("if(l is 3) { n = 1; }")]
-    [InlineData("if(color is Color.Red) { n = 1; }")]
-    [InlineData("if(mixed is 3) { n = 1; }")]
-    public void AComparisonTheInputSupports_IsAdmitted(string statement)
+    [Trait("Tier", "1")]
+    [InlineData("Int64", "greater")]
+    [InlineData("Int32", "equal")]
+    [InlineData("Int64", "equal")]
+    [InlineData("mixed", "equal")]
+    [InlineData("error bound", "less")]
+    public void AComparisonUsesTheHeldTypeAndBound(string held, string relation)
     {
-        AssertSilent(statement);
+        var input = Type(held);
+        Expression bound = held == "error bound" ? new ErrorExpression(Node()) : values.Literal(3);
+        var kind = relation == "equal" ? ComparisonKind.Equal : relation == "greater" ? ComparisonKind.GreaterThan : ComparisonKind.LessThan;
+        var pattern = new ComparisonPattern(Node(), input, kind, bound);
+
+        Assert.Null(PatternAnalyzer.ComparisonFinding(pattern, input, values.Built.Interner));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnEnumMemberIsAdmittedAsAnEqualityBound()
+    {
+        var underlying = values.Built.Type("Byte");
+        var color = Enum("Color", underlying);
+        var red = new EnumMember("Red", false, Literal(underlying, 0L));
+        color.MembersList.Add(red);
+        var bound = new MemberAccessExpression(Node(), new TypeReferenceExpression(Node(), color), red.Name, color,
+            member: new EnumMemberResult(red, color));
+        var pattern = new ComparisonPattern(Node(), color, ComparisonKind.Equal, bound);
+
+        Assert.Null(PatternAnalyzer.ComparisonFinding(pattern, color, values.Built.Interner)?.Number.Value);
     }
 
     [Theory]
-    [InlineData("var r = animal switch { Dog d => 1, Cat c => 2, _ => 3 };")]
-    [InlineData("var r = animal switch { Dog d => 1, Animal x => 2 };")]
-    [InlineData("var r = n switch { 1 => 1, 2 => 2, _ => 3 };")]
-    [InlineData("var r = animal switch { Dog d when n > 1 => 1, Dog e => 2, _ => 3 };")]
-    [InlineData("var r = mixed switch { int i => 1, string s => 2 };")]
-    public void AnArmSomeValueReaches_IsAdmitted(string statement)
+    [Trait("Tier", "2")]
+    [InlineData("empty typed properties")]
+    [InlineData("typed property binding")]
+    [InlineData("string property")]
+    [InlineData("ordered property")]
+    [InlineData("tuple")]
+    [InlineData("anonymous property")]
+    [InlineData("conjunction")]
+    public void NestedPatternsUseTheInputAtEachPosition(string form)
     {
-        AssertSilent(statement);
+        var dog = Type("Dog");
+        var person = Type("Person");
+        var pair = new TupleType([values.Int, values.Int]);
+        var anonymous = new AnonymousType(["X"], [values.Int]);
+        var input = form switch
+        {
+            "empty typed properties" => animal,
+            "typed property binding" => UnknownType.Instance,
+            "tuple" => pair,
+            "anonymous property" => anonymous,
+            "conjunction" => values.Int,
+            _ => person,
+        };
+        Pattern pattern = form switch
+        {
+            "empty typed properties" => new PropertyPattern(Node(), dog, [], new LocalVariable("d", dog), new TypeTestPattern(Node(), dog, null)),
+            "typed property binding" => new PropertyPattern(Node(), person,
+                [PropertyPart((MemberType)person, "Name", values.String, new CatchAllPattern(Node(), values.String, new LocalVariable("name", values.String)))],
+                new LocalVariable("person", person), new TypeTestPattern(Node(), person, null)),
+            "string property" => new PropertyPattern(Node(), person,
+                [PropertyPart((MemberType)person, "Name", values.String, new TypeTestPattern(Node(), values.String, new LocalVariable("name", values.String)))]),
+            "ordered property" => new PropertyPattern(Node(), person,
+                [PropertyPart((MemberType)person, "Age", values.Int, values.Compare(values.Int, ComparisonKind.GreaterThan, 2))]),
+            "tuple" => new TuplePattern(Node(),
+                [new TypeTestPattern(Node(), values.Int, new LocalVariable("a", values.Int)), new TypeTestPattern(Node(), values.Int, new LocalVariable("b", values.Int))], pair, null, null),
+            "anonymous property" => new PropertyPattern(Node(), anonymous,
+                [new PropertySubpattern(Node(), "X", values.Compare(values.Int, ComparisonKind.GreaterThan, 3),
+                    values.Int, new FieldResult(anonymous.Fields[0], anonymous, []))]),
+            "conjunction" => new ConjunctionPattern(Node(), values.Int,
+                [values.Compare(values.Int, ComparisonKind.GreaterThan, 3), values.Compare(values.Int, ComparisonKind.LessThan, 10)]),
+            _ => throw new ArgumentOutOfRangeException(nameof(form)),
+        };
+        var test = new IsPatternExpression(Node(), HandBuiltRefinements.Local(input), pattern, values.Bool);
+
+        Assert.Empty(values.Built.Analyze(new PatternAnalyzer(), test));
     }
 
     [Theory]
-    [InlineData("if(nothing is string s) { n = 1; }")]
-    [InlineData("if(n is < nothing) { n = 1; }")]
-    public void AnInputThatAlreadyFailed_IsNotReportedAgain(string statement)
+    [Trait("Tier", "2")]
+    [InlineData("siblings", null)]
+    [InlineData("broader later", null)]
+    [InlineData("distinct constants", null)]
+    [InlineData("guarded first", null)]
+    [InlineData("union alternatives", null)]
+    [InlineData("narrower later", "MIST0199")]
+    public void OnlyAPreviousUnguardedCoveringArmMakesAnArmUnreachable(string form, string? expected)
     {
-        AssertSilent(statement);
+        var input = Type(form == "distinct constants" ? "Int32" : form == "union alternatives" ? "mixed" : "Animal");
+        var dog = Type("Dog");
+        var cat = Type("Cat");
+        var first = form switch
+        {
+            "narrower later" => new TypeTestPattern(Node(), animal, new LocalVariable("x", animal)),
+            "distinct constants" => values.Compare(input, ComparisonKind.Equal, 1),
+            "union alternatives" => new TypeTestPattern(Node(), values.Int, new LocalVariable("i", values.Int)),
+            _ => (Pattern)new TypeTestPattern(Node(), dog, new LocalVariable("d", dog)),
+        };
+        var second = form switch
+        {
+            "siblings" => new TypeTestPattern(Node(), cat, new LocalVariable("c", cat)),
+            "broader later" => new TypeTestPattern(Node(), animal, new LocalVariable("x", animal)),
+            "distinct constants" => values.Compare(input, ComparisonKind.Equal, 2),
+            "union alternatives" => new TypeTestPattern(Node(), values.String, new LocalVariable("s", values.String)),
+            _ => (Pattern)new TypeTestPattern(Node(), dog, new LocalVariable(form == "guarded first" ? "e" : "d", dog)),
+        };
+        var guard = form == "guarded first"
+            ? new BinaryExpression(Node(), HandBuiltRefinements.Local(values.Int, "n"), BinaryOperatorKind.GreaterThan, values.Literal(1), values.Bool)
+            : null;
+        var later = new SwitchArm(Node(20), second, null, values.Literal(2));
+        var arms = new List<SwitchArm> { new(Node(), first, guard, values.Literal(1)), later };
+        if(form is "siblings" or "distinct constants" or "guarded first")
+        {
+            arms.Add(new SwitchArm(Node(), new CatchAllPattern(Node(), input, null), null, values.Literal(3)));
+        }
+
+        var scrutinee = HandBuiltRefinements.Local(input, form == "distinct constants" ? "n" : form == "union alternatives" ? "mixed" : "animal");
+        var expression = new SwitchExpression(Node(), scrutinee, arms, values.Int);
+        var diagnostics = values.Built.Analyze(new PatternAnalyzer(), expression);
+
+        if(expected is null)
+        {
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            var finding = Assert.Single(diagnostics);
+            Assert.Equal(expected, finding.Number.Value);
+            Assert.Equal(later.Node.Span.Start, Assert.IsType<SourceRange>(finding.Location).Offset);
+        }
     }
 
-    [Theory]
-    [InlineData("if(n is string s) { n = 1; }")]
-    [InlineData("var r = animal switch { Animal x => 1, Dog d => 2 };")]
-    public void AFindingIsReportedOnce(string statement)
+    private static PropertySubpattern PropertyPart(MemberType owner, string name, IMistType type, Pattern pattern)
     {
-        _ = Assert.Single(Analyse(statement));
+        var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = owner };
+        return new PropertySubpattern(Node(), name, pattern, type, new FieldResult(field, owner, []));
     }
 
-    private void AssertSilent(string statement)
+    private IMistType Type(string name)
     {
-        Assert.Empty(Analyse(statement));
-    }
-
-    private List<Diagnostic> Analyse(string statement)
-    {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
-        var findings = new DiagnosticBag();
-
-        ProgramAnalysisRunner.Run(model, findings);
-
-        return [.. findings.ToImmutableArray().Where(d => Ids.Contains(d.Number.Value))];
+        return name switch
+        {
+            "Animal" => animal,
+            "Dog" or "Cat" => Class(name, animal),
+            "IShape" => shape,
+            "unknown" => UnknownType.Instance,
+            "error" => ErrorType.Instance,
+            "error bound" => values.Int,
+            "AdultAge" => values.Refine(values.Int, ComparisonKind.GreaterThanOrEqual, 18, "AdultAge"),
+            "mixed" => values.Built.Interner.GetOrCreateUnionType([values.Int, values.String]),
+            _ => values.Built.Type(name),
+        };
     }
 }

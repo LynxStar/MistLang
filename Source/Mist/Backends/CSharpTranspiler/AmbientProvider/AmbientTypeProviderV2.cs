@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
@@ -146,7 +145,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
         foreach(var (clrKey, mistMapping) in WellKnownTypeMap.Entries)
         {
-            var mistFqn = $"{mistMapping.MistNamespace}.{mistMapping.MistTypeName}";
+            var mistFqn = mistMapping.Mist.FullyQualifiedName;
 
             if(!programModel.TypesByFQN.TryGetValue(mistFqn, out var type))
             {
@@ -227,7 +226,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
             foreach(var clrType in exportedTypes)
             {
-                // Skip type-forwarded entries — only project from the defining assembly.
+                // Skip type-forwarded entries.
                 if(clrType.Assembly != assembly.MetadataAssembly)
                 {
                     continue;
@@ -248,9 +247,8 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
                     continue;
                 }
 
-                // FIRST DEFINITION WINS, SILENTLY. Type forwarding is excluded above, so what reaches
-                // here is the same name genuinely defined twice, which real package sets do -- a test
-                // platform's own assemblies among them -- and leaves the user nothing to remove.
+                // The first definition wins without a diagnostic: real package sets define one name twice,
+                // a test platform's own assemblies among them, and the user has nothing to remove.
                 if(shells.ContainsKey(fqn))
                 {
                     continue;

@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -31,7 +32,7 @@ public sealed class ReturnLengthSlotValueTests
     public void AReadonlyValueParameterNamedInTheReturnTypesLengthIsTheSlotsValue()
     {
         var parameter = Declared(isReadonly: true);
-        var name = BindingFragments.Name("n");
+        var name = ParsedSyntax.Parse("n", MistParser.WithPositions.ParseQualifiedIdentifier);
 
         var held = Assert.IsType<ParameterValue>(f.Builder.Resolver.SlotValue(name, name, length, f.Scope, [parameter]));
 
@@ -46,7 +47,7 @@ public sealed class ReturnLengthSlotValueTests
     [InlineData(true, true)]
     public void AParameterThatIsNotAReadonlyValueParameterIsRefusedAndBuildsNoLength(bool isReadonly, bool isRef)
     {
-        var name = BindingFragments.Name("n");
+        var name = ParsedSyntax.Parse("n", MistParser.WithPositions.ParseQualifiedIdentifier);
 
         _ = Assert.IsType<ErrorType>(f.Builder.Resolver.SlotValue(name, name, length, f.Scope, [Declared(isReadonly, isRef)]));
 
@@ -58,7 +59,7 @@ public sealed class ReturnLengthSlotValueTests
     [Fact]
     public void ASlotThatIsNotTheReturnTypesOwnLengthKeepsRefusingTheParametersName()
     {
-        var name = BindingFragments.Name("n");
+        var name = ParsedSyntax.Parse("n", MistParser.WithPositions.ParseQualifiedIdentifier);
 
         _ = Assert.IsType<ErrorType>(f.Builder.Resolver.SlotValue(name, name, length, f.Scope, returnParameters: null));
 
@@ -68,8 +69,7 @@ public sealed class ReturnLengthSlotValueTests
     [Fact]
     public void ADottedPathThroughAParameterIsNotTheParameter()
     {
-        var name = BindingFragments.Name("n");
-        name.IDENTIFIERs = [BindingFragments.Token("Length")];
+        var name = ParsedSyntax.Parse("n.Length", MistParser.WithPositions.ParseQualifiedIdentifier);
 
         _ = Assert.IsType<ErrorType>(f.Builder.Resolver.SlotValue(name, name, length, f.Scope, [Declared(isReadonly: true)]));
 

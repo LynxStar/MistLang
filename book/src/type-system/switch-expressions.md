@@ -151,6 +151,13 @@ var size = count switch
 };
 ```
 
+A pattern that no value can match, such as `> 5 and < 3` or `> 255` over a `byte`, is an error as well, in an arm and after `is`:
+
+```mist
+// error MIST0735: No value of type 'int' can match this pattern.
+var both = count is > 5 and < 3;
+```
+
 A `double` keeps its catch-all reachable after `< 0.0` and `>= 0.0`, because `NaN` matches neither.
 
 The same check reads a `ulong` across its whole range, an optional, a tuple and a union. A value arm never matches an absent optional, so over an `int?` a catch-all after `>= 0` and `< 0` still runs for `void`, while `not >= 0` matches `void` as well. Tuple arms are compared element by element and together: after `(> 0, _)` and `(<= 0, > 5)`, an arm `(0, 7)` is unreachable though neither earlier arm covers it alone. Over a union, an arm testing a constituent an earlier unguarded arm already tested is unreachable; a catch-all after an arm for every constituent is accepted.

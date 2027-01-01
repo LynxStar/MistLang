@@ -1,47 +1,43 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace PurityCaptures;
-
 public class Program
 {
     public static int Spread()
     {
         System.Collections.Generic.List<int> readings = new System.Collections.Generic.List<int>();
-        System.Action<int> @record = (int value) => readings.Add(value);
+        System.Action<int> record = (int value) =>
+        {
+            readings.Add(value);
+        };
         int Widest()
         {
             int lo = 1000;
             int hi = 0;
-            foreach (int r in readings)
             {
-                if (r < lo)
+                System.Collections.Generic.List<int>.Enumerator t3 = readings.GetEnumerator();
+                while (t3.MoveNext())
                 {
-                    lo = r;
-                }
-                if (r > hi)
-                {
-                    hi = r;
+                    int r = t3.Current;
+                    if ((r < lo))
+                    {
+                        lo = r;
+                    }
+                    if ((r > hi))
+                    {
+                        hi = r;
+                    }
                 }
             }
-            return hi - lo;
+            return (hi - lo);
         }
-        @record(3);
-        @record(9);
-        @record(4);
+        record(3);
+        record(9);
+        record(4);
         return Widest();
     }
-
     public static void Main(string[] args)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Spread()={Spread()}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(("Spread()=" + MistText.Format(Program.Spread())));
     }
 }

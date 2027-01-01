@@ -1,43 +1,32 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Board(string code)
     {
-        System.Console.WriteLine($"Boarding for {code}");
+        Console.WriteLine(("Boarding for " + code));
     }
-
     public static void Route(string text, string known)
     {
-        if (text == "LHR")
+        if ((text == "LHR"))
         {
-            Board(text);
+            Program.Board(text);
         }
-        if (text == known)
+        if ((text == known))
         {
-            Board(text);
+            Program.Board(text);
         }
         string code = "DEF";
-        if ((text is var __e1 && System.Text.RegularExpressions.Regex.IsMatch(__e1, "\\A(?:" + "^[A-Z]{3}$" + "(?#\n(?#))\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
+        if (MistRegexPatterns.Match_pattern0(text))
         {
             code = text;
         }
-        Board(code);
+        Program.Board(code);
     }
-
     public static void Main(string[] args)
     {
-        Route("LHR", "LHR");
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        string t1 = "LHR";
+        Program.Route("LHR", t1);
     }
 }

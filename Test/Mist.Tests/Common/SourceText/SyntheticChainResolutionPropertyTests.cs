@@ -7,6 +7,7 @@ using Mist.Generated;
 
 namespace Mist.Tests.Common.SourceText;
 
+[Trait("Tier", "1")]
 public class SyntheticChainResolutionPropertyTests
 {
 #pragma warning disable CA1034, CA1819 // CA1034: nested type, CA1819: array property in test input record

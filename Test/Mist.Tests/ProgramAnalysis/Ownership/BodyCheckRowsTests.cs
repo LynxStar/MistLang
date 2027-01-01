@@ -214,6 +214,6 @@ public sealed class BodyCheckRowsTests
     {
         var view = n.View([.. body.Roots]);
 
-        return BodyCheck.Check(body, view.Signatures, view.Clones);
+        return BodyCheck.Check(new FlowGraphs(), body, view.Signatures, view.Clones);
     }
 }

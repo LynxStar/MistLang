@@ -5,7 +5,7 @@ using Mist.Driver.Generators;
 
 internal partial class Program
 {
-    private static int RunCleanCommand(CliArguments arguments, DiagnosticOutput output)
+    internal static int RunCleanCommand(CliArguments arguments, DiagnosticOutput output)
     {
         try
         {

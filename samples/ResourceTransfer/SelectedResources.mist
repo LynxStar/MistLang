@@ -1,0 +1,64 @@
+using Standard;
+
+namespace ResourceTransfer;
+
+public class SelectedResources
+{
+    static void Hold(owned Token? value)
+    {
+        if (value is Token token)
+        {
+            Console.WriteLine($"hold Token({token.Id})");
+        }
+        else
+        {
+            Console.Write("  empty, ");
+        }
+    }
+
+    static void Alternatives()
+    {
+        Note? saved = new Note(42);
+        Hold(void);
+        Hold(new Token(43));
+        owned Token | string | int next = new Token(44);
+        owned Token | string | int text = "kept";
+        if (next is Token ticket && text is string label)
+        {
+            Console.WriteLine($"  leaving with Token({ticket.Id}) and {label}");
+        }
+    }
+
+    static bool Select(bool existing)
+    {
+        Console.Write($"  existing={existing}, ");
+        return existing;
+    }
+
+    static int Last(ref int n)
+    {
+        n += 2;
+        Console.Write($"last {n}, ");
+        return n;
+    }
+
+    static void Take(owned Token token, int n)
+    {
+        Console.WriteLine($"take Token({token.Id}) with {n}");
+    }
+
+    static void Choose(bool existing, int id)
+    {
+        var first = new Token(id);
+        var last = id;
+        Take(Select(existing) switch { true => first, false => new Token(id + 1) }, Last(ref last));
+        Console.WriteLine($"  caller after take={last}");
+    }
+
+    public static void Run()
+    {
+        Alternatives();
+        Choose(true, 45);
+        Choose(false, 48);
+    }
+}

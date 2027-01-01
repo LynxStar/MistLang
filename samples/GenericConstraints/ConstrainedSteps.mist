@@ -1,0 +1,151 @@
+using Standard;
+
+namespace GenericConstraints;
+
+public abstract Mark<M> {}
+
+public class Tag<A, B>
+{
+    public B Label;
+
+    public Tag(B label) { Label = label; }
+}
+
+public class Link<T> : Mark<T>, Mark<Tag<T, int>>, Mark<Tag<string, string>>
+{
+    public T Value;
+
+    public Link(T value) { Value = value; }
+}
+
+public struct Stamp<T>
+{
+    public T Value;
+
+    public Stamp(T value) { Value = value; }
+}
+
+public class Step<T>
+{
+    public T Item;
+
+    public Step(T item) { Item = item; }
+
+    public T | string Read() { return Item; }
+
+    public Step<Link<T>> Box() where T : struct
+    {
+        return new Step<Link<T>>(new Link<T>(Item));
+    }
+
+    public Step<Stamp<T>> StampOnce() where T : struct
+    {
+        return new Step<Stamp<T>>(new Stamp<T>(Item));
+    }
+
+    public string PairWith<U>(U other) where T : struct
+    {
+        return Exchange<T, U>(Item, other, 1);
+    }
+
+    private string Exchange<A, B>(A | string first, B second, int remaining)
+    {
+        if (first is A value)
+        {
+            var made = new Step<Link<(A, B)>>(new Link<(A, B)>((value, second)));
+            if (made.Read() is Link<(A, B)> link)
+            {
+                var (left, right) = link.Value;
+                if (remaining == 0) { return $"{left}"; }
+                return $"{left} -> " + Exchange<B, A>(right, left, remaining - 1);
+            }
+        }
+        return "missing";
+    }
+}
+
+public class Shift<T, U, V, P>
+{
+    public T First;
+    public U Second;
+    public V Third;
+    public P Previous;
+
+    public Shift(T first, U second, V third, P previous)
+    {
+        First = first;
+        Second = second;
+        Third = third;
+        Previous = previous;
+    }
+
+    public V | string Read() { return Third; }
+
+    public Shift<U, V, Link<V>, T> Next() where T : struct
+    {
+        return new Shift<U, V, Link<V>, T>(Second, Third, new Link<V>(Third), First);
+    }
+}
+
+public class Route<T, U, V>
+{
+    public Step<T> Current;
+    public V | string Destination;
+    public int Steps;
+
+    public Route(T item, V | string destination)
+    {
+        Current = new Step<T>(item);
+        Destination = destination;
+    }
+
+    public Route<Link<T>, V, V> Next() where T : Mark<U>
+    {
+        var next = new Route<Link<T>, V, V>(new Link<T>(Current.Item), Destination);
+        next.Steps = Steps + 1;
+        return next;
+    }
+}
+
+type Seed = Link<Link<int>>;
+type StartTag = Tag<Link<int>, int>;
+type StopTag = Tag<Seed, int>;
+type OpenTag = Tag<string, string>;
+
+public class ConstrainedSteps
+{
+    public static void Show()
+    {
+        var start = new Step<int>(15);
+        var boxed = start.Box();
+        var stamped = new Step<int>(28).StampOnce();
+        Console.WriteLine($"struct guard: class={boxed.Item.Value}, struct={stamped.Item.Value}");
+        Console.WriteLine($"guarded swap: {start.PairWith<bool>(true)}");
+
+        var shift = new Shift<int, int, string, int>(4, 9, "end", 0);
+        var once = shift.Next();
+        var twice = once.Next();
+        if (twice.Read() is Link<Link<string>> nested)
+        {
+            Console.WriteLine($"shift: {once.Previous} -> {twice.Previous} -> {twice.First}, wrapped={nested.Value.Value}");
+        }
+
+        var seed = new Seed(new Link<int>(37));
+        var route = new Route<Seed, Link<int>, Seed>(seed, new Seed(new Link<int>(42)));
+        var end = route.Next().Next();
+        if (end.Destination is Seed destination)
+        {
+            var original = end.Current.Item.Value.Value;
+            Console.WriteLine($"related steps: {original.Value.Value} -> {destination.Value.Value}");
+        }
+
+        var shortPath = new Route<Seed, StartTag, StopTag>(seed, new StopTag(51));
+        var longPath = new Route<Seed, StartTag, OpenTag>(seed, new OpenTag("open"));
+        var stop = shortPath.Next().Next();
+        var more = longPath.Next().Next().Next();
+        if (stop.Destination is StopTag last && more.Destination is OpenTag further)
+        {
+            Console.WriteLine($"tagged steps: {last.Label} after {stop.Steps}, {further.Label} after {more.Steps}");
+        }
+    }
+}

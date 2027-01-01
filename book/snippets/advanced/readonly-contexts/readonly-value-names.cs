@@ -1,95 +1,76 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Box
-{
-    public int Items = 3;
-
-    public void Clear()
-    {
-        this.Items = 0;
-    }
-
-    public Box()
-    {
-    }
-
-    public static Box __CreateDefault()
-    {
-        return new Box();
-    }
-}
-
-public class Shelf
-{
-    public Box Inner = new Box();
-
-    public Shelf()
-    {
-    }
-
-    public static Shelf __CreateDefault()
-    {
-        return new Shelf();
-    }
-}
-
-public class Label
-{
-    public Box Of;
-
-    public Label(Box box)
-    {
-        this.Of = Box.__CreateDefault();
-        this.Of = box;
-    }
-}
-
 public class Program
 {
     public static int Count(Box box)
     {
         return box.Items;
     }
-
     public static Box Fuller(Box first, Box second)
     {
-        if (first.Items >= second.Items)
+        if ((first.Items >= second.Items))
         {
             return first;
         }
         return second;
     }
-
     public static void Wipe(Box box)
     {
         box.Clear();
     }
-
     public static int Report(Shelf shelf)
     {
         Box inner = shelf.Inner;
-        Box fuller = Fuller(inner, new Box());
+        Box fuller = Program.Fuller(inner, new Box());
         Label label = new Label(inner);
-        int total = Count(label.Of) + fuller.Items;
+        int total = (Program.Count(label.Of) + fuller.Items);
         inner = new Box();
-        Wipe(inner);
+        Program.Wipe(inner);
         return total;
     }
-
     public static void Main(string[] args)
     {
         Shelf shelf = new Shelf();
-        System.Console.WriteLine(System.FormattableString.Invariant($"report={Report(shelf)}, items={shelf.Inner.Items}"));
+        string t3 = MistText.Format(Program.Report(shelf));
+        string t6 = MistText.Format(shelf.Inner.Items);
+        Console.WriteLine(((("report=" + t3) + ", items=") + t6));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Box
+{
+    public int Items = Box.Initialize_Items();
+    public void Clear()
     {
+        this.Items = 0;
     }
-
-    public static Program __CreateDefault()
+    internal static int Initialize_Items()
     {
-        return new Program();
+        return 3;
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Shelf
+{
+    public Box Inner = Shelf.Initialize_Inner();
+    internal static Box Initialize_Inner()
+    {
+        return new Box();
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Label
+{
+    public Box Of;
+    public Label(Box box)
+    {
+        this.Of = box;
     }
 }

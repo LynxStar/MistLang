@@ -1,37 +1,33 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Counter
 {
     private static int totalCreated;
     private string name;
     private int value;
-
     public Counter(string name)
     {
-        this.name = "";
-        this.value = default(int);
         this.name = name;
         this.value = 0;
-        Counter.totalCreated = Counter.totalCreated + 1;
+        Snippet.Counter.totalCreated = (Snippet.Counter.totalCreated + 1);
     }
-
     public void Increment()
     {
-        this.value = this.value + 1;
+        int t2 = (this.value + 1);
+        this.value = t2;
     }
-
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Counter '{this.name}' = {this.value}");
+        string t1 = this.name;
+        string t3 = MistText.Format(this.value);
+        return ((("Counter '" + t1) + "' = ") + t3);
     }
-
     public static void Main(string[] args)
     {
         Counter c = new Counter("Alpha");
         c.Increment();
         c.Increment();
-        System.Console.WriteLine(c.Describe());
+        Console.WriteLine(c.Describe());
     }
 }

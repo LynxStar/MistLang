@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -66,8 +65,10 @@ public sealed class ThisBindingTests
         var inner = new ClassType("Inner<>", "Probe", outer.Scope, outer, null);
         inner.TypeParametersList.Add(new TypeParameter("U", 0, inner.Scope, inner));
 
-        var self = Assert.IsType<ConstructedType>(Assert.IsType<ThisExpression>(Bind(InstanceBody(inner.Scope))).Type);
+        var expression = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("this"), InstanceBody(inner.Scope), context);
+        var self = Assert.IsType<ConstructedType>(Assert.IsType<ThisExpression>(expression).Type);
 
+        Assert.Empty(diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         Assert.Same(inner, self.Definition);
         Assert.Same(inner.TypeParametersList[0], Assert.Single(self.TypeArguments));
         Assert.Null(self.Enclosing);
@@ -84,11 +85,7 @@ public sealed class ThisBindingTests
             Scope = new MethodScope(tag.Scope) { IsStatic = true },
         };
         tag.MethodsList.Add(same);
-        var call = new PostfixNode
-        {
-            Target = BindingFragments.Identifier("Same"),
-            Suffix = [new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(BindingFragments.Expression(This())) }],
-        };
+        var call = ParsedSyntax.Postfix("Same(this)");
 
         var invocation = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(call, InstanceBody(tag.Scope), context));
 
@@ -129,12 +126,7 @@ public sealed class ThisBindingTests
 
     private Expression Bind(BindingContext body)
     {
-        return PostfixBinder.BindPostfix(new PostfixNode { Target = This(), Suffix = [] }, body, context);
-    }
-
-    private static ThisExpressionPrimaryNode This()
-    {
-        return BindingFragments.At<ThisExpressionPrimaryNode>();
+        return PostfixBinder.BindPostfix(ParsedSyntax.Postfix("this"), body, context);
     }
 
     private static BindingContext InstanceBody(Scope typeScope)

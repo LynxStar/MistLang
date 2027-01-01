@@ -1,7 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
@@ -10,16 +9,7 @@ public class Program
         int wc = GreetingExtensions_declaring_0.WordCount(greeting);
         string upper = GreetingExtensions_declaring_0.Uppercase(greeting);
         Greeting repeated = GreetingExtensions_withparams_0.Repeat(greeting, 2);
-        System.Console.WriteLine(wc.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine(upper);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(MistText.Format(((object)wc)));
+        Console.WriteLine(upper);
     }
 }

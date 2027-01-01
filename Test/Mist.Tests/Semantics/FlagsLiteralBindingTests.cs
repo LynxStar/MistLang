@@ -1,12 +1,9 @@
-using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using static Mist.Tests.Helpers.BindingFragments;
-using static Mist.Tests.Helpers.FlagsFragments;
 
 namespace Mist.Tests.Semantics;
 
@@ -21,7 +18,7 @@ public sealed class FlagsLiteralBindingTests
     [InlineData(3)]
     public void WhereTheEnumIsExpectedALiteralIsOneValueOfIt(int count)
     {
-        var literal = Assert.IsType<FlagsLiteralExpression>(f.Bind(Literal([.. Enumerable.Repeat(Local("read"), count)]), f.Access));
+        var literal = Assert.IsType<FlagsLiteralExpression>(f.Bind(ParsedSyntax.Expression($"[{string.Join(", ", Enumerable.Repeat("read", count))}]"), f.Access));
 
         Assert.Same(f.Access, literal.Type);
         Assert.Equal(count, literal.Elements.Count);
@@ -31,7 +28,7 @@ public sealed class FlagsLiteralBindingTests
     [Fact]
     public void ElementsKeepTheOrderTheyAreWrittenInAndANestedLiteralIsOneOfThem()
     {
-        var bound = f.Bind(Literal(Local("write"), Literal(Local("read"), Literal()), Local("read")), f.Access);
+        var bound = f.Bind(ParsedSyntax.Expression("[write, [read, []], read]"), f.Access);
 
         var elements = Assert.IsType<FlagsLiteralExpression>(bound).Elements;
         Assert.Equal("write", LocalName(elements[0]));
@@ -45,7 +42,7 @@ public sealed class FlagsLiteralBindingTests
     [Fact]
     public void AnOptionalTakesTheCombinationAsItsValue()
     {
-        var bound = f.Bind(Parenthesized(Literal(Local("read"))), f.Optional(f.Access));
+        var bound = f.Bind(ParsedSyntax.Expression("([read])"), f.Optional(f.Access));
 
         Assert.Same(f.Access, bound.Type);
         Assert.Empty(f.Errors);
@@ -68,7 +65,7 @@ public sealed class FlagsLiteralBindingTests
             _ => f.Union(f.Access, f.Array(f.Access)),
         };
 
-        var literal = Assert.IsType<ArrayLiteralExpression>(f.Bind(Literal(Local("read"), Local("write")), target));
+        var literal = Assert.IsType<ArrayLiteralExpression>(f.Bind(ParsedSyntax.Expression("[read, write]"), target));
 
         Assert.Same(f.Access, literal.ElementType);
         Assert.Empty(f.Errors);
@@ -77,7 +74,7 @@ public sealed class FlagsLiteralBindingTests
     [Fact]
     public void TheElementsOfAnArrayOfTheEnumAreValuesOfIt()
     {
-        var array = Assert.IsType<ArrayLiteralExpression>(f.Bind(Literal(Literal(Local("read")), Local("write"), Literal()), f.Array(f.Access)));
+        var array = Assert.IsType<ArrayLiteralExpression>(f.Bind(ParsedSyntax.Expression("[[read], write, []]"), f.Array(f.Access)));
 
         Assert.All(array.Elements, element => Assert.Same(f.Access, element.Type));
         _ = Assert.IsType<FlagsLiteralExpression>(array.Elements[0]);
@@ -88,7 +85,7 @@ public sealed class FlagsLiteralBindingTests
     [Fact]
     public void ALiteralThatIsReadThroughIsAnArrayWhateverTheResultIsFor()
     {
-        var read = Assert.IsType<IndexExpression>(f.Bind(Expression(LiteralPrimary(Local("read"), Local("write")), Index(Position())), f.Access));
+        var read = Assert.IsType<IndexExpression>(f.Bind(ParsedSyntax.Expression("[read, write][0]"), f.Access));
 
         _ = Assert.IsType<ArrayLiteralExpression>(read.Receiver);
         Assert.Same(f.Access, read.Type);
@@ -105,7 +102,7 @@ public sealed class FlagsLiteralBindingTests
         });
         _ = f.Fragments.Local("lookup", lookup);
 
-        var read = Assert.IsType<IndexExpression>(f.Bind(Local("lookup", Index(Literal(Local("read")))), f.Access));
+        var read = Assert.IsType<IndexExpression>(f.Bind(ParsedSyntax.Expression("lookup[[read]]"), f.Access));
 
         _ = Assert.IsType<ArrayLiteralExpression>(read.Index);
         Assert.Empty(f.Errors);
@@ -122,7 +119,7 @@ public sealed class FlagsLiteralBindingTests
         });
         _ = f.Fragments.Local("lookup", lookup);
 
-        var read = Assert.IsType<IndexExpression>(f.Bind(Local("lookup", Index(Literal(Local("read"))))));
+        var read = Assert.IsType<IndexExpression>(f.Bind(ParsedSyntax.Expression("lookup[[read]]")));
 
         _ = Assert.IsType<FlagsLiteralExpression>(read.Index);
         Assert.Empty(f.Errors);
@@ -134,7 +131,7 @@ public sealed class FlagsLiteralBindingTests
     public void AComparisonOfTwoLiteralsComparesArraysWhateverItsResultIsFor(string written)
     {
         var comparison = Assert.IsType<BinaryExpression>(
-            f.Bind(Equality(Literal(Local("read")), Literal(Local("write")), written), f.Union(f.Access, f.Built.Type("Boolean"))));
+            f.Bind(ParsedSyntax.Expression($"[read] {written} [write]"), f.Union(f.Access, f.Built.Type("Boolean"))));
 
         _ = Assert.IsType<ArrayLiteralExpression>(comparison.Left);
         _ = Assert.IsType<ArrayLiteralExpression>(comparison.Right);
@@ -147,10 +144,8 @@ public sealed class FlagsLiteralBindingTests
     [InlineData(false, "!=")]
     public void ALiteralComparedWithAValueOfTheEnumIsOneAndTheOperandsKeepTheirSides(bool literalFirst, string written)
     {
-        var literal = Literal(Local("read"), Local("write"));
-        var comparison = Assert.IsType<BinaryExpression>(f.Bind(literalFirst
-            ? Equality(literal, Local("read"), written)
-            : Equality(Local("read"), literal, written)));
+        const string literal = "[read, write]";
+        var comparison = Assert.IsType<BinaryExpression>(f.Bind(ParsedSyntax.Expression(literalFirst ? $"{literal} {written} read" : $"read {written} {literal}")));
 
         _ = Assert.IsType<FlagsLiteralExpression>(literalFirst ? comparison.Left : comparison.Right);
         Assert.Equal("read", LocalName(literalFirst ? comparison.Right : comparison.Left));
@@ -160,7 +155,7 @@ public sealed class FlagsLiteralBindingTests
     [Fact]
     public void TheLastFallbackOfACoalescingIsAValueOfTheEnum()
     {
-        var bound = Assert.IsType<CoalesceExpression>(f.Bind(Coalesce(Local("maybe"), Local("maybe"), Literal(Local("write")))));
+        var bound = Assert.IsType<CoalesceExpression>(f.Bind(ParsedSyntax.Expression("maybe ?? maybe ?? [write]")));
 
         _ = Assert.IsType<FlagsLiteralExpression>(bound.Right);
         Assert.Same(f.Access, bound.Type);
@@ -172,9 +167,9 @@ public sealed class FlagsLiteralBindingTests
     [InlineData(true)]
     public void ACastOfALiteralIsTheEnumAndNotAnOptional(bool parenthesized)
     {
-        var literal = Literal(Local("read"));
+        var literal = parenthesized ? "([read])" : "[read]";
 
-        var cast = f.Bind(Cast("Access", parenthesized ? Parenthesized(literal) : literal));
+        var cast = f.Bind(ParsedSyntax.Expression($"(Access){literal}"));
 
         Assert.Same(f.Access, cast.Type);
         Assert.Empty(f.Errors);
@@ -183,7 +178,7 @@ public sealed class FlagsLiteralBindingTests
     [Fact]
     public void EverySwitchArmIsAValueOfTheEnum()
     {
-        var bound = Assert.IsType<SwitchExpression>(f.Bind(Selection(Literal(Local("read")), Literal()), f.Access));
+        var bound = Assert.IsType<SwitchExpression>(f.Bind(ParsedSyntax.Expression("number switch { _ => [read], _ => [] }"), f.Access));
 
         Assert.All(bound.Arms, arm => Assert.IsType<FlagsLiteralExpression>(arm.Result));
         Assert.Same(f.Access, bound.Type);
@@ -197,15 +192,15 @@ public sealed class FlagsLiteralBindingTests
     [InlineData("fallback")]
     public void ASwitchOfLiteralsIsAValueOfTheEnumWhereALiteralWouldBe(string position)
     {
-        var selection = Parenthesized(Selection(Literal(Local("read")), Literal()));
+        const string selection = "(number switch { _ => [read], _ => [] })";
 
-        var bound = f.Bind(position switch
+        var bound = f.Bind(ParsedSyntax.Expression(position switch
         {
-            "comparison" => Equality(Local("read"), selection),
-            "literal first" => Equality(selection, Local("read")),
-            "cast" => Cast("Access", selection),
-            _ => Coalesce(Local("maybe"), selection),
-        });
+            "comparison" => $"read == {selection}",
+            "literal first" => $"{selection} == read",
+            "cast" => $"(Access){selection}",
+            _ => $"maybe ?? {selection}",
+        }));
 
         var chosen = Assert.Single(BodyWalker.DescendantsAndSelf(bound).OfType<SwitchExpression>());
         Assert.All(chosen.Arms, arm => Assert.IsType<FlagsLiteralExpression>(arm.Result));
@@ -215,17 +210,12 @@ public sealed class FlagsLiteralBindingTests
     [Fact]
     public void ALambdaBodyIsAValueOfTheEnumWhereThatIsItsResult()
     {
-        var lambda = new LambdaFormExpressionNode { Lambda = Lambda(Literal(Local("read"))) };
+        var lambda = ParsedSyntax.Expression("x => [read]");
 
         var bound = Assert.IsType<LambdaExpression>(f.Bind(lambda, f.Built.Interner.GetOrCreateFunctionType([f.Integer], f.Access, false)));
 
         _ = Assert.IsType<FlagsLiteralExpression>(bound.Result);
         Assert.Empty(f.Errors);
-    }
-
-    private static ExpressionNode Position()
-    {
-        return Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = Token("0") });
     }
 
     private static string LocalName(Expression expression)

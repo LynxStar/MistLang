@@ -59,8 +59,8 @@ public static class Program
         var nodes = AstRenderer.Render(new List<EmissionContext> { context }, originType);
         foreach (var refusal in nodes.Diagnostics) { Console.Error.WriteLine(refusal); }
 
-        var lexer = LexerRenderer.Render(context);
-        var parser = ParserRenderer.Render(context);
+        var lexer = LexerRenderer.Render(context, true);
+        var parser = ParserRenderer.Render(context, true);
         if (nodes.Diagnostics.Count == 0 && lexer is string lexerText && parser is string parserText)
         {
             foreach (var file in nodes.Files)

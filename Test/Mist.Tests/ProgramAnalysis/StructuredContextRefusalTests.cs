@@ -149,19 +149,24 @@ public sealed class StructuredContextRefusalTests
         Assert.Empty(new StructuredContextFragments().Analyze(caseName));
     }
 
-    [Fact]
-    public void ACloneTheLanguageRunsWithNoCallWrittenHasNoCallerToHoldAContextForIt()
+    [Theory]
+    [InlineData("runtime-called-Clone", "MIST0129")]
+    [InlineData("anonymous-key", "MIST0131")]
+    public void UnavailableContextIsRefusedAtTheSite(string fragment, string expectedDiagnostic)
     {
-        var diagnostic = Assert.Single(new StructuredContextFragments().Analyze("runtime-called-Clone"));
+        var diagnostic = Assert.Single(new StructuredContextFragments().Analyze(fragment));
 
-        Assert.Equal("MIST0129", diagnostic.Number.Value);
+        Assert.Equal(expectedDiagnostic, diagnostic.Number.Value);
         Assert.Equal(StructuredContextFragments.Site + 1, diagnostic.Position().Start.Column);
     }
 
-    [Fact]
-    public void AnInstanceInitializerIsLeftToTheRuleThatJudgesDefaults()
+    [Theory]
+    [InlineData("initializer-of-an-instance-field")]
+    [InlineData("clause-keys-differ")]
+    [InlineData("implementation-repeats-the-slots-clause")]
+    public void StructuredContextRuleAdmitsSupportedDeclarations(string fragment)
     {
-        Assert.Empty(new StructuredContextFragments().Analyze("initializer-of-an-instance-field"));
+        Assert.Empty(new StructuredContextFragments().Analyze(fragment));
     }
 
     [Fact]
@@ -231,12 +236,6 @@ public sealed class StructuredContextRefusalTests
         Assert.Equal(["MIST0130", "MIST0129"], diagnostics.Select(diagnostic => diagnostic.Number.Value));
     }
 
-    [Fact]
-    public void TwoClausesOverDifferentKeysAreAdmitted()
-    {
-        Assert.Empty(new StructuredContextFragments().Analyze("clause-keys-differ"));
-    }
-
     [Theory]
     [InlineData("implementation-omits-the-slots-clause", "`with string` is missing.")]
     [InlineData("implementation-adds-a-clause", "`with string` is not declared by the slot.")]
@@ -250,20 +249,5 @@ public sealed class StructuredContextRefusalTests
         Assert.Equal(
             $"Method 'Pull' on type 'Tap' must declare the same `with` clauses as the slot it fills on abstract 'Source': {expected}",
             diagnostic.Message);
-    }
-
-    [Fact]
-    public void AMemberRepeatingItsSlotsClauseIsAdmitted()
-    {
-        Assert.Empty(new StructuredContextFragments().Analyze("implementation-repeats-the-slots-clause"));
-    }
-
-    [Fact]
-    public void AnAnonymousObjectKeysNothingAClauseCouldName()
-    {
-        var diagnostic = Assert.Single(new StructuredContextFragments().Analyze("anonymous-key"));
-
-        Assert.Equal("MIST0131", diagnostic.Number.Value);
-        Assert.Equal(StructuredContextFragments.Site + 1, diagnostic.Position().Start.Column);
     }
 }

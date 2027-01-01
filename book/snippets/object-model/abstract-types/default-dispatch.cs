@@ -1,25 +1,15 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
         FriendlyDog dog = new FriendlyDog("Rex");
         FormalCat cat = new FormalCat("Whiskers");
-        System.Console.WriteLine(dog.Greet());
-        System.Console.WriteLine(cat.Greet());
-        IGreetable greeter = dog;
-        System.Console.WriteLine(greeter.Greet());
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(dog.Greet());
+        Console.WriteLine(cat.Greet());
+        IGreetable greeter = ((IGreetable)dog);
+        Console.WriteLine(greeter.Greet());
     }
 }

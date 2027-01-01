@@ -1,26 +1,15 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Lexing;
 
+[Trait("Tier", "2")]
 public class BinaryLiteralTokenTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-
-    private static IReadOnlyList<Storm.Runtime.Token> LexDefaultTokens(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var stream = Lexer.Lex(sourceText, bag);
-        return stream.DefaultChannelTokens
-            .Where(t => t.Kind != (int)TokenKind.EndOfFile)
-            .ToList();
-    }
-
     [Fact]
     public void BinaryLiteral_LexesAsBinaryLiteralToken_NotIntegerLiteral()
     {
-        var tokens = LexDefaultTokens("0b1010");
+        var tokens = LexedText.DefaultTokens("0b1010", "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.BINARY_LITERAL, tokens[0].Kind);
@@ -39,7 +28,7 @@ public class BinaryLiteralTokenTests
     [InlineData("0B00000000")]
     public void BinaryLiteral_WithBothPrefixes_ProducesBinaryLiteralToken(string literal)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.BINARY_LITERAL, tokens[0].Kind);
@@ -61,7 +50,7 @@ public class BinaryLiteralTokenTests
     [InlineData("0b1010lu")]
     public void BinaryLiteral_WithSuffix_ProducesSingleBinaryLiteralToken(string literal)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.BINARY_LITERAL, tokens[0].Kind);
@@ -75,7 +64,7 @@ public class BinaryLiteralTokenTests
     [InlineData("0b1010_0101UL")]
     public void BinaryLiteral_WithDigitSeparators_ProducesSingleToken(string literal)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.BINARY_LITERAL, tokens[0].Kind);
@@ -90,7 +79,7 @@ public class BinaryLiteralTokenTests
     [InlineData("1_000u")]
     public void IntegerLiteral_WithDigitSeparators_ProducesSingleToken(string literal)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.INTEGER_LITERAL, tokens[0].Kind);
@@ -104,7 +93,7 @@ public class BinaryLiteralTokenTests
     [InlineData("0xFF_FFUL")]
     public void HexLiteral_WithDigitSeparators_ProducesSingleToken(string literal)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.HEX_LITERAL, tokens[0].Kind);
@@ -118,7 +107,7 @@ public class BinaryLiteralTokenTests
     [InlineData("99_99.9_9m")]
     public void FloatLiteral_WithDigitSeparators_ProducesSingleToken(string literal)
     {
-        var tokens = LexDefaultTokens(literal);
+        var tokens = LexedText.DefaultTokens(literal, "test.mist");
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.FLOAT_LITERAL, tokens[0].Kind);
@@ -131,7 +120,7 @@ public class BinaryLiteralTokenTests
     [Fact]
     public void InvalidSeparator_BinaryPrefixUnderscore_DoesNotProduceSingleBinaryLiteral()
     {
-        var tokens = LexDefaultTokens("0b_1010");
+        var tokens = LexedText.DefaultTokens("0b_1010", "test.mist");
 
         var isSingleBinaryLiteral = tokens.Count == 1
             && tokens[0].Kind == (int)TokenKind.BINARY_LITERAL;
@@ -142,7 +131,7 @@ public class BinaryLiteralTokenTests
     [Fact]
     public void InvalidSeparator_HexPrefixUnderscore_DoesNotProduceSingleHexLiteral()
     {
-        var tokens = LexDefaultTokens("0x_FF");
+        var tokens = LexedText.DefaultTokens("0x_FF", "test.mist");
 
         var isSingleHexLiteral = tokens.Count == 1
             && tokens[0].Kind == (int)TokenKind.HEX_LITERAL;
@@ -150,48 +139,30 @@ public class BinaryLiteralTokenTests
             "0x_FF should not lex as a single HEX_LITERAL token");
     }
 
-    [Fact]
-    public void InvalidSeparator_ConsecutiveUnderscores_DoesNotProduceSingleIntegerLiteral()
+    [Theory]
+    [InlineData("1__000")]
+    [InlineData("100_L")]
+    public void InvalidSeparator_DoesNotProduceSingleIntegerLiteral(string source)
     {
-        var tokens = LexDefaultTokens("1__000");
+        var tokens = LexedText.DefaultTokens(source, "test.mist");
 
         var isSingleIntegerLiteral = tokens.Count == 1
             && tokens[0].Kind == (int)TokenKind.INTEGER_LITERAL;
         Assert.False(isSingleIntegerLiteral,
-            "1__000 should not lex as a single INTEGER_LITERAL token");
+            $"{source} should not lex as a single INTEGER_LITERAL token");
     }
 
-    [Fact]
-    public void InvalidSeparator_BeforeSuffix_DoesNotProduceSingleIntegerLiteral()
+    [Theory]
+    [InlineData("1_.0")]
+    [InlineData("1._0")]
+    public void InvalidSeparator_DoesNotProduceSingleFloatLiteral(string source)
     {
-        var tokens = LexDefaultTokens("100_L");
-
-        var isSingleIntegerLiteral = tokens.Count == 1
-            && tokens[0].Kind == (int)TokenKind.INTEGER_LITERAL;
-        Assert.False(isSingleIntegerLiteral,
-            "100_L should not lex as a single INTEGER_LITERAL token");
-    }
-
-    [Fact]
-    public void InvalidSeparator_BeforeDecimalPoint_DoesNotProduceSingleFloatLiteral()
-    {
-        var tokens = LexDefaultTokens("1_.0");
+        var tokens = LexedText.DefaultTokens(source, "test.mist");
 
         var isSingleFloatLiteral = tokens.Count == 1
             && tokens[0].Kind == (int)TokenKind.FLOAT_LITERAL;
         Assert.False(isSingleFloatLiteral,
-            "1_.0 should not lex as a single FLOAT_LITERAL token");
-    }
-
-    [Fact]
-    public void InvalidSeparator_AfterDecimalPoint_DoesNotProduceSingleFloatLiteral()
-    {
-        var tokens = LexDefaultTokens("1._0");
-
-        var isSingleFloatLiteral = tokens.Count == 1
-            && tokens[0].Kind == (int)TokenKind.FLOAT_LITERAL;
-        Assert.False(isSingleFloatLiteral,
-            "1._0 should not lex as a single FLOAT_LITERAL token");
+            $"{source} should not lex as a single FLOAT_LITERAL token");
     }
 
     [Theory]
@@ -199,7 +170,7 @@ public class BinaryLiteralTokenTests
     [InlineData("0B")]
     public void BinaryPrefixAlone_DoesNotProduceBinaryLiteralToken(string input)
     {
-        var tokens = LexDefaultTokens(input);
+        var tokens = LexedText.DefaultTokens(input, "test.mist");
 
         var hasBinaryLiteral = tokens.Any(t => t.Kind == (int)TokenKind.BINARY_LITERAL);
         Assert.False(hasBinaryLiteral,

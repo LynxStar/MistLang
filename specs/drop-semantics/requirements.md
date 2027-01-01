@@ -144,6 +144,8 @@ view.Show();
 5. Passing a plain read of a relevant field by value SHALL leave the field's cleanup obligation with its container, including during `Drop()`. For a reference payload the argument is an alias. Passing that alias alone creates no cleanup obligation for the receiving parameter. A value payload follows the ordinary rules for a by-value copy. Selecting the field through an expression such as `switch` or `??` SHALL preserve these rules. The compiler SHALL determine this from the operation and declared signature without inspecting the callee's body.
 6. An explicit replacement (`field =: value`) SHALL transfer the field's previous contents, construction state, and any cleanup obligation to the expression result. The field SHALL receive the replacement with its own state and obligation. For an optional field, `field =: void` leaves the field empty. When the result is passed by value, the receiving parameter takes over the transferred obligation on call entry. Until then the caller SHALL discharge it if argument evaluation exits early. Existing aliases to a relevant reference remain valid.
 7. A plain read through an automatic getter SHALL follow criterion 5 for the backing slot. Replacement of an auto-property under [ownership-v3 Requirement 8](../ownership-v3/requirements.md#requirement-8-the-exchange-operators) SHALL follow criterion 6. For example, `Take(this.Kept =: void)` empties an eligible optional auto-property and transfers its pending cleanup with the displaced value.
+8. A by-value parameter declared `T : relevant` SHALL follow criteria 5 and 6 as a parameter of a known relevant type does. A `@discipline` slot is not such a parameter: the container that declares it takes the value over.
+9. An index is an argument to the accessor that takes it, so an indexer's by-value parameter SHALL follow criteria 5 and 6. The value a setter stores is evaluated after the index and before entry. A read-modify-write (`c[i] += x`, `c[i] ??= x`) evaluates the index once and enters two accessors with it: both SHALL borrow a relevant reference, and the statement that made it SHALL end it once after the last accessor returns. A value payload, optional or not, follows the ordinary rules for a by-value copy instead: each accessor receives its own copy and ends it, and the statement ends nothing. When the payload is known only at run time, as in a union of a class and a struct or a parameter declared `T : relevant`, the payload held then decides.
 
 ### Requirement 7: Task<T> as Relevant Type
 
@@ -310,6 +312,8 @@ forgetting a local at ordinary scope exit. Cleanup of droppable affine fields fo
 // DropSemantics — Demonstrates drop semantics across all substructural disciplines.
 
 using Standard;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace DropSemantics;
 
@@ -386,6 +390,71 @@ public relevant class SharedResource
     public string GetId()
     {
         return Id;
+    }
+
+    public bool IsReleased()
+    {
+        return Released;
+    }
+}
+
+public relevant class Seal
+{
+    public bool Broken;
+
+    public void Drop()
+    {
+        if(!Broken)
+        {
+            Broken = true;
+            Console.WriteLine("  Seal.Drop() called");
+        }
+    }
+}
+
+public relevant class Permit
+{
+    string Id;
+
+    public Permit(string id)
+    {
+        this.Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Permit({Id}).Drop() called");
+    }
+}
+
+public relevant class PermitSlot
+{
+    public Permit? Kept;
+    public Permit? Spare { get; set; }
+}
+
+public class Rack
+{
+    public int this[Permit? key]
+    {
+        get
+        {
+            Console.WriteLine("  Rack read");
+            return 1;
+        }
+        set
+        {
+            Console.WriteLine($"  Rack written with {value}");
+        }
+    }
+}
+
+public relevant class SealHolder
+{
+    public Seal Held = new Seal();
+
+    public void Drop()
+    {
     }
 }
 
@@ -575,7 +644,97 @@ public class Program
         LeaveEarly();
         Console.WriteLine("  LeaveEarly returned");
 
+        // ─── 13. Relevant: Any reads what a list still holds ─────────────
+        Console.WriteLine("--- 13. Relevant: Any reads what a list still holds ---");
+        AnyOverHeldResources();
+
+        // ─── 14. Relevant: what a generic parameter or an indexer receives ─
+        Console.WriteLine("--- 14. Relevant: what a generic parameter or an indexer receives ---");
+        HandToGenericAndIndexer();
+
+        Construction.Run();
         Console.WriteLine("=== Drop Semantics Done ===");
+    }
+
+    public static void AnyOverHeldResources()
+    {
+        var first = new SharedResource("held-1");
+        var second = new SharedResource("held-2");
+        var native = new System.Collections.Generic.List<SharedResource>();
+        native.Add(first);
+        native.Add(second);
+        var visits = 0;
+        var inline = native.Any((r) => { visits = visits + 1; return r.GetId() == "held-1"; });
+        Console.WriteLine($"  inline: {inline} after {visits}, released {first.IsReleased()} {second.IsReleased()}");
+
+        Func<SharedResource, bool> isSecond = (r) => r.GetId() == "held-2";
+        var stored = native.Any(isSecond);
+        Console.WriteLine($"  stored: {stored}, released {first.IsReleased()} {second.IsReleased()}");
+
+        var items = new Standard.List<SharedResource>();
+        items.Add(first);
+        items.Add(second);
+        Console.WriteLine($"  Standard.List: {items.Any(isSecond)}, released {first.IsReleased()} {second.IsReleased()}");
+        Console.WriteLine($"  handed over: {isSecond(new SharedResource("fresh"))}");
+
+        string[2] ids = ["made-1", "made-2"];
+        Console.WriteLine($"  made on demand: {ids.Select((id) => new SharedResource(id)).Any((r) => r.GetId() == "made-2")}");
+
+        var query = Queryable.AsQueryable<SharedResource>(native).Where((r) => r.GetId() == "held-1");
+        Console.WriteLine($"  query: {query.ToString().Contains("Where(r => (r.GetId() == ")} {query.Count()}");
+
+        var nested = Queryable.AsQueryable<SharedResource>(native).Where((r) => native.Any((s) => isSecond(s)));
+        Console.WriteLine($"  nested query: {nested.ToString().Contains("Where(r => ")} {nested.Count()}, released {first.IsReleased()} {second.IsReleased()}");
+
+        var holder = new SealHolder();
+        var holders = new System.Collections.Generic.List<SealHolder>();
+        holders.Add(holder);
+        var passing = Queryable.AsQueryable<SealHolder>(holders).Where((h) => IsIntact(h.Held));
+        Console.WriteLine($"  query passing a field: {passing.ToString().Contains("Where(h => ")} {passing.Count()}, broken {holder.Held.Broken}");
+        Console.WriteLine("  leaving");
+    }
+
+    static bool IsIntact(Seal seal)
+    {
+        return !seal.Broken;
+    }
+
+    public static void HandToGenericAndIndexer()
+    {
+        var slot = new PermitSlot() { Kept = new Permit("kept") };
+        var rack = new Rack();
+        slot.Spare = new Permit("spare");
+
+        Inspect(new Permit("made"));
+        Inspect(slot.Kept);
+        Inspect(slot.Spare);
+        Console.WriteLine("  both slots still hold theirs");
+        Inspect(slot.Spare =: void);
+
+        var read = rack[slot.Kept];
+        Console.WriteLine($"  read {read}, the slot still holds its own");
+        read = rack[slot.Kept =: void];
+        rack[new Permit("counted")] += read;
+
+        var failed = StoreRefused(rack);
+        Console.WriteLine($"  the setter was never entered: {!failed.IsSuccess}");
+    }
+
+    static void Inspect<T>(T value) where T : relevant
+    {
+        Console.WriteLine("  Inspect entered");
+    }
+
+    static Result<int, Error> StoreRefused(Rack rack)
+    {
+        var slot = new PermitSlot() { Kept = new Permit("displaced") };
+        rack[slot.Kept =: void] = Refuse()!;
+        return 1;
+    }
+
+    static Result<int, Error> Refuse()
+    {
+        return new Error("refused");
     }
 
     public static void LeaveEarly()
@@ -673,5 +832,52 @@ public class Program
   Inside with-block, returning early
   AuthToken(early).Drop() called - consumed
   LeaveEarly returned
+--- 13. Relevant: Any reads what a list still holds ---
+  inline: True after 1, released False False
+  stored: True, released False False
+  Standard.List: True, released False False
+  SharedResource(fresh).Drop() called
+  handed over: False
+  SharedResource(made-1).Drop() called
+  SharedResource(made-2).Drop() called
+  made on demand: True
+  query: True 1
+  nested query: True 2, released False False
+  query passing a field: True 1, broken False
+  leaving
+  Seal.Drop() called
+  SharedResource(held-1).Drop() called
+  SharedResource(held-2).Drop() called
+  SharedResource(held-2).Drop() no-op
+  SharedResource(held-1).Drop() no-op
+--- 14. Relevant: what a generic parameter or an indexer receives ---
+  Inspect entered
+  Permit(made).Drop() called
+  Inspect entered
+  Inspect entered
+  both slots still hold theirs
+  Inspect entered
+  Permit(spare).Drop() called
+  Rack read
+  read 1, the slot still holds its own
+  Rack read
+  Permit(kept).Drop() called
+  Rack read
+  Rack written with 2
+  Permit(counted).Drop() called
+  Permit(displaced).Drop() called
+  the setter was never entered: True
+  local stores: drop 2 held 1/3 drop 3 drop 1
+  conditional stores: drop 4 held 5 drop 5 held 5 drop 5
+  reads between stores: read 10 drop 10 read 11 drop 11 read 11 drop 11
+  parameter: drop 30 held 31 drop 31
+  fields fill=True: open 40 open 41 close 40 open 42 close 41 held 42 close 42 drop 45 held 46 drop 46
+  fields fill=False: open 50 open 52 close 50 held 52 close 52 held 56 drop 56
+  setters: drop 1 clear drop 2 drop 3 leave drop 4
+  delegated codes: triple 2/7/1 pair 1/3 made 271 drop 271 triple 3/7/3 pair 3/4 single 3 made 373 drop 373 calls 3
+  connections: open 60 open 61 held 60 close 60 close 61 open 62 single 62 held 62 close 62 open 63 single 63 delegated 63 held 63 close 63
+  transfer: open 70 open 71 closing 70 close 70 close 71
+  substring(1): open 81 suffix bc open 82 close 81 close 82 -> connected 81
+  substring(9): open 89 close 89 -> ArgumentOutOfRangeException
 === Drop Semantics Done ===
 ```

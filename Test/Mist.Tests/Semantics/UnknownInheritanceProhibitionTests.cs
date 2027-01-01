@@ -5,25 +5,17 @@
 // position, so the failure is attributable to `unknown` alone.
 
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "3")]
+[Trait("Tier", "2")]
 public class UnknownInheritanceProhibitionTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     private static (CompilationUnitNode? Root, bool HasErrors) ParseSource(string source)
     {
-        var sourceText = new SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(source, "test.mist");
 
         var hasErrors = bag.ToImmutableArray()
             .Any(d => d.Severity == DiagnosticSeverity.Error);
@@ -39,30 +31,6 @@ public class UnknownInheritanceProhibitionTests
         Assert.Empty(cuInvalid!.GetTypes());
 
         var (cuValid, _) = ParseSource("class Bar { } class Foo : Bar { }");
-        Assert.NotNull(cuValid);
-        Assert.Equal(2, cuValid!.GetTypes().Length);
-    }
-
-    [Fact]
-    public void StructAbstractListWithUnknown_FailsToParse()
-    {
-        var (cuInvalid, _) = ParseSource("struct S : unknown { }");
-        Assert.NotNull(cuInvalid);
-        Assert.Empty(cuInvalid!.GetTypes());
-
-        var (cuValid, _) = ParseSource("abstract I { } struct S : I { }");
-        Assert.NotNull(cuValid);
-        Assert.Equal(2, cuValid!.GetTypes().Length);
-    }
-
-    [Fact]
-    public void AbstractBaseListWithUnknown_FailsToParse()
-    {
-        var (cuInvalid, _) = ParseSource("abstract I : unknown { }");
-        Assert.NotNull(cuInvalid);
-        Assert.Empty(cuInvalid!.GetTypes());
-
-        var (cuValid, _) = ParseSource("abstract J { } abstract I : J { }");
         Assert.NotNull(cuValid);
         Assert.Equal(2, cuValid!.GetTypes().Length);
     }

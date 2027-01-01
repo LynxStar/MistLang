@@ -1,51 +1,33 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Greeter
-{
-    public static string GetGreeting()
-    {
-        var message = (string)MistContext.Peek<string>();
-        return message;
-    }
-
-    public Greeter()
-    {
-    }
-
-    public static Greeter __CreateDefault()
-    {
-        return new Greeter();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
+        string greeting = "hello";
+        string t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = greeting;
+        try
         {
-            var greeting = "hello";
-            MistContext.Push<string>(greeting);
-            try
-            {
-                System.Console.WriteLine(greeting);
-                string result = Greeter.GetGreeting();
-                System.Console.WriteLine(result);
-            }
-            finally
-            {
-                MistContext.Pop<string>();
-            }
+            Console.WriteLine(greeting);
+            string result = Greeter.GetGreeting();
+            Console.WriteLine(result);
+        }
+        finally
+        {
+            MistContext.slot0.Value = t1;
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Greeter
+{
+    public static string GetGreeting()
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        string message = MistContext.slot0.Value;
+        return message;
     }
 }

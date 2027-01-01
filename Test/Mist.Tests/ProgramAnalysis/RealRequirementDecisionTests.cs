@@ -12,6 +12,7 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class RealRequirementDecisionTests
 {
+    private readonly FactValues symbols = new();
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -21,7 +22,7 @@ public sealed class RealRequirementDecisionTests
     {
         var h = new HandBuiltRefinements();
         var real = h.Built.Type("Decimal");
-        var x = new Value(real, "x", HandBuiltModel.Node());
+        var x = symbols.Create(real, "x", HandBuiltModel.Node());
         var set = Decimal(includesLow ? ComparisonKind.GreaterThanOrEqual : ComparisonKind.GreaterThan, 0.5m, real)
             .And(Decimal(includesHigh ? ComparisonKind.LessThanOrEqual : ComparisonKind.LessThan, 2m, real));
 
@@ -42,7 +43,7 @@ public sealed class RealRequirementDecisionTests
     {
         var real = new HandBuiltRefinements().Built.Type(type);
         var kind = RealRequirement.KindOf(real)!.Value;
-        var x = new Value(real, "x", HandBuiltModel.Node());
+        var x = symbols.Create(real, "x", HandBuiltModel.Node());
 
         Assert.Equal<Alternative>([Alternative.Empty], RealFacts.Denial(RealSet.Nothing(kind), new Term(x)));
         Assert.Empty(RealFacts.Within(RealSet.Nothing(kind), new Term(x))!);
@@ -52,9 +53,9 @@ public sealed class RealRequirementDecisionTests
     public void AnInfinityIsStatedOnlyThroughAFiniteRunThatReachesTheLargestValue()
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
         var single = h.Built.Type("Single");
-        var s = new Value(single, "s", HandBuiltModel.Node());
+        var s = symbols.Create(single, "s", HandBuiltModel.Node());
         var aboveOne = RealSet.Compare(RealKind.Double, ComparisonKind.GreaterThan, Literal(1.0, h.Double))!;
         var gapBelowInfinity = aboveOne.And(RealSet.Exactly(RealKind.Double, Literal(double.MaxValue, h.Double))!.Not());
         var gapAboveNegativeInfinity = RealSet.Compare(RealKind.Single, ComparisonKind.LessThanOrEqual, Literal(0f, single))!

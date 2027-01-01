@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Statements;
@@ -55,7 +56,7 @@ public sealed class SignaturePassRecheckTests
         foreach(var member in new[] { outer, inner, twice, pass, leak, s.Fetch, s.Bump })
         {
             var body = SignaturePass.BodyOf(member, null, solved.Signatures.Of(member));
-            var afresh = BodyCheck.Check(body, solved.Signatures, s.Clones());
+            var afresh = BodyCheck.Check(new FlowGraphs(), body, solved.Signatures, s.Clones());
             var found = reported[member];
 
             Assert.Equal(afresh.Proved, found.Proved);

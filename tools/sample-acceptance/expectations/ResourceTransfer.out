@@ -116,4 +116,16 @@
   SeeInstalled sees Token(41)
   Token(41) released
   Token(40) released
+  empty, hold Token(43)
+  Token(43) released
+  leaving with Token(44) and kept
+  Token(44) released
+  Note(42).Drop() released
+  existing=True, last 47, take Token(45) with 47
+  Token(45) released
+  caller after take=47
+  existing=False, last 50, take Token(49) with 50
+  Token(49) released
+  caller after take=50
+  Token(48) released
 === Resource Transfer Done ===

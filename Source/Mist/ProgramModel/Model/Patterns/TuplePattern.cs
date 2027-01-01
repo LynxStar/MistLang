@@ -4,10 +4,6 @@ using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Patterns;
 
-/// <summary>
-/// <c>(p, q, ...)</c>. Each element pattern matches against the element the scrutinee holds at that
-/// position, so an element's type is its subpattern's scrutinee and nesting narrows progressively.
-/// </summary>
 internal sealed class TuplePattern(
     SyntaxNode node,
     IReadOnlyList<Pattern> elements,
@@ -18,12 +14,17 @@ internal sealed class TuplePattern(
     public IReadOnlyList<Pattern> Elements { get; } = elements;
 
     /// <summary>
-    /// The tuple type matching must establish at RUNTIME, or null where the scrutinee already is a
-    /// tuple and the pattern only reads its elements out. The two emit differently: a scrutinee that is
-    /// not a tuple has to name the ValueTuple first, because C# reads a bare positional pattern as a
-    /// deconstruction of whatever it was given.
+    /// The tuple type matching must establish at RUNTIME, or null where the scrutinee is already a tuple,
+    /// optional or not, and where <see cref="CorrelatedInput"/> lists the tuples it may be. Set over an
+    /// <see cref="OpenPack"/> as well, whose width may not match.
     /// </summary>
     public IMistType? TestedType { get; } = testedType;
+
+    /// <summary>
+    /// Whether an element is left <c>unknown</c>, so no one tuple type is what matching establishes and the
+    /// scrutinee is asked for its length and for each element on its own.
+    /// </summary>
+    public bool MatchesByElement => TestedType is not null && NarrowedType is UnknownType;
 
     /// <summary>
     /// The pack whose width matching tests, where the scrutinee is a pack of open width

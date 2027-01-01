@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -71,11 +70,11 @@ internal static class ProjectedReceiverConstraints
 
     private static bool IsSettled(IMistType argument, bool isKind, AnalysisModel model)
     {
-        var stored = EmittedType.Stored(argument, model.TypeInterner);
+        var stored = model.TypeInterner.Emitted.Stored(argument, model.TypeInterner);
 
         return (OptionalUnion.InnerType(stored) ?? stored) switch
         {
-            TypeParameter parameter => isKind && EmittedType.IsValue(parameter),
+            TypeParameter parameter => isKind && model.TypeInterner.Emitted.IsValue(parameter),
             UnionType union => !ContextKeys.IsOpen(union),
             _ => true,
         };

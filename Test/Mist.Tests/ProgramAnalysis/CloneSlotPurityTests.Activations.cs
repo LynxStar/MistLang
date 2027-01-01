@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -109,7 +110,7 @@ public sealed partial class CloneSlotPurityTests
         List<MemberClosing> closings = [new(touch.Scope, TypeSubstitution.ForParameters([parameter], [derived]), site)];
         var (_, _, invocation) = Through();
         var findings = Judge([f.Clonable, box, derived], invocation, () =>
-            CloneDispatch.OfBodies(bodies, body => body.ScopedNodes(), closings, [box, derived]));
+            CloneDispatch.OfBodies(new FlowGraphs(), bodies, body => body.ScopedNodes(), closings, [box, derived]));
         AssertClonePurity(findings, reaches);
     }
 

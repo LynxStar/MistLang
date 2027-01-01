@@ -1,6 +1,6 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -64,7 +64,7 @@ public sealed class PuritySpreadArgumentTests
         var field = new Field("N", numbers, OwnershipKind.Unrestricted, Public with { IsReadonly = stable }) { DeclaringType = hold };
         hold.FieldsList.Add(field);
         var add = new Method("Add", integer, [new Parameter("a", integer), new Parameter("b", integer)], Pure with { IsStatic = true }) { DeclaringType = hold };
-        var spread = BindingFragments.At<SpreadSuffixPostfixSuffixNode>();
+        var spread = ParsedSyntax.Postfix("N...").Suffix.Single();
         var operand = new FieldReferenceExpression(HandBuiltModel.Node(), field);
         var elements = numbers.PositionalFields.Select(element =>
             new MemberAccessExpression(spread, operand, element.Name, element.Type, member: new FieldResult(element, numbers, []))).ToList();
@@ -73,6 +73,25 @@ public sealed class PuritySpreadArgumentTests
             HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), add), elements, integer, add, [integer, integer]), Pure);
 
         AssertRefused("MIST0138", stable ? [] : ["'N'"], findings);
+    }
+
+    [Fact]
+    public void ASingleEnumerableElementStillLendsItsStorageToThePureCallee()
+    {
+        var array = model.Type("Array<,>");
+        var length = model.Interner.GetOrCreateUnknownValue(integer);
+        var row = model.Interner.GetOrCreateConstructedType(array, [integer, length]);
+        var rows = model.Interner.GetOrCreateConstructedType(array, [row, length]);
+        var parameter = new Parameter("rows", rows) { IsFlattened = true };
+        var count = new Method("Count", integer, [parameter], Pure with { IsStatic = true }) { DeclaringType = hold };
+        var local = new LocalVariable("items", row) { Parameter = new Parameter("items", row) };
+        var argument = new LocalReferenceExpression(HandBuiltModel.Node(), local);
+        var match = new ArgumentMatch(0, parameter, parameter, row);
+        var form = new CallForm(true, 1, 0, rows, [match]);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), count),
+            [argument], integer, count, [rows], form);
+
+        AssertRefused("MIST0138", ["'items'"], Analyze(call, Pure, local.Parameter));
     }
 
     private static void AssertRefused(string number, string[] named, IReadOnlyList<Diagnostic> findings)

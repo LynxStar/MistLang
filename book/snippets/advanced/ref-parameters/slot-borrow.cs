@@ -1,69 +1,60 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Session
-{
-    public int Id;
-
-    public Session(int id)
-    {
-        this.Id = default(int);
-        this.Id = id;
-    }
-}
-
-public class Desk
-{
-    private Session current;
-
-    public Desk()
-    {
-        this.current = new Session(1);
-    }
-
-    public void Renew()
-    {
-        Program.Rotate(ref this.current);
-    }
-
-    public int CurrentId()
-    {
-        return this.current.Id;
-    }
-}
-
 public class Program
 {
     public static void Touch(Session s)
     {
-        s.Id = s.Id + 100;
+        s.Id = (s.Id + 100);
     }
-
     public static void Rotate(ref Session s)
     {
-        Session old = MistExchange.Replace<Session>(new Session(s.Id + 1), ref s);
-        System.Console.WriteLine(System.FormattableString.Invariant($"retired session {old.Id}"));
+        Session t3 = new Session((s.Id + 1));
+        Session t4 = s;
+        s = t3;
+        Session old = t4;
+        Console.WriteLine(("retired session " + MistText.Format(old.Id)));
     }
-
     public static void Main()
     {
         Session session = new Session(7);
-        Touch(session);
-        System.Console.WriteLine(System.FormattableString.Invariant($"same object, changed: {session.Id}"));
-        Rotate(ref session);
-        System.Console.WriteLine(System.FormattableString.Invariant($"a different object now: {session.Id}"));
+        Program.Touch(session);
+        Console.WriteLine(("same object, changed: " + MistText.Format(session.Id)));
+        Program.Rotate(ref session);
+        Console.WriteLine(("a different object now: " + MistText.Format(session.Id)));
         Desk desk = new Desk();
         desk.Renew();
-        System.Console.WriteLine(System.FormattableString.Invariant($"desk holds session {desk.CurrentId()}"));
+        Console.WriteLine(("desk holds session " + MistText.Format(desk.CurrentId())));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Session
+{
+    public int Id;
+    public Session(int id)
     {
+        this.Id = id;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public class Desk
+{
+    private Session current;
+    public Desk()
     {
-        return new Program();
+        Session t1 = new Session(1);
+        this.current = t1;
+    }
+    public void Renew()
+    {
+        Program.Rotate(ref this.current);
+    }
+    public int CurrentId()
+    {
+        return this.current.Id;
     }
 }

@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -73,7 +74,7 @@ public sealed class ReadonlyNestedScopeExitTests
     [InlineData("async-in-async", false)]
     public void InferenceCountsTheExitsOfANestedScopeThatRunsAndNotOfAFunctionNothingCalls(string scope, bool expectedReadonly)
     {
-        Assert.Equal(expectedReadonly, new ReadonlyInference().IsReadonly(Peek(Nested(scope), isReadonly: false)));
+        Assert.Equal(expectedReadonly, new ReadonlyInference(new FlowGraphs()).IsReadonly(Peek(Nested(scope), isReadonly: false)));
     }
 
     [Theory]
@@ -85,7 +86,7 @@ public sealed class ReadonlyNestedScopeExitTests
         var held = new LocalVariable("held", lambda.Type);
         var call = new InvocationExpression(HandBuiltModel.Node(), Ref(held), [], f.Void, method: null, []);
 
-        Assert.False(new ReadonlyInference().IsReadonly(Peek(HandBuiltModel.Block(Declare(held, lambda), Run(call)), isReadonly: false)));
+        Assert.False(new ReadonlyInference(new FlowGraphs()).IsReadonly(Peek(HandBuiltModel.Block(Declare(held, lambda), Run(call)), isReadonly: false)));
     }
 
     [Fact]
@@ -93,13 +94,13 @@ public sealed class ReadonlyNestedScopeExitTests
     {
         var inner = f.Function("inner", HandBuiltModel.Block(Nested("async-block")));
 
-        Assert.False(new ReadonlyInference().IsReadonly(Peek(HandBuiltModel.Block(new LocalFunctionStatement(inner, []), Run(f.Call(inner))), isReadonly: false)));
+        Assert.False(new ReadonlyInference(new FlowGraphs()).IsReadonly(Peek(HandBuiltModel.Block(new LocalFunctionStatement(inner, []), Run(f.Call(inner))), isReadonly: false)));
     }
 
     [Fact]
     public void ALambdaThatDiscardsALinearResultIsNotInferredReadonly()
     {
-        Assert.False(new ReadonlyInference().IsReadonly(Discarding()));
+        Assert.False(new ReadonlyInference(new FlowGraphs()).IsReadonly(Discarding()));
     }
 
     private Statement Nested(string scope)

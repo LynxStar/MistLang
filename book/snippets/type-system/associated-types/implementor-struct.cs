@@ -1,67 +1,36 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface IIterator<Cursor>
-    where Cursor : struct
-{
-    Cursor CreateCursor(int pos);
-}
-
-internal class RangeIterator : IIterator<RangeIterator.Cursor>
-{
-    public RangeIterator.Cursor CreateCursor(int pos)
-    {
-        return new RangeIterator.Cursor(pos);
-    }
-
-    public RangeIterator()
-    {
-    }
-
-    public static RangeIterator __CreateDefault()
-    {
-        return new RangeIterator();
-    }
-
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    public struct Cursor
-    {
-        public int Position;
-
-        public Cursor(int pos)
-        {
-            this.Position = default(int);
-            this.Position = pos;
-        }
-
-        private Cursor(int p0, Mist.Emission.CSharp.__StructInit marker)
-        {
-            this.Position = p0;
-        }
-
-        internal static Cursor __FromParts(int p0, Mist.Emission.CSharp.__StructInit marker)
-        {
-            return new Cursor(p0, default(Mist.Emission.CSharp.__StructInit));
-        }
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         RangeIterator iter = new RangeIterator();
         RangeIterator.Cursor cursor = iter.CreateCursor(42);
-        System.Console.WriteLine(System.FormattableString.Invariant($"cursor.Position={cursor.Position}"));
+        Console.WriteLine(("cursor.Position=" + MistText.Format(cursor.Position)));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public interface IIterator
+{
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal class RangeIterator : IIterator
+{
+    public RangeIterator.Cursor CreateCursor(int pos)
     {
+        return new RangeIterator.Cursor(pos);
     }
-
-    public static Program __CreateDefault()
+    public struct Cursor
     {
-        return new Program();
+        public int Position;
+        public Cursor(int pos)
+        {
+            this.Position = pos;
+        }
     }
 }

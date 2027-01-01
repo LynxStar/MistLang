@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -434,7 +435,7 @@ public sealed class FunctionValueStorageDecisionTests
     private static (string[] Invoked, string[] Escaped) Observe(FunctionValueUses.GetterTarget? getter, params Statement[] statements)
     {
         var root = new SourceRoot(HandBuiltModel.Block(statements), null, MistAssembly.Synthetic, null);
-        var found = FunctionValueUses.FindReachability([root], Array.Empty<SourceRoot>().ToLookup(body => body.Root),
+        var found = FunctionValueUses.FindReachability(new FlowGraphs(), [root], Array.Empty<SourceRoot>().ToLookup(body => body.Root),
             (_, method, closing) => [new FunctionValueUses.Target(method, closing)],
             (_, _) => getter is null ? [] : [getter], new HashSet<object>(), includeEscapes: true);
         return (Names(found.Invoked), Names(found.Escaped));

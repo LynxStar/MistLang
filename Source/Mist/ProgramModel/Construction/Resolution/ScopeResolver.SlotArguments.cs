@@ -16,6 +16,8 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// </summary>
 internal interface ISlotValueBinder
 {
+    ISlotValueBinder Fork(BuilderContext trial);
+
     IMistType? Bind(QualifiedIdentifierNode name, TypeParameter slot);
 }
 
@@ -151,7 +153,7 @@ internal sealed partial class ScopeResolver
         }
 
         if(name.IDENTIFIERs.Length == 0
-            && scope.Lookup(new LookupRequest(first, MemberVisibility.None, written)) is TypeResult found
+            && scope.Lookup(new LookupRequest(first, MemberVisibility.None, written, context.Diagnostics)) is TypeResult found
             && IsDependentValue(found))
         {
             return RefuseOpenAttributeSlot(found, scope, name, first) ? ErrorType.Instance : found.Type;

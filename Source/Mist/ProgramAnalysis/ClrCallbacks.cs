@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -16,6 +17,18 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class ClrCallbacks
 {
+    public static bool RunsAtOnce(Method method, MistType? declaringType)
+    {
+        return MistType.StripArity(ClassType.Unprojected(declaringType ?? method.DeclaringBlock?.ResolvedReceiverType as MistType)?.FullyQualifiedName ?? "") switch
+        {
+            "Standard.List" or "System.Collections.Generic.List" or "System.Array" => method is not Constructor,
+            "Standard.Array" => true,
+            "System.Exception" => method.Name is "Catch",
+            "System.Linq.Enumerable" => PurityJudge.DefinitionOf(method.ReturnType) is not AbstractType,
+            _ => false,
+        };
+    }
+
     public static Method? ObjectFormatterOf(IMistType receiver, TypeInterner interner)
     {
         foreach(var (owner, _, _) in ConformanceAnalyzer.ReceiverChain(Ancestry.Unwrap(receiver)))
@@ -44,7 +57,7 @@ internal static class ClrCallbacks
         return method is { Name: "ToString", Modifiers.IsStatic: false, ParametersList.Count: 0, TypeParametersList.Count: 0 };
     }
 
-    public static Method? FormattableImplementation(IMistType receiver)
+    public static Method? FormattableImplementation(CloneDerivation clones, IMistType receiver)
     {
         receiver = Ancestry.Unwrap(receiver);
         if(PurityJudge.DefinitionOf(receiver) is not ConcreteType concrete)
@@ -77,7 +90,7 @@ internal static class ClrCallbacks
             }
 
             var candidates = owner.MethodsList.Where(method => method.Name == slot.Name && !method.Modifiers.IsStatic
-                && SlotSignatures.Answers(slot, method, TypeSubstitution.Empty, closing, interner: null));
+                && SlotSignatures.Answers(clones, slot, method, TypeSubstitution.Empty, closing, interner: null));
             var qualified = candidates.FirstOrDefault(method => method.ImplementedClosing is { } named
                 && ReferenceEquals(PurityJudge.DefinitionOf(named), slot.DeclaringType));
             if((qualified ?? candidates.FirstOrDefault(method => method.ImplementedClosing is null

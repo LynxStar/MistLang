@@ -1,0 +1,13 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+namespace AttributeConstants;
+
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
+public class MarkAttribute : Attribute
+{
+    public MarkAttribute(Type subject, int[] values) {}
+}
+
+[Mark(string, [2, 3])]
+public class Marked {}

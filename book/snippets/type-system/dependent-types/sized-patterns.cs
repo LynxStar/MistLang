@@ -1,37 +1,55 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     private static string Describe(object value)
     {
-        return value switch { int[] { Length: 3 } three => System.FormattableString.Invariant($"three elements, first {three[0]}"), int[] other => "an array of another length", var _ => "not an int array" };
-    }
-
-    public static void Main(string[] args)
-    {
-        object five = new int[5];
+        int[] three = default(int[]);
+        int[] other = default(int[]);
+        object t1 = value;
+        string t2;
+        bool t4 = ((((object)t1) is int[]) && (((int[])((object)t1)).Length == 3));
+        if (t4)
         {
-            if (five is int[] { Length: 3 } three)
+            three = ((int[])((object)t1));
+            t2 = ("three elements, first " + MistText.Format(three[0]));
+        }
+        else
+        {
+            bool t13 = (((object)t1) is int[]);
+            if (t13)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"matched {three.Length}"));
+                other = ((int[])((object)t1));
+                t2 = "an array of another length";
             }
             else
             {
-                System.Console.WriteLine("five elements are not an int[3]");
+                t2 = "not an int array";
             }
         }
-        System.Console.WriteLine(Describe(new int[3]));
-        System.Console.WriteLine(Describe(five));
+        return t2;
     }
-
-    public Program()
+    public static void Main(string[] args)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int[] t1 = new int[5];
+        object five = ((object)t1);
+        int[] three = default(int[]);
+        {
+            object t2 = five;
+            bool t4 = ((((object)t2) is int[]) && (((int[])((object)t2)).Length == 3));
+            if (t4)
+            {
+                three = ((int[])((object)t2));
+                Console.WriteLine(("matched " + MistText.Format(three.Length)));
+            }
+            else
+            {
+                Console.WriteLine("five elements are not an int[3]");
+            }
+        }
+        int[] t12 = new int[3];
+        Console.WriteLine(Program.Describe(((object)t12)));
+        Console.WriteLine(Program.Describe(five));
     }
 }

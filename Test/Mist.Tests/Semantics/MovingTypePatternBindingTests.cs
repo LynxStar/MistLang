@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.Tests.Helpers;
-using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Semantics;
 
@@ -21,7 +20,7 @@ public sealed class MovingTypePatternBindingTests
     {
         var f = Fixture();
 
-        var test = Assert.IsType<TypeTestPattern>(PatternOf(Bind(f, form, Moving("String", "s")), form));
+        var test = Assert.IsType<TypeTestPattern>(PatternOf(Bind(f, form, "owned String s"), form));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.True(test.MovesScrutinee);
@@ -36,9 +35,7 @@ public sealed class MovingTypePatternBindingTests
     public void APlainTypePatternLeavesItsScrutineeInPlace(string form)
     {
         var f = Fixture();
-        var plain = At<TypePatternPrimaryPatternNode>();
-        plain.Type = BindingFragments.TypeName("String");
-        plain.Name = BindingFragments.Token("s");
+        const string plain = "String s";
 
         var test = Assert.IsType<TypeTestPattern>(PatternOf(Bind(f, form, plain), form));
 
@@ -56,13 +53,14 @@ public sealed class MovingTypePatternBindingTests
     public void AnOwnedTypePatternWithNoVariableIsRefusedOnceAtThePattern(string form, string? name)
     {
         var f = Fixture();
-        var moving = Moving("String", name);
+        var moving = name is null ? "owned String" : $"owned String {name}";
 
         var test = Assert.IsType<TypeTestPattern>(PatternOf(Bind(f, form, moving), form));
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0512", diagnostic.Number.Value);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 41), new LinePosition(1, 42)), diagnostic.Position());
+        var start = form == "is" ? 6 : 12;
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, start), new LinePosition(1, start + moving.Length)), diagnostic.Position());
         Assert.Null(test.Binding);
         Assert.True(test.IsFailed);
     }
@@ -73,25 +71,8 @@ public sealed class MovingTypePatternBindingTests
     public void ANamedTuplePatternMovesItsScrutineeOnlyWhenOwnedAndOwnsTheWholeOnlyThen(bool owned)
     {
         var f = Fixture();
-        var type = new TypeReferenceNode
-        {
-            First = new TupleSingleTypeRefSingleTypeRefNode { First = Element("a", "Int32"), Rest = Element("b", "String"), TupleTypeElements = [] },
-        };
-        PrimaryPatternNode primary;
-        if(owned)
-        {
-            var moving = At<MovingTypePatternPrimaryPatternNode>();
-            moving.Type = type;
-            moving.Name = BindingFragments.Token("t");
-            primary = moving;
-        }
-        else
-        {
-            var plain = At<TypePatternPrimaryPatternNode>();
-            plain.Type = type;
-            plain.Name = BindingFragments.Token("t");
-            primary = plain;
-        }
+        const string tupleType = "(Int32 a, String b) t";
+        var primary = owned ? $"owned {tupleType}" : tupleType;
 
         var tuple = Assert.IsType<TuplePattern>(PatternOf(Bind(f, "is", primary), "is"));
 
@@ -103,35 +84,11 @@ public sealed class MovingTypePatternBindingTests
         Assert.All(tuple.Elements, element => Assert.Equal(OwnershipKind.Unrestricted, element.Binding!.Ownership));
     }
 
-    private static TupleTypeElementNode Element(string name, string type)
-    {
-        var element = At<TupleTypeElementNode>();
-        element.Type = BindingFragments.TypeName(type);
-        element.Name = BindingFragments.Token(name);
-        return element;
-    }
-
     private static BindingFragments Fixture()
     {
         var f = new BindingFragments();
         _ = f.Local("v", f.Built.Type("Object"));
         return f;
-    }
-
-    private static MovingTypePatternPrimaryPatternNode Moving(string type, string? name)
-    {
-        var moving = At<MovingTypePatternPrimaryPatternNode>();
-        moving.Type = BindingFragments.TypeName(type);
-        moving.Name = name is null ? null : Discardable(name);
-        return moving;
-    }
-
-    private static Storm.Runtime.Token Discardable(string name)
-    {
-        var token = BindingFragments.Token(name);
-        return name == "_"
-            ? new Storm.Runtime.Token((int)TokenKind.DISCARD, token.Span, token.Start, token.End, token.Channel, token.Lexeme)
-            : token;
     }
 
     private static Pattern PatternOf(Expression bound, string form)
@@ -141,34 +98,15 @@ public sealed class MovingTypePatternBindingTests
             : Assert.IsType<SwitchExpression>(bound).Arms[0].Pattern;
     }
 
-    private static Expression Bind(BindingFragments f, string form, PrimaryPatternNode primary)
+    private static Expression Bind(BindingFragments f, string form, string pattern)
     {
-        var pattern = new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
-
         if(form == "switch")
         {
-            var selection = At<SwitchExpressionSuffixPostfixSuffixNode>(60);
-            selection.Arms = new SwitchArmListNode
-            {
-                SwitchArm = new SwitchArmNode { Pattern = pattern, Result = BindingFragments.Expression(BindingFragments.Identifier("v")) },
-            };
-            return f.Bind(BindingFragments.Identifier("v"), selection);
+            var syntax = ParsedSyntax.Parse($"v switch {{ {pattern} => v }}", MistParser.WithPositions.ParsePostfix, Path);
+            return f.Bind(syntax.Target, [.. syntax.Suffix]);
         }
 
-        var identifier = At<IdentifierExpressionPrimaryNode>(30);
-        identifier.Name = BindingFragments.Token("v");
-        var expression = (AssignmentFormExpressionNode)BindingFragments.Expression(identifier);
-        var relational = (RelationalComparisonRelationalNode)expression.Assignment.Target.Left.Left.Left.Left;
-        expression.Assignment.Target.Left.Left.Left.Left = new IsExpressionRelationalNode { Left = relational.Left, Pattern = pattern };
+        var expression = ParsedSyntax.Parse($"v is {pattern}", MistParser.WithPositions.ParseExpression, Path);
         return ExpressionBinder.BindExpression(expression, f.Binding, f.Builder);
-    }
-
-    private static T At<T>(int offset = 40) where T : SyntaxNode, new()
-    {
-        var location = HandBuiltModel.Node(offset, Path);
-        return new T { Span = location.Span, Origin = location.Origin };
     }
 }

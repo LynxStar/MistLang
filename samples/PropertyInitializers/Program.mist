@@ -144,6 +144,31 @@ public class MixedProps
     }
 }
 
+public class Entry
+{
+    public int Code { get; init; }
+
+    public int? Amount
+    {
+        get
+        {
+            Console.Write("read ");
+            return field;
+        }
+        set
+        {
+            Console.Write("store ");
+            field = value;
+        }
+    }
+
+    public int InitialAmount()
+    {
+        Console.Write("next ");
+        return 5;
+    }
+}
+
 public class Program
 {
     public static void Main(string[] args)
@@ -233,6 +258,12 @@ public class Program
         Console.WriteLine("--- Mixed init/set properties ---");
         var mixed = new MixedProps("immutable") { MutableCount = 99 };
         Console.WriteLine($"  MixedProps: {mixed.Describe()}");
+
+        var entry = new Entry() { Code = 9 };
+        Console.Write("amount: ");
+        entry.Amount ??= entry.InitialAmount();
+        entry.Amount ??= entry.InitialAmount();
+        Console.WriteLine($"code {entry.Code}, amount {entry.Amount}");
 
         Console.WriteLine("Done!");
     }

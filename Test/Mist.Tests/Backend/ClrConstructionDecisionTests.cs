@@ -1,4 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;

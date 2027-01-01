@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -22,6 +23,42 @@ public sealed class ValueTargetsDecisionTests
     private IMistType Text => model.Type("String");
 
     private IMistType Void => model.Type("Void");
+
+    [Fact]
+    public void APropertyRootSelectsItsOwnValueAndKeepsTheDeclarationSite()
+    {
+        var getter = HandBuiltModel.Literal(Integer);
+        var setter = HandBuiltModel.Literal(Integer);
+        var property = new Property("Count", Integer, default)
+        {
+            DeclarationNode = HandBuiltModel.Node(12),
+            Initializer = HandBuiltModel.Literal(Integer),
+            Getter = new PropertyAccessor { ExpressionBody = getter },
+            Setter = new PropertyAccessor { ExpressionBody = setter },
+        };
+        var root = new SourceRoot(getter, null, MistAssembly.Synthetic, property);
+
+        var destination = ValueDestination.ForRoot(root);
+
+        Assert.Same(getter, destination?.Value);
+        Assert.Equal(DestinationKind.Getter, destination?.Kind);
+        Assert.Same(property.DeclarationNode, destination?.DeclarationSite);
+        Assert.Null(ValueDestination.ForRoot(root with { Root = setter }));
+    }
+
+    [Fact]
+    public void AWithBlockOnlyGivesTheValueADestinationWhenItsKeyDiffers()
+    {
+        var value = HandBuiltModel.Literal(Text);
+        var ambient = new WithBlockStatement(value, HandBuiltModel.Block(), keyType: Integer) { DeclarationNode = HandBuiltModel.Node(7) };
+
+        var destination = Assert.Single(ValueDestination.Of(ambient));
+
+        Assert.Same(value, destination.Value);
+        Assert.Same(Integer, destination.Type);
+        Assert.Same(ambient.DeclarationNode, destination.DeclarationSite);
+        Assert.Empty(ValueDestination.Of(new WithBlockStatement(value, HandBuiltModel.Block())));
+    }
 
     [Fact]
     public void AnExtensionPropertysExpressionBodyMeetsThePropertysType()

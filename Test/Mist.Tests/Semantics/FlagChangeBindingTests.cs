@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -6,8 +5,6 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using static Mist.Tests.Helpers.BindingFragments;
-using static Mist.Tests.Helpers.FlagsFragments;
 
 namespace Mist.Tests.Semantics;
 
@@ -26,7 +23,7 @@ public sealed class FlagChangeBindingTests
     [Fact]
     public void AssigningAFlagWritesTheReceiverAndYieldsTheBoolAssigned()
     {
-        var write = Change(Local("read", Index(Local("write"))), Local("on"));
+        var write = Change("read[write] = on");
         var change = Assert.IsType<FlagChangeExpression>(write.Value);
 
         Assert.Equal("read", Assert.IsType<LocalReferenceExpression>(write.Target).Local.Name);
@@ -46,7 +43,7 @@ public sealed class FlagChangeBindingTests
         var refined = HandBuiltModel.Refined(f.Access, "Reading");
         _ = f.Fragments.Local("reading", refined);
 
-        var write = Change(Local("reading", Index(Literal(Local("write"), Local("read")))), Local("on"));
+        var write = Change("reading[[write, read]] = on");
 
         Assert.Same(refined, write.Target.Type);
         Assert.Same(f.Access, write.ResultType);
@@ -57,7 +54,7 @@ public sealed class FlagChangeBindingTests
     [Fact]
     public void OneValueCanChangeAFlagInTwoVariables()
     {
-        var outer = Change(Local("read", Index(Local("write"))), Assign(Local("write", Index(Local("read"))), "=", Local("on")));
+        var outer = Change("read[write] = write[read] = on");
 
         var inner = Assert.IsType<CompoundAssignmentExpression>(Assert.IsType<FlagChangeExpression>(outer.Value).On);
         Assert.Equal("write", Assert.IsType<LocalReferenceExpression>(inner.Target).Local.Name);
@@ -73,7 +70,10 @@ public sealed class FlagChangeBindingTests
     {
         _ = f.Fragments.Local("broken", part == "value" ? Boolean : f.Access, failed: true);
 
-        _ = f.Bind(Assign(Local(part == "receiver" ? "broken" : "read", Index(Local(part == "index" ? "broken" : "write"))), "=", Local(part == "value" ? "broken" : "on")));
+        var receiver = part == "receiver" ? "broken" : "read";
+        var index = part == "index" ? "broken" : "write";
+        var value = part == "value" ? "broken" : "on";
+        _ = f.Bind(ParsedSyntax.Expression($"{receiver}[{index}] = {value}"));
 
         Assert.Empty(f.Errors);
     }
@@ -104,25 +104,18 @@ public sealed class FlagChangeBindingTests
         f.Fragments.Builder.StorageWrites.MarkComplete(marks);
         _ = f.Fragments.Local("box", f.Built.Interner.GetOrCreateConstructedType(box, [UnknownType.Instance]));
 
-        _ = f.Bind(Local("box", Member("Marks"), Index(Local("read"))));
+        _ = f.Bind(ParsedSyntax.Expression("box.Marks[read]"));
         Assert.Empty(f.Errors);
-        _ = f.Bind(Assign(Local("box", Member("Marks")), "=", Local("read")));
+        _ = f.Bind(ParsedSyntax.Expression("box.Marks = read"));
         var assigned = f.Errors;
-        _ = f.Bind(Assign(Local("box", Member("Marks"), Index(Local("read"))), "=", Local("on")));
+        _ = f.Bind(ParsedSyntax.Expression("box.Marks[read] = on"));
 
         Assert.Equal(stores ? ["MIST0395"] : [], assigned);
         Assert.Equal([.. assigned, .. assigned], f.Errors);
     }
 
-    private static PostfixSuffixNode Member(string name)
+    private CompoundAssignmentExpression Change(string text)
     {
-        var suffix = At<MemberAccessSuffixPostfixSuffixNode>();
-        suffix.Name = Token(name);
-        return suffix;
-    }
-
-    private CompoundAssignmentExpression Change(ExpressionNode target, ExpressionNode value)
-    {
-        return Assert.IsType<CompoundAssignmentExpression>(f.Bind(Assign(target, "=", value)));
+        return Assert.IsType<CompoundAssignmentExpression>(f.Bind(ParsedSyntax.Expression(text)));
     }
 }

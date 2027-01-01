@@ -1,80 +1,51 @@
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "3")]
-public sealed class ExtensionLessSpecificOverloadTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class ExtensionLessSpecificOverloadTests
 {
-    protected override string Fixtures { get; } = """
-        public class Animal { }
-
-        public class Dog : Animal { }
-
-        public class Puppy : Dog { }
-
-        public class Box<T> { }
-
-        public class Crate<T> : Box<T> { }
-
-        extension(Animal self)
-        {
-            public string Put(int n) { return "animal"; }
-
-            public string Put(int a, int b) { return "animal"; }
-
-            public string Same(int n) { return "animal"; }
-
-            public string Map(func<int, int> f) { return "animal"; }
-
-            public string Twice(func<int, int> f) { return "animal"; }
-
-            public string Wide(long n) { return "animal"; }
-
-            public string Lend(ref int n) { return "animal"; }
-        }
-
-        extension(Dog self)
-        {
-            public string Put(string s) { return "dog"; }
-
-            public string Same(int n) { return "dog"; }
-
-            public string Map(func<int, string> f) { return "dog"; }
-
-            public string Twice(func<string, string> f) { return "dog"; }
-
-            public string Wide(double n) { return "dog"; }
-
-            public string Lend(int n) { return "dog"; }
-        }
-
-        extension(Puppy self)
-        {
-            public string Put(bool b) { return "puppy"; }
-        }
-
-        <T> extension(Box<T> self)
-        {
-            public string Put(int n) { return "box"; }
-        }
-
-        <T> extension(Crate<T> self)
-        {
-            public string Put(string s) { return "crate"; }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        var dog = new Dog();
-        var puppy = new Puppy();
-        var crate = new Crate<int>();
-        int n = 1;
-        """;
+    private readonly ExtensionFragments extensions = new();
 
     public ExtensionLessSpecificOverloadTests()
-        : base("MistExtensionTiers_")
     {
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var puppy = HandBuiltModel.Class("Puppy", dog);
+        var animalBlock = extensions.Block("", animal, "AnimalExtensions");
+        var dogBlock = extensions.Block("", dog, "DogExtensions");
+        var puppyBlock = extensions.Block("", puppy, "PuppyExtensions");
+        var built = extensions.Binding.Built;
+        var interner = built.Interner;
+        var integer = extensions.Int;
+        var text = extensions.Text;
+        var intToInt = interner.GetOrCreateFunctionType([integer], integer);
+
+        _ = extensions.Method(animalBlock, "Put", integer);
+        _ = extensions.Method(animalBlock, "Put", integer, integer);
+        _ = extensions.Method(animalBlock, "Same", integer);
+        _ = extensions.Method(animalBlock, "Map", intToInt);
+        _ = extensions.Method(animalBlock, "Twice", intToInt);
+        _ = extensions.Method(animalBlock, "Wide", built.Type("Int64"));
+        _ = ExtensionFragments.DeclareMethod(animalBlock, "Lend", text, CallFragments.Ref("n", integer));
+
+        _ = extensions.Method(dogBlock, "Put", text);
+        _ = extensions.Method(dogBlock, "Same", integer);
+        _ = extensions.Method(dogBlock, "Map", interner.GetOrCreateFunctionType([integer], text));
+        _ = extensions.Method(dogBlock, "Twice", interner.GetOrCreateFunctionType([text], text));
+        _ = extensions.Method(dogBlock, "Wide", built.Type("Double"));
+        _ = extensions.Method(dogBlock, "Lend", integer);
+
+        _ = extensions.Method(puppyBlock, "Put", built.Type("Boolean"));
+        _ = extensions.Method(extensions.Open("T", extensions.Box, "BoxExtensions"), "Put", integer);
+        _ = extensions.Method(extensions.Open("T", extensions.Crate, "CrateExtensions"), "Put", text);
+
+        _ = extensions.Binding.Local("dog", dog);
+        _ = extensions.Binding.Local("puppy", puppy);
+        _ = extensions.Binding.Local("crate", extensions.Of(extensions.Crate, integer));
+        _ = extensions.Binding.Local("n", integer);
     }
 
     [Theory]
@@ -97,7 +68,7 @@ public sealed class ExtensionLessSpecificOverloadTests : ProgramModelProbe
     [InlineData("dog.Lend(n)", "Dog")]
     public void ALessSpecificBlockAnswersOnlyWhatNoMoreSpecificOneTakes(string call, string receiver)
     {
-        var invocation = InitializerOf<InvocationExpression>($"var chosen = {call};");
+        var invocation = Assert.IsType<InvocationExpression>(extensions.Binding.BindPostfix(call));
 
         Assert.StartsWith(receiver, invocation.Method!.ReceiverBlock!.ResolvedReceiverType!.Name, StringComparison.Ordinal);
     }
@@ -105,15 +76,17 @@ public sealed class ExtensionLessSpecificOverloadTests : ProgramModelProbe
     [Fact]
     public void AMethodGroupReachesTheLessSpecificBlockItsFunctionTypeNames()
     {
-        var reference = InitializerOf<FunctionReferenceExpression>("func<int, string> chosen = dog.Put;");
+        var reference = Assert.IsType<LocalDeclarationStatement>(extensions.Binding.BindStatement("func<int, string> chosen = dog.Put;"))
+            .Initializer;
+        var function = Assert.IsType<FunctionReferenceExpression>(reference);
 
-        Assert.Equal("Animal", reference.Method.ReceiverBlock!.ResolvedReceiverType!.Name);
+        Assert.Equal("Animal", function.Method.ReceiverBlock!.ResolvedReceiverType!.Name);
     }
 
     [Fact]
     public void ACallNoBlockAnswersKeepsTheMostSpecificBlock()
     {
-        var invocation = InitializerOf<InvocationExpression>("var chosen = dog.Put(true);");
+        var invocation = Assert.IsType<InvocationExpression>(extensions.Binding.BindPostfix("dog.Put(true)"));
 
         Assert.Equal("Dog", invocation.Method!.ReceiverBlock!.ResolvedReceiverType!.Name);
     }

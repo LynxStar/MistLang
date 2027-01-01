@@ -1,20 +1,10 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-public static class GreetingExtensions_withparams_0
+public class Greeting
 {
-    public static Greeting Repeat(this Greeting self, int times)
+    public string Message;
+    public Greeting(string message)
     {
-        string repeated = "";
-        for (int i = 0; i < times; i = i + 1)
-        {
-            if (i > 0)
-            {
-                repeated = repeated + " ";
-            }
-            repeated = repeated + self.Message;
-        }
-        return new Greeting(repeated);
+        this.Message = message;
     }
 }

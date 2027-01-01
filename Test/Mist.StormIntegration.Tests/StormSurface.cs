@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Mist.StormIntegration.Tests;
@@ -59,7 +60,8 @@ internal static class StormSurface
         var diagnostics = Activator.CreateInstance(runtime("DiagnosticBag"))!;
         var text = Activator.CreateInstance(runtime("SourceText"), "probe.mist", source);
         var stream = assembly.GetType("Mist.Generated.MistLexer")!.GetMethod("Lex")!.Invoke(null, [text, diagnostics])!;
-        var root = parser.GetMethod("ParseCompilationUnit")!.Invoke(null, [stream, diagnostics]);
+        var parsed = Assert.IsAssignableFrom<ITuple>(parser.GetNestedType("WithPositions")!.GetMethod("ParseCompilationUnit")!.Invoke(null, [stream, diagnostics]));
+        var root = parsed[0];
         if(root is not null)
         {
             _ = root.GetType().GetMethod("SetParentLinks")!.Invoke(root, null);
@@ -67,7 +69,7 @@ internal static class StormSurface
 
         var output = new StringBuilder();
         Write(Get(stream, "AllTokens"), null, output);
-        _ = output.Append('\n').Append(parser.GetProperty("LastPosition")!.GetValue(null)).Append('/').Append(parser.GetProperty("FarthestPosition")!.GetValue(null)).Append('\n');
+        _ = output.Append('\n').Append(parsed[1]).Append('/').Append(parsed[2]).Append('\n');
         Write(Get(diagnostics, "Entries"), null, output);
         _ = output.Append('\n');
         Write(root, null, output);

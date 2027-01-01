@@ -9,7 +9,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -78,7 +77,7 @@ public sealed class FailedOverloadRetentionBindingTests
         _ = f.Local("owner", OverloadedOwner(f), failed: true);
         _ = f.Local("value", f.Built.Type("Double"));
 
-        var error = Assert.IsType<ErrorExpression>(Bind(f, "call", BindingFragments.Expression(BindingFragments.Identifier("value"))));
+        var error = Assert.IsType<ErrorExpression>(Bind(f, "owner.Take(value)"));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.True(error.IsReported);
@@ -97,7 +96,7 @@ public sealed class FailedOverloadRetentionBindingTests
         var local = new LocalVariable("value", ErrorType.Instance) { FailureSource = source };
         f.Scope.DeclareLocal(local, source.Node, f.Diagnostics);
 
-        var error = Assert.IsType<ErrorExpression>(Bind(f, "call", BindingFragments.Expression(BindingFragments.Identifier("value"))));
+        var error = Assert.IsType<ErrorExpression>(Bind(f, "owner.Take(value)"));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.False(error.IsReported);
@@ -197,14 +196,14 @@ public sealed class FailedOverloadRetentionBindingTests
         }
 
         _ = f.Local("owner", owner);
-        var error = Assert.IsType<ErrorExpression>(Bind(f, "call", BindingFragments.Expression(BindingFragments.Identifier("value"))));
+        var error = Assert.IsType<ErrorExpression>(Bind(f, "owner.Take(value)"));
 
         Assert.True(error.IsReported);
         Assert.Null(error.DeferredDiagnostic);
         Assert.Equal(2, error.Children.Count);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
-        Assert.Equal(41, diagnostic.Position().Start.Column);
+        Assert.Equal(6, diagnostic.Position().Start.Column);
     }
 
     [Fact]
@@ -214,7 +213,7 @@ public sealed class FailedOverloadRetentionBindingTests
         _ = f.Local("owner", OverloadedOwner(f));
         _ = f.Local("value", ErrorType.Instance);
 
-        var error = Assert.IsType<ErrorExpression>(Bind(f, "call", BindingFragments.Expression(BindingFragments.Identifier("value"))));
+        var error = Assert.IsType<ErrorExpression>(Bind(f, "owner.Take(value)"));
 
         Assert.True(error.IsReported);
         Assert.Equal("MIST0390", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -262,15 +261,7 @@ public sealed class FailedOverloadRetentionBindingTests
         _ = OverloadedOwner(f, arity: 2);
         _ = f.Local("unfinished", ErrorType.Instance);
         _ = f.Local("number", f.Built.Type("Int32"));
-        var binary = MistAstGenerator.MakeAdditive(
-            BindingFragments.Expression(BindingFragments.Identifier("unfinished")),
-            BindingFragments.Expression(BindingFragments.Identifier("number")));
-        var lambda = new LambdaFormExpressionNode
-        {
-            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("number"))),
-        };
-
-        var error = Assert.IsType<ErrorExpression>(Bind(f, "constructor", binary, lambda));
+        var error = Assert.IsType<ErrorExpression>(Bind(f, "new Owner(unfinished + number, x => number)"));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.NotNull(error.DeferredDiagnostic);
@@ -300,6 +291,12 @@ public sealed class FailedOverloadRetentionBindingTests
 
         f.Register(owner);
         return owner;
+    }
+
+    private static Expression Bind(BindingFragments f, string text)
+    {
+        var syntax = ParsedSyntax.Parse(text, MistParser.WithPositions.ParsePostfix, "hand-built.mist");
+        return f.Bind(syntax.Target, [.. syntax.Suffix]);
     }
 
     private static ExpressionNode UnknownMember(string member, int offset)

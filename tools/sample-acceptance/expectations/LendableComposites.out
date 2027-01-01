@@ -7,4 +7,12 @@
   borrowed tuple: 111, the lender holds 110 and 1 item
   no keyword: the callee bumped its copy to 17, the caller keeps 7
   no keyword: a list of 2 and a field the callee reads as 11
+  abstract spin=11 lender=11
+  optional totals=13/33 caller=33
+  stored visits=10/20 member=11/21 lender=21
+  self loan=11/11 spin=21/21 lender=21
+  local loan=12/12 spin=22 lender=22
+  forwarded sum=74 lender=42 factory=15 fresh=17
+  retained=1/3 spin=12 panels=1/12
+  open class=3/1 struct=11/11 lender=11
 === Lendable Composites Done ===

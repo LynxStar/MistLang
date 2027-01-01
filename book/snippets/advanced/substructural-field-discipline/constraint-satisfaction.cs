@@ -1,96 +1,11 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippets;
-
-public class Connection
-{
-    private int Id;
-
-    public Connection(int id)
-    {
-        this.Id = default(int);
-        this.Id = id;
-    }
-
-    public int GetId()
-    {
-        return this.Id;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Connection({this.Id}).Drop()"));
-    }
-}
-
-public class Ticket
-{
-    public void Drop()
-    {
-        System.Console.WriteLine("Ticket.Drop()");
-    }
-
-    public Ticket()
-    {
-    }
-
-    public static Ticket __CreateDefault()
-    {
-        return new Ticket();
-    }
-}
-
-public class Holder__Snippets_Ticket
-{
-    private Ticket Value;
-
-    public Holder__Snippets_Ticket(Ticket value)
-    {
-        this.Value = Ticket.__CreateDefault();
-        this.Value = value;
-    }
-
-    public void Drop()
-    {
-        try
-        {
-            System.Console.WriteLine("Holder<T>.Drop()");
-        }
-        finally
-        {
-            this.Value.Drop();
-        }
-    }
-}
-
-public class Holder__Snippets_Connection
-{
-    private Connection Value;
-
-    public Holder__Snippets_Connection(Connection value)
-    {
-        this.Value = value;
-    }
-
-    public void Drop()
-    {
-        try
-        {
-            System.Console.WriteLine("Holder<T>.Drop()");
-        }
-        finally
-        {
-            this.Value.Drop();
-        }
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
         {
-            Holder__Snippets_Ticket ticket = new Holder__Snippets_Ticket(new Ticket());
+            Holder_Of_Snippets_Ticket ticket = new Holder_Of_Snippets_Ticket(new Ticket());
             try
             {
             }
@@ -100,7 +15,7 @@ public class Program
             }
         }
         {
-            Holder__Snippets_Connection connection = new Holder__Snippets_Connection(new Connection(1));
+            Holder_Of_Snippets_Connection connection = new Holder_Of_Snippets_Connection(new Connection(1));
             try
             {
             }
@@ -110,13 +25,111 @@ public class Program
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class Connection
+{
+    private int Id;
+    public Connection(int id)
     {
+        this.Id = id;
     }
-
-    public static Program __CreateDefault()
+    public int GetId()
     {
-        return new Program();
+        return this.Id;
+    }
+    public void Drop()
+    {
+        Console.WriteLine((("Connection(" + MistText.Format(this.Id)) + ").Drop()"));
+    }
+}
+
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class Ticket
+{
+    public void Drop()
+    {
+        Console.WriteLine("Ticket.Drop()");
+    }
+}
+
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class Holder_Of_Snippets_Ticket
+{
+    private Ticket Value;
+    public Holder_Of_Snippets_Ticket(Ticket value)
+    {
+        bool owns1 = false;
+        try
+        {
+            this.Value = value;
+            owns1 = true;
+            owns1 = false;
+        }
+        finally
+        {
+            if (owns1)
+            {
+                Ticket t2 = this.Value;
+                t2.Drop();
+            }
+        }
+    }
+    public void Drop()
+    {
+        try
+        {
+            Console.WriteLine("Holder<T>.Drop()");
+        }
+        finally
+        {
+            Ticket t1 = this.Value;
+            t1.Drop();
+        }
+    }
+}
+
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class Holder_Of_Snippets_Connection
+{
+    private Connection Value;
+    public Holder_Of_Snippets_Connection(Connection value)
+    {
+        bool owns1 = false;
+        try
+        {
+            this.Value = value;
+            owns1 = true;
+            owns1 = false;
+        }
+        finally
+        {
+            if (owns1)
+            {
+                Connection t2 = this.Value;
+                t2.Drop();
+            }
+        }
+    }
+    public void Drop()
+    {
+        try
+        {
+            Console.WriteLine("Holder<T>.Drop()");
+        }
+        finally
+        {
+            Connection t1 = this.Value;
+            t1.Drop();
+        }
     }
 }

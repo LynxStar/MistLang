@@ -1,60 +1,55 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface IRank<T>
+public class Program
 {
-    int Rank();
+    public static void Main(string[] cmdArgs)
+    {
+        Ladder_Of_Pack_Of_Snippet_Knight_And_Snippet_Rook ladder = new Ladder_Of_Pack_Of_Snippet_Knight_And_Snippet_Rook();
+        Console.WriteLine(("width=" + MistText.Format(ladder.Width())));
+    }
 }
 
-public class Knight : IRank<Knight>
+#nullable enable annotations
+namespace Snippet;
+public class Knight : IRank_Of_Snippet_Knight
 {
     public int Rank()
     {
         return 3;
     }
-
-    public Knight()
-    {
-    }
-
-    public static Knight __CreateDefault()
-    {
-        return new Knight();
-    }
 }
 
-public class Rook : IRank<Rook>
+#nullable enable annotations
+namespace Snippet;
+public interface IRank_Of_Snippet_Knight
+{
+    public int Rank();
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Rook : IRank_Of_Snippet_Rook
 {
     public int Rank()
     {
         return 5;
     }
-
-    public Rook()
-    {
-    }
-
-    public static Rook __CreateDefault()
-    {
-        return new Rook();
-    }
 }
 
-public class Program
+#nullable enable annotations
+namespace Snippet;
+public interface IRank_Of_Snippet_Rook
 {
-    public static void Main(string[] cmdArgs)
-    {
-        Ladder_2<Knight, Rook> ladder = new Ladder_2<Knight, Rook>();
-        System.Console.WriteLine(System.FormattableString.Invariant($"width={ladder.Width()}"));
-    }
+    public int Rank();
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Ladder_Of_Pack_Of_Snippet_Knight_And_Snippet_Rook
+{
+    public int Width()
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        return 2;
     }
 }

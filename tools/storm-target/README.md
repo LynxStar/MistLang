@@ -14,6 +14,8 @@ dotnet build Mist.slnx
 tools/storm-target/build.sh /tmp/storm-target
 ```
 
+The generator requests per-call parse positions and token declaration paths from Storm. The compiler consumes `MistParser.WithPositions` and `MistLexer.IsDeclaredIn` on both targets.
+
 Then build and test a second checkout on the artifacts. The variable must be an environment variable,
 since the test ledger builds as well.
 

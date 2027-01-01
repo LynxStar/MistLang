@@ -107,7 +107,7 @@ public sealed class UsesTableStoreAndTupleValueTests
 
     private BodyView View(Func<LocalVariable, Holder> tier, Signatures signatures, params object[] roots)
     {
-        return new BodyView(tier, Holder.ReadonlyRef, BodyView.TakersOf(roots), signatures, f.Clones());
+        return new BodyView(new FlowGraphs(), tier, Holder.ReadonlyRef, BodyView.TakersOf(roots), signatures, f.Clones());
     }
 
     private static TupleLiteralExpression Pair(Expression first, Expression second)

@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -110,17 +111,8 @@ public sealed class ClrTaskCallCompletionTests
             source.FieldsList.Add(new Field("Start", definition, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = source });
         }
 
-        if(isConditional)
-        {
-            _ = f.Local("source", f.Built.Interner.GetOrCreateUnionType([source, voidType]));
-            var optional = BindingFragments.At<OptionalMethodCallSuffixPostfixSuffixNode>();
-            optional.Name = BindingFragments.Token("Start");
-            return f.Bind(BindingFragments.Identifier("source"), optional);
-        }
-
-        _ = f.Local("source", source);
-        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        call.Name = BindingFragments.Token("Start");
-        return f.Bind(BindingFragments.Identifier("source"), call);
+        _ = f.Local("source", isConditional ? f.Built.Interner.GetOrCreateUnionType([source, voidType]) : source);
+        var syntax = ParsedSyntax.Postfix(isConditional ? "source?.Start()" : "source.Start()");
+        return PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder);
     }
 }

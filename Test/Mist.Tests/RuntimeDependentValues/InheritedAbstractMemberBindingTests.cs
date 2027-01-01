@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -62,17 +61,15 @@ public sealed class InheritedAbstractMemberBindingTests
         middle.BaseAbstractTypes.Add(inherited);
         derived.BaseAbstractTypes.Add(nearer);
         var method = Member(root, "Make", slots.ArrayOf(root.TypeParametersList[0]));
-        var suffix = At<MethodCallSuffixPostfixSuffixNode>();
-        suffix.Name = Token("Make");
         if(generic)
         {
             _ = Parameter(method, "T");
-            suffix.TypeArgs = TypeArguments("String");
         }
 
         _ = f.Local("m", slots.Closed(derived, UnknownType.Instance));
 
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(Identifier("m"), suffix));
+        var syntax = ParsedSyntax.Postfix(generic ? "m.Make<String>()" : "m.Make()");
+        var bound = Assert.IsType<InvocationExpression>(f.Bind(syntax.Target, syntax.Suffix[0]));
 
         Assert.Same(method, bound.Method);
         var access = Assert.IsType<MemberAccessExpression>(bound.Receiver);

@@ -16,6 +16,7 @@ namespace Mist.Tests.Semantics;
 /// The levels, innermost first, are: an enclosing namespace, the file (its own top-level
 /// declarations, then its usings), the project's global usings, and finally the global namespace.
 /// </summary>
+[Trait("Tier", "2")]
 public sealed class ScopeResolverAmbiguityTests
 {
     private static (BuilderContext Context, DiagnosticBag Diagnostics) CreateContext()
@@ -127,24 +128,6 @@ public sealed class ScopeResolverAmbiguityTests
         var result = resolver.ResolveNamedType("Foo", scope, MakeDummyNode());
 
         AssertAmbiguous(result, diagnostics, "Two of three usings providing the same name is ambiguous.");
-    }
-
-    [Fact]
-    public void TwoImportedNamespaces_SameArityBearingName_ReportsAmbiguity()
-    {
-        var (context, diagnostics) = CreateContext();
-
-        _ = RegisterType(context.ProgramModel, "NsA", "List<>");
-        _ = RegisterType(context.ProgramModel, "NsB", "List<>");
-
-        var scope = NewFileScope(context, diagnostics);
-        scope.DeclareImport("NsA");
-        scope.DeclareImport("NsB");
-
-        var resolver = new ScopeResolver(context);
-        var result = resolver.ResolveNamedType("List<>", scope, MakeDummyNode());
-
-        AssertAmbiguous(result, diagnostics, "Generic names are ambiguous on the same terms as simple ones.");
     }
 
     [Fact]

@@ -41,6 +41,23 @@ public sealed class LoopExitAnalyzerTests
         Assert.Equal(("MIST0694", 38), (finding.Number.Value, finding.Position().Start.Column));
     }
 
+    [Fact]
+    public void OnlyBreaksOutsideTheirOwnLoopsReachTheDiagnosticAtTheirWrittenSites()
+    {
+        var bare = new BreakStatement { Node = ParsedSyntax.Statement("\n\n" + new string(' ', 32) + "break;") };
+        var lambda = new BreakStatement { Node = ParsedSyntax.Statement("\n\n\n" + new string(' ', 75) + "break;") };
+        var local = new BreakStatement { Node = ParsedSyntax.Statement("\n\n\n\n" + new string(' ', 62) + "break;") };
+        var legal = new BreakStatement { Node = ParsedSyntax.Statement("break;") };
+        var body = HandBuiltModel.Block(bare, While(Run(Lambda(lambda))), While(Function(local)),
+            new ForStatement(null, null, null, HandBuiltModel.Block(new IfStatement(True(), HandBuiltModel.Block(legal), null))));
+
+        Assert.Equal([bare, lambda, local], LoopExitAnalyzer.OutsideLoops(body));
+        var findings = input.Analyze(new LoopExitAnalyzer(), body);
+        Assert.Equal(
+            [("MIST0694", 3, 33), ("MIST0694", 4, 76), ("MIST0694", 5, 63)],
+            findings.Select(finding => (finding.Number.Value, finding.Position().Start.Line, finding.Position().Start.Column)).Order());
+    }
+
     [Theory]
     [InlineData("while")]
     [InlineData("for")]

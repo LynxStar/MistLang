@@ -245,6 +245,8 @@ public class Program
         Console.WriteLine($"base list size: {ints.Size()}");
         Console.WriteLine($"base list element at 0: {ints.GetAt(0)}");
 
+        ViewWrites.RunDemo();
+
         Console.WriteLine("Done!");
     }
 

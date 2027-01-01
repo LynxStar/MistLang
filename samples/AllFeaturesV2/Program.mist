@@ -35,6 +35,7 @@ public class Program
         TypeArgumentInference.Program.RunDemo();
         TargetTypedNew.Program.RunDemo();
         PropertyInitializers.Program.RunDemo();
+        CollectionInitializers.Program.RunDemo();
         ShapeAbstracts.Program.RunDemo();
         GenericConstraints.Program.RunDemo();
         FullAccessibilityModel.Program.RunDemo();
@@ -125,6 +126,7 @@ public class Program
         ClrCatch.Program.RunDemo();
         ProofArithmetic.Program.RunDemo();
         CompoundAssignment.Program.RunDemo();
+        EvaluationOrder.Program.RunDemo();
         FlowFacts.Program.RunDemo();
         AutomaticClone.Program.RunDemo();
         QualifiedArrayStorage.Program.RunDemo();

@@ -1,86 +1,41 @@
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal readonly record struct ConstrainedRead(SyntaxNode At, IEnumerable<object?> Members, TypeParameter Parameter);
+internal readonly record struct ConstrainedRead(PatternAccess Access, TypeParameter Parameter);
 
 internal static partial class ReadonlyConstrainedReceivers
 {
-    public static IEnumerable<ConstrainedRead> ReadsOf(Pattern pattern, Expression scrutinee)
+    public static IReadOnlyList<ConstrainedRead> ReadsOf(FlowGraphs flowGraphs, Pattern pattern, Expression scrutinee)
     {
-        return Reads(pattern, ParameterOf(scrutinee), scrutinee);
-    }
+        var reads = new List<ConstrainedRead>();
+        PatternReads.Project(pattern, scrutinee, ParameterOf(flowGraphs, scrutinee), select, includeRefinements: false);
+        return reads;
 
-    /// <summary>
-    /// A pattern that names a type narrows to that type, which need not be the type parameter the value has, so the
-    /// parameter is carried down from the value each pattern is matched against.
-    /// </summary>
-    private static IEnumerable<ConstrainedRead> Reads(Pattern pattern, TypeParameter? value, Expression? written = null)
-    {
-        value ??= Constrained(pattern.NarrowedType);
-
-        return pattern switch
+        TypeParameter? select(TypeParameter? holder, PatternStep step)
         {
-            PropertyPattern properties => properties.Subpatterns.SelectMany(read =>
-                At(read.Node, [PatternCalls.GetterOf(read)], value).Concat(Reads(read.Pattern, MemberOf(read, value)))),
-            ListPattern list => At(list.Node, PatternCalls.Of(list), value).Concat(list.Elements.SelectMany(element =>
-                element.Subpattern is { } inner ? Reads(inner, element.ScrutineeType is { } type ? Constrained(type) : null) : [])),
-            TuplePattern tuple => TupleReads(tuple, value, written),
-            ConjunctionPattern conjunction => ConjunctionReads(conjunction, value, written),
-            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(operand => Reads(operand, value, written)),
-            NegatedPattern negated => Reads(negated.Operand, value, written),
-            _ => [],
-        };
-    }
-
-    private static IEnumerable<ConstrainedRead> At(SyntaxNode node, IEnumerable<object?> members, TypeParameter? value)
-    {
-        return value is null ? [] : [new ConstrainedRead(node, members, value)];
-    }
-
-    private static IEnumerable<ConstrainedRead> TupleReads(TuplePattern tuple, TypeParameter? value, Expression? written)
-    {
-        var literal = written is null ? null
-            : Operands.Selected(written).OfType<TupleLiteralExpression>().FirstOrDefault(literal => literal.Elements.Count == tuple.Elements.Count);
-
-        return tuple.Elements.SelectMany((element, index) =>
-            Reads(element, ElementOf(tuple, index, value) ?? Stored(literal?.Elements[index]), literal?.Elements[index]));
-    }
-
-    private static TypeParameter? Stored(Expression? element)
-    {
-        return element is null || OwnedTypes.IsValueHolder(element.Type) ? null : ParameterOf(element);
-    }
-
-    private static IEnumerable<ConstrainedRead> ConjunctionReads(ConjunctionPattern conjunction, TypeParameter? value, Expression? written)
-    {
-        foreach(var operand in conjunction.Operands)
-        {
-            foreach(var read in Reads(operand, value, written))
+            if(step is PatternStep.Match match)
             {
-                yield return read;
+                holder ??= Constrained(match.Pattern.NarrowedType);
             }
 
-            value ??= Constrained(operand.NarrowedType);
+            if(holder is not null && step.Access is { } access)
+            {
+                reads.Add(new ConstrainedRead(access, holder));
+            }
+
+            return step switch
+            {
+                PatternStep.Member member => Constrained(member.Site.MemberType) ?? (member.PartOfHolder ? holder : null),
+                PatternStep.Element element => element.Site.ScrutineeType is { } type ? Constrained(type) : null,
+                PatternStep.Position position => (position.Declared is { } declared ? Constrained(declared) : null)
+                    ?? (position.PartOfHolder ? holder : null) ?? ParameterOf(flowGraphs, position.StoredReference),
+                _ => holder,
+            };
         }
-    }
-
-    private static TypeParameter? MemberOf(PropertySubpattern read, TypeParameter? holder)
-    {
-        return Constrained(read.MemberType)
-            ?? (read.Member is FieldResult { Field.Modifiers.IsStatic: false } && OwnedTypes.IsValueHolder(read.MemberType) ? holder : null);
-    }
-
-    private static TypeParameter? ElementOf(TuplePattern tuple, int index, TypeParameter? holder)
-    {
-        var types = PackTupleElements.Positions((tuple.NarrowedType as ITupleType)?.ElementTypes);
-        return types?.Count != tuple.Elements.Count ? null
-            : Constrained(types[index]) ?? (OwnedTypes.IsValueHolder(types[index]) ? holder : null);
     }
 }

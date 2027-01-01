@@ -1,7 +1,7 @@
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Refinements;
@@ -14,7 +14,7 @@ internal static class Lengths
 {
     public static bool IsIndexable(IMistType definition)
     {
-        return definition.FullyQualifiedName is "Standard.Array<,>" or "Standard.Span<,>" or "Standard.ReadOnlySpan<,>";
+        return WellKnownTypes.HasErasedLength(definition);
     }
 
     public static bool IsSized(IMistType type)
@@ -26,7 +26,7 @@ internal static class Lengths
 
     public static bool IsRangeSlice(IndexExpression index)
     {
-        return Requirement.Unrefined(index.Index.Type).FullyQualifiedName == "Standard.Range" && IsSized(index.Receiver.Type);
+        return IsSized(index.Receiver.Type) && Requirement.Unrefined(index.Index.Type).FullyQualifiedName == "Standard.Range";
     }
 
     public static Admitted? Typed(IMistType type)
@@ -55,8 +55,8 @@ internal static class Lengths
             StackallocExpression stack => Constant(stack.Size),
             ArrayLiteralExpression literal => Admitted.Exactly(literal.Elements.Count),
             LiteralExpression { Value: string body } => LiteralValue.Decoded(body) is { } text ? Admitted.Exactly(text.Length) : null,
-            LocalReferenceExpression or FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => tracked(expression) ?? Typed(expression.Type),
-            NewExpression { Arguments: [var source] } creation when SequenceLengths.CopiesArray(creation) => Of(source, tracked, ranges),
+            _ when SourcePlace.Of(expression) is { Local: not null } or { Field: not null } => tracked(expression) ?? Typed(expression.Type),
+            NewExpression creation when SequenceLengths.CopiedArray(creation) is { } source => Of(source, tracked, ranges),
             InvocationExpression invocation => OfCall(invocation, tracked, ranges),
             IndexExpression slice when IsRangeSlice(slice) && (ranges?.Invoke(slice.Index) ?? (slice.Index is RangeExpression direct ? StoredRange.Of(direct) : null)) is { } range => OfSlice(range, Of(slice.Receiver, tracked, ranges)),
             _ => Typed(expression.Type),
@@ -65,14 +65,14 @@ internal static class Lengths
 
     private static Admitted? OfCall(InvocationExpression invocation, Func<Expression, Admitted?> tracked, Func<Expression, StoredRange?>? ranges)
     {
-        var (operation, source, arguments) = SequenceLengths.Of(invocation);
-        return (operation, arguments) switch
+        var length = SequenceLengths.Of(invocation) switch
         {
-            (SequenceLengthOperation.Preserved, []) => Of(source, tracked, ranges) ?? Typed(invocation.Type),
-            (SequenceLengthOperation.Slice, [_, var count]) => Constant(count) ?? Typed(invocation.Type),
-            (SequenceLengthOperation.Slice, [var start]) => Shorten(Of(source, tracked, ranges), Constant(start)) ?? Typed(invocation.Type),
-            _ => Typed(invocation.Type),
+            { Count: { } count } => Constant(count),
+            { Start: { } start, Source: var source } => Shorten(Of(source, tracked, ranges), Constant(start)),
+            { Source: var source } => Of(source, tracked, ranges),
+            _ => null,
         };
+        return length ?? Typed(invocation.Type);
     }
 
     public static Admitted? OfSlice(RangeExpression range, Admitted? source)

@@ -49,8 +49,8 @@ public sealed class YieldedReadsTests
     {
         var property = Declared(Getter(body));
 
-        Assert.Equal(yields, YieldedReads.Yields(Read(property)));
-        Assert.Equal(yields, YieldedReads.Yields(new PropertyReferenceExpression(HandBuiltModel.Node(), property)));
+        Assert.Equal(yields, YieldedReads.Yields(new FlowGraphs(), Read(property)));
+        Assert.Equal(yields, YieldedReads.Yields(new FlowGraphs(), new PropertyReferenceExpression(HandBuiltModel.Node(), property)));
     }
 
     [Theory]
@@ -62,7 +62,7 @@ public sealed class YieldedReadsTests
     [InlineData("constructed", false)]
     public void ATaskGetterYieldsOnlyWhatItSpawns(string body, bool yields)
     {
-        Assert.Equal(yields, YieldedReads.Yields(ReadTask(f.Task, TaskGetter(body))));
+        Assert.Equal(yields, YieldedReads.Yields(new FlowGraphs(), ReadTask(f.Task, TaskGetter(body))));
     }
 
     [Theory]
@@ -75,9 +75,9 @@ public sealed class YieldedReadsTests
         var fetch = new Method("Fetch", task, [], new MemberModifiers { IsStatic = true, IsAsync = true }) { DeclaringType = f.Sink, Body = HandBuiltModel.Block(Return(result)) };
         var read = ReadTask(task, new PropertyAccessor { ExpressionBody = new AsyncExpression(HandBuiltModel.Node(), f.Call(fetch), task, isLift: false) });
 
-        Assert.True(YieldedReads.Yields(read));
-        Assert.Equal(shares, YieldedReads.SharesResult(read));
-        Assert.Equal(!shares, EndedValues.OwesResult(read));
+        Assert.True(YieldedReads.Yields(new FlowGraphs(), read));
+        Assert.Equal(shares, YieldedReads.SharesResult(new FlowGraphs(), read));
+        Assert.Equal(!shares, EndedValues.OwesResult(new FlowGraphs(), read));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class YieldedReadsTests
         var (first, second) = (Declared(bodies[0]), Declared(bodies[1]));
         (bodies[0].ExpressionBody, bodies[1].ExpressionBody) = (Read(second), Read(first));
 
-        Assert.False(YieldedReads.Yields(Read(first)));
+        Assert.False(YieldedReads.Yields(new FlowGraphs(), Read(first)));
     }
 
     [Theory]
@@ -98,7 +98,7 @@ public sealed class YieldedReadsTests
     {
         var modifiers = new MemberModifiers { IsRef = modifier == "ref", IsClrProjected = modifier == "clr", IsIntrinsic = modifier == "intrinsic" };
 
-        Assert.False(YieldedReads.Yields(Read(Declared(Getter("makes"), modifiers))));
+        Assert.False(YieldedReads.Yields(new FlowGraphs(), Read(Declared(Getter("makes"), modifiers))));
     }
 
     [Theory]
@@ -109,7 +109,7 @@ public sealed class YieldedReadsTests
         var declaring = new AbstractType("I", "P", new Scope(null), null, null);
         var property = new Property("R", f.Shared, default) { DeclaringType = declaring, Getter = Getter(body) };
 
-        Assert.False(YieldedReads.Yields(Read(property)));
+        Assert.False(YieldedReads.Yields(new FlowGraphs(), Read(property)));
     }
 
     [Theory]
@@ -126,7 +126,7 @@ public sealed class YieldedReadsTests
         };
         var operand = Ref(f.Local("v", f.Shared));
 
-        Assert.Equal(yields, YieldedReads.Yields(new BinaryExpression(HandBuiltModel.Node(), operand, BinaryOperatorKind.Add, operand, f.Shared) { Operator = plus }));
+        Assert.Equal(yields, YieldedReads.Yields(new FlowGraphs(), new BinaryExpression(HandBuiltModel.Node(), operand, BinaryOperatorKind.Add, operand, f.Shared) { Operator = plus }));
     }
 
     [Theory]
@@ -138,8 +138,8 @@ public sealed class YieldedReadsTests
         var read = Read(Declared(Getter(body)));
         var hidden = new CastExpression(HandBuiltModel.Node(), read, f.Model.Type("Object"), [], f.Model.Type("Object"));
 
-        Assert.Equal(lifetime, EndedValues.Discard(read));
-        Assert.Equal(lifetime, EndedValues.Discard(hidden));
+        Assert.Equal(lifetime, EndedValues.Discard(new FlowGraphs(), read));
+        Assert.Equal(lifetime, EndedValues.Discard(new FlowGraphs(), hidden));
     }
 
     [Fact]
@@ -148,9 +148,9 @@ public sealed class YieldedReadsTests
         var read = ReadTask(f.Task, TaskGetter("spawns"));
         var hidden = new CastExpression(HandBuiltModel.Node(), read, f.Model.Type("Object"), [], f.Model.Type("Object"));
 
-        Assert.Equal([read], EndedValues.AwaitedAtExit(read));
-        Assert.Equal([read], EndedValues.AwaitedAtExit(hidden));
-        Assert.Empty(EndedValues.AwaitedAtExit(Ref(f.Local("t", f.Task))));
+        Assert.Equal([read], EndedValues.AwaitedAtExit(new FlowGraphs(), read));
+        Assert.Equal([read], EndedValues.AwaitedAtExit(new FlowGraphs(), hidden));
+        Assert.Empty(EndedValues.AwaitedAtExit(new FlowGraphs(), Ref(f.Local("t", f.Task))));
     }
 
     private Property Declared(PropertyAccessor? getter, MemberModifiers modifiers = default)

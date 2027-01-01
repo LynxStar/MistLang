@@ -1,6 +1,6 @@
-using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -57,13 +57,8 @@ public sealed class DelegateInvocationBindingTests
         definition.MethodsList.Add(invoke);
         _ = f.Local("callback", definition);
         _ = f.Local("input", intType);
-        var suffix = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        suffix.Arguments = new ArgumentListNode
-        {
-            Argument = new RefArgumentArgumentNode { Expression = BindingFragments.Expression(BindingFragments.Identifier("input")) },
-        };
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("callback"), suffix));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("callback(ref input)", f.Binding));
 
         Assert.Null(call.Method);
         Assert.Same(invoke, call.InvokeMethod);
@@ -134,14 +129,8 @@ public sealed class DelegateInvocationBindingTests
         var intType = f.Built.Type("Int32");
         var input = new FunctionType([intType], intType);
         _ = f.Local("callback", Delegate("Apply", input, intType));
-        var lambda = new LambdaFormExpressionNode
-        {
-            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))),
-        };
-        var suffix = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        suffix.Arguments = BindingFragments.Arguments(lambda);
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("callback"), suffix));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("callback(x => x)", f.Binding));
 
         var bound = Assert.IsType<LambdaExpression>(Assert.Single(call.Arguments));
         Assert.Same(intType, Assert.Single(bound.Parameters).Type);
@@ -157,10 +146,10 @@ public sealed class DelegateInvocationBindingTests
         var f = new BindingFragments();
         _ = f.Local("callback", Delegate("Predicate", f.Built.Type("Int32"), f.Built.Type("Boolean")));
         _ = f.Local("input", f.Built.Type("Int32"));
-        var suffix = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        suffix.Arguments = BindingFragments.Arguments([.. Enumerable.Repeat(BindingFragments.Expression(BindingFragments.Identifier("input")), count)]);
+        var node = ParsedSyntax.Postfix($"callback({string.Join(", ", Enumerable.Repeat("input", count))})");
+        var suffix = Assert.Single(node.Suffix);
 
-        var error = Assert.IsType<ErrorExpression>(f.Bind(BindingFragments.Identifier("callback"), suffix));
+        var error = Assert.IsType<ErrorExpression>(PostfixBinder.BindPostfix(node, f.Binding, f.Builder));
 
         Assert.Same(suffix, error.Node);
         Assert.Equal("MIST0362", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -182,9 +171,7 @@ public sealed class DelegateInvocationBindingTests
 
     private static Expression Call(BindingFragments f, string argument)
     {
-        var suffix = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        suffix.Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier(argument)));
-        return f.Bind(BindingFragments.Identifier("callback"), suffix);
+        return f.BindPostfix($"callback({argument})", f.Binding);
     }
 
     private static ClassType Delegate(string name, IMistType parameter, IMistType result)

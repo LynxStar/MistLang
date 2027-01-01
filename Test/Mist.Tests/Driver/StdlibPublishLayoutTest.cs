@@ -5,6 +5,7 @@ namespace Mist.Tests.Driver;
 /// pattern the CLI publishes with, so it proves the layout <see cref="Mist.Driver.StdlibLoader.LoadFor"/>
 /// reads without running dotnet publish.
 /// </summary>
+[Trait("Tier", "3")]
 public sealed class StdlibPublishLayoutTest
 {
     private static string FindRepoRoot()

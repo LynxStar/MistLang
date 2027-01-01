@@ -108,7 +108,8 @@ public sealed partial class MistPrettyPrinter
         {
             PrimitiveElementTypeRefElementTypeRefNode primitiveRef => PurePrefix(primitiveRef.Pure) + EmitPrimitiveType(primitiveRef.PrimitiveType),
             UnknownElementTypeRefElementTypeRefNode => "unknown",
-            NamedElementTypeRefElementTypeRefNode namedRef => PurePrefix(namedRef.Pure) + ExtractQualifiedName(namedRef.Name) + EmitTypeArgumentList(namedRef.TypeArgs),
+            NamedElementTypeRefElementTypeRefNode namedRef => PurePrefix(namedRef.Pure) + ExtractQualifiedName(namedRef.Name)
+                + EmitTypeArgumentList(namedRef.TypeArgs) + EmitNestedTypeSuffix(namedRef.Nested),
             FuncElementTypeRefElementTypeRefNode funcRef => PurePrefix(funcRef.Pure) + "func" + EmitTypeArgumentList(funcRef.TypeArgs),
             TupleElementTypeRefElementTypeRefNode tupleRef => EmitSingleTypeRef(tupleRef.Tuple),
             UnionElementTypeRefElementTypeRefNode unionRef => $"({EmitTypeReference(unionRef.Union)})",
@@ -154,7 +155,7 @@ public sealed partial class MistPrettyPrinter
                 {
                     var name = $"{ExtractQualifiedName(nestedRef.Outer)}{EmitTypeArgumentList(nestedRef.OuterArgs)}.{ExtractQualifiedName(nestedRef.Nested)}";
                     var typeArgs = EmitTypeArgumentList(nestedRef.TypeArgs);
-                    return $"{name}{typeArgs}{EmitTypeSuffixes(nestedRef.ArrayRank, nestedRef.Optional)}";
+                    return $"{name}{typeArgs}{EmitNestedTypeSuffix(nestedRef.Continuation)}{EmitTypeSuffixes(nestedRef.ArrayRank, nestedRef.Optional)}";
                 }
             case NamedSingleTypeRefSingleTypeRefNode namedRef:
                 {
@@ -258,7 +259,14 @@ public sealed partial class MistPrettyPrinter
             name += EmitTypeArgumentList(enclosing.OuterArgs) + "." + ExtractQualifiedName(enclosing.Nested);
         }
 
-        return name + EmitTypeArgumentList(baseTypeRef.TypeArgs) + spread;
+        return name + EmitTypeArgumentList(baseTypeRef.TypeArgs) + EmitNestedTypeSuffix(baseTypeRef.Continuation) + spread;
+    }
+
+    private string EmitNestedTypeSuffix(ObjectCreationNestedNode? nested)
+    {
+        return nested is null
+            ? ""
+            : $".{ExtractQualifiedName(nested.Name)}{EmitTypeArgumentList(nested.TypeArgs)}{EmitNestedTypeSuffix(nested.Continuation)}";
     }
 
     private string EmitTypeParameterList(TypeParameterListNode? typeParams)

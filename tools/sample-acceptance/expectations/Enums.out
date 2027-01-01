@@ -80,4 +80,8 @@
   (Color)0 = Red
   (Direction)"N" = North
   (Direction)"X" = no match
+cells Ready Busy light=<Go> number=5 status=Ready default=Ready
+payload matches True False True action=start
+comparisons True False True
+member matches True True False
 Done!

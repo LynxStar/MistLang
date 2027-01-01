@@ -1,9 +1,9 @@
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -22,46 +22,29 @@ internal sealed record WrittenPlace(Expression Place, bool IsLost = true);
 /// </summary>
 internal static class UnknownViewPlaces
 {
-    public static IEnumerable<WrittenPlace> Written(object node)
+    public static IEnumerable<WrittenPlace> Written(FlowGraphs flowGraphs, object node)
     {
         return node switch
         {
-            AssignmentExpression assignment => Target(assignment.Target),
-            CompoundAssignmentExpression compound => Target(compound.Target),
-            SwapExpression or ReplaceExpression => Exchanges.Written(node).Select(place => new WrittenPlace(place)),
-            RefRebindStatement rebind => [new WrittenPlace(rebind.Source)],
-            LocalDeclarationStatement { Local.IsRef: true, Initializer: { } aliased } => [new WrittenPlace(aliased)],
-            ReturnStatement { IsRef: true, Value: { } returned } => [new WrittenPlace(returned)],
+            _ when SourceWrite.Update(node) is { } write => Target(write.Target),
+            SwapExpression or ReplaceExpression => SourceWrite.Exchanged(node).Select(place => new WrittenPlace(place)),
+            _ when SourceBinding.Exposure(node) is { } exposed => [new WrittenPlace(exposed)],
             NewExpression { Constructor: { } constructor } creation => Lent(creation.Arguments, constructor.ParametersList),
-            InvocationExpression call => Lent(call.Arguments, call.Parameters ?? []).Concat(Called(call)),
-            _ => Called(node as Expression),
+            InvocationExpression call => Lent(call.Arguments, call.Parameters ?? []).Concat(Called(flowGraphs, call)),
+            _ => Called(flowGraphs, node as Expression),
         };
     }
 
     public static ValuePath PathOf(Expression place)
     {
-        var fields = new List<MemberAccessExpression>();
-        var at = Operands.Unwrapped(place);
-
-        while(at is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } access)
-        {
-            fields.Insert(0, access);
-            at = Operands.Unwrapped(holder);
-
-            if(!OwnedTypes.IsValueHolder(holder.Type))
-            {
-                break;
-            }
-        }
-
-        return new ValuePath(at, fields);
+        return PlacePaths.ValueFields(place);
     }
 
     public static string? CopyWritten(Expression place)
     {
         var path = PathOf(place);
-        if(path.Root is IndexExpression { Indexer: null, Slice: null } element && StorageLocations.HoldsElements(element.Receiver.Type)
-            && Operands.Unwrapped(element.Receiver) is MemberAccessExpression { Member: FieldResult or PropertyResult } held && IsRead(held.Receiver.Type)
+        if(SourcePlace.Of(path.Root) is { IntrinsicElement: true, Index: { Slice: null } element }
+            && SourcePlace.Of(Operands.Unwrapped(element.Receiver)) is { Member: not null, Site: MemberAccessExpression held } && IsRead(held.Receiver.Type)
             && TypeParameterOccurrences.BearsUnknown(element.Type))
         {
             return Copy(path.Fields.Count, $"an element of '{held.MemberName}'", held);
@@ -74,8 +57,8 @@ internal static class UnknownViewPlaces
 
     public static string? CopyAssigned(Expression target)
     {
-        return Operands.Unwrapped(target) is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder }
-            && OwnedTypes.IsValueHolder(holder.Type) && CopyWritten(holder) is not null
+        return SourcePlace.Of(Operands.Unwrapped(target)) is { Conditional: false, ValueHolder: { } holder }
+             && CopyWritten(holder) is not null
                 ? CopyWritten(target)
                 : null;
     }
@@ -95,14 +78,9 @@ internal static class UnknownViewPlaces
     {
         yield return new WrittenPlace(target);
 
-        var holder = Operands.Unwrapped(target) switch
-        {
-            MemberAccessExpression { IsConditional: false, Member: PropertyResult { Property.Modifiers: { IsStatic: false, IsRef: false } } } access => access.Receiver,
-            IndexExpression { Indexer.Modifiers.IsRef: false } index => index.Receiver,
-            _ => null,
-        };
-
-        if(holder is not null && OwnedTypes.IsValueHolder(holder.Type))
+        var place = SourcePlace.Of(Operands.Unwrapped(target));
+        if(place.Receiver is { } holder && place is { Conditional: false, Property.Modifiers: { IsStatic: false, IsRef: false } } or { Indexer.Modifiers.IsRef: false }
+            && OwnedTypes.IsValueHolder(holder.Type))
         {
             yield return new WrittenPlace(holder);
         }
@@ -110,11 +88,11 @@ internal static class UnknownViewPlaces
 
     private static IEnumerable<WrittenPlace> Lent(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
     {
-        return arguments.Where((_, i) => ValuePack.SlotOf(parameters, arguments.Count, i) is var slot && slot < parameters.Count && LendingConvention.PassesLocation(parameters[slot]))
-            .Select(argument => new WrittenPlace(argument, IsLost: PathOf(argument).Fields.Count > 1));
+        return ArgumentInput.Bind(arguments, parameters).Where(input => input.PassesLocation)
+            .Select(input => new WrittenPlace(input.Source, IsLost: PathOf(input.Source).Fields.Count > 1));
     }
 
-    private static IEnumerable<WrittenPlace> Called(Expression? expression)
+    private static IEnumerable<WrittenPlace> Called(FlowGraphs flowGraphs, Expression? expression)
     {
         if(expression is null || UnknownViewReferences.Reached(expression) is not { } reached || !OwnedTypes.IsValueHolder(reached.Receiver.Type)
             || !BodyWalker.DescendantsAndSelf(reached.Receiver).OfType<Expression>().Any(read => HoldsUnknown(read.Type)))
@@ -122,7 +100,7 @@ internal static class UnknownViewPlaces
             return [];
         }
 
-        return ValueWrites.By(reached.Member) ? [new WrittenPlace(reached.Receiver)]
+        return ValueWrites.By(flowGraphs, reached.Member) ? [new WrittenPlace(reached.Receiver)]
             : ValueBody.Entered(reached.Member) is null && MayChange(reached.Receiver.Type) ? [new WrittenPlace(reached.Receiver, IsLost: false)]
             : [];
     }

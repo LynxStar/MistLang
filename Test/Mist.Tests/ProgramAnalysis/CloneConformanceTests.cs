@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -132,7 +133,7 @@ public sealed class CloneConformanceTests
         var analyzer = new ConformanceAnalyzer();
         analyzer.Analyze(new AnalysisContext(
             f.Model.Model, new AnalysisScope([clone], [], [], [], RestrictToScope: true), [], new Dictionary<object, SourceRoot>(), new Dictionary<object, Expression>(),
-            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, CloneConversionRefusals.None));
+            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, CloneConversionRefusals.None, new FlowGraphs()));
         return diagnostics.ToImmutableArray();
     }
 

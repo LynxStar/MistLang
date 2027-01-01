@@ -50,8 +50,7 @@ public sealed class MemberTargetFailureBindingTests
     [InlineData(false)]
     public void SetterValueUsesTheRecordedMemberTypeFailure(bool failed)
     {
-        var syntax = Assert.IsType<AssignmentFormExpressionNode>(BindingFragments.Expression(BindingFragments.Identifier("value")));
-        syntax.Assignment.Group0 = new() { Operator = BindingFragments.Token("="), Value = Lambda() };
+        var syntax = Assert.IsType<AssignmentFormExpressionNode>(ParsedSyntax.Expression("value = x => x"));
         var setter = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(syntax) };
 
         BodyBinder.BindAccessors(null, setter, new(ErrorType.Instance, failed), [], false, null,
@@ -95,14 +94,11 @@ public sealed class MemberTargetFailureBindingTests
 
     private static Block ReturningLambda()
     {
-        return new Block(new BlockNode
-        {
-            Statements = [new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = Lambda() } }],
-        });
+        return new Block(ParsedSyntax.Block("{ return x => x; }"));
     }
 
     private static ExpressionNode Lambda()
     {
-        return new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+        return ParsedSyntax.Expression("x => x");
     }
 }

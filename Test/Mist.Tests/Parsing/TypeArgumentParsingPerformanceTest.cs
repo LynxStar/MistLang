@@ -3,10 +3,13 @@ using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Lexing;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 using Xunit.Abstractions;
 
 namespace Mist.Tests.Parsing;
 
+[Collection(WallClockCollection.Name)]
+[Trait("Tier", "2")]
 public sealed class TypeArgumentParsingPerformanceTest
 {
     private readonly ITestOutputHelper output;

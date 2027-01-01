@@ -54,7 +54,7 @@ public sealed class StaticInitAccessorRecoveryTests
     private PropertyAccessor? Build(Declaration declared, MemberModifiers owner)
     {
         return new AccessorBuilder(f.Builder).BuildInitAccessor(
-            null, new PrivateModifierModifierNode(), new AccessorSite("P", owner, null, IsAbstract: false), HandBuiltModel.Node(30),
+            null, ParsedSyntax.Parse("private", MistParser.WithPositions.ParseModifier), new AccessorSite("P", owner, null, IsAbstract: false), HandBuiltModel.Node(30),
             declared.IsAuto, declared.Body, declared.Expression);
     }
 
@@ -71,8 +71,8 @@ public sealed class StaticInitAccessorRecoveryTests
         return form switch
         {
             "auto" => new Declaration(true, null, null),
-            "block" => new Declaration(false, BindingFragments.At<BlockNode>(), null),
-            "expression" => new Declaration(false, null, BindingFragments.Expression(BindingFragments.Identifier("x"))),
+            "block" => new Declaration(false, ParsedSyntax.Block("{ }"), null),
+            "expression" => new Declaration(false, null, ParsedSyntax.Expression("x")),
             _ => throw new ArgumentException("Unknown accessor form", nameof(form)),
         };
     }

@@ -22,12 +22,10 @@ public sealed class AnonymousObjectBinderDecisionTests
         owner.PropertiesList.Add(new Property("P", f.Built.Type("Int32"), DeclarationFragments.Public) { DeclaringType = owner });
         f.Register(owner);
         _ = f.Local("r", new UnionType([owner, f.Built.Type("Void")]));
-        var projection = BindingFragments.At<PostfixNode>();
-        projection.Target = BindingFragments.Identifier("r");
-        projection.Suffix = [new OptionalMemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("P") }];
+        var literal = (AnonymousTypeExpressionPrimaryNode)ParsedSyntax.Parse("new { r?.P }", MistParser.WithPositions.ParsePrimary);
 
         var bound = Assert.IsType<AnonymousObjectExpression>(
-            AnonymousObjectBinder.Bind(Literal(new ProjectedAnonymousPropertyAnonymousPropertyNode { Projection = projection }), f.Binding, f.Builder));
+            AnonymousObjectBinder.Bind(literal, f.Binding, f.Builder));
 
         Assert.Equal(["P"], bound.AnonymousType.MemberNames);
         var value = Assert.IsType<MemberAccessExpression>(Assert.Single(bound.Values));
@@ -46,22 +44,14 @@ public sealed class AnonymousObjectBinderDecisionTests
     public void AProjectionWithNoNameToBorrowRefusesTheLiteralBeforeBindingAnyValue(string form)
     {
         _ = f.Local("city", f.Built.Type("String"));
-        var projection = BindingFragments.At<PostfixNode>();
-        projection.Target = form == "literal"
-            ? new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("42") }
-            : new ParenthesizedExpressionPrimaryNode { Inner = BindingFragments.Expression(BindingFragments.Identifier("city")) };
-        var later = new ExplicitAnonymousPropertyAnonymousPropertyNode
-        {
-            Name = BindingFragments.Token("V"),
-            Value = BindingFragments.Expression(BindingFragments.Identifier("missing")),
-        };
+        var text = form == "literal" ? "new { 42, V = missing }" : "new { (city), V = missing }";
+        var literal = (AnonymousTypeExpressionPrimaryNode)ParsedSyntax.Parse(text, MistParser.WithPositions.ParsePrimary);
 
-        _ = Assert.IsType<ErrorExpression>(AnonymousObjectBinder.Bind(
-            Literal(new ProjectedAnonymousPropertyAnonymousPropertyNode { Projection = projection }, later), f.Binding, f.Builder));
+        _ = Assert.IsType<ErrorExpression>(AnonymousObjectBinder.Bind(literal, f.Binding, f.Builder));
 
         var refusal = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0416", refusal.Number.Value);
-        Assert.Equal(31, refusal.Position().Start.Column);
+        Assert.Equal(7, refusal.Position().Start.Column);
     }
 
     /// <summary>
@@ -74,16 +64,12 @@ public sealed class AnonymousObjectBinderDecisionTests
     public void AMemberValueBindsWithoutTheLiteralsOwnTargetType(bool outerFailed)
     {
         var outer = f.Built.Type("Int32");
-        var member = new ExplicitAnonymousPropertyAnonymousPropertyNode
-        {
-            Name = BindingFragments.Token("V"),
-            Value = BindingFragments.Expression(BindingFragments.At<DefaultLiteralExpressionPrimaryNode>()),
-        };
+        var literal = (AnonymousTypeExpressionPrimaryNode)ParsedSyntax.Parse("new { V = default }", MistParser.WithPositions.ParsePrimary);
 
         AnonymousObjectExpression bound;
         using(f.Binding.PushTargetType(outer, outerFailed))
         {
-            bound = Assert.IsType<AnonymousObjectExpression>(AnonymousObjectBinder.Bind(Literal(member), f.Binding, f.Builder));
+            bound = Assert.IsType<AnonymousObjectExpression>(AnonymousObjectBinder.Bind(literal, f.Binding, f.Builder));
 
             Assert.Same(outer, f.Binding.TargetType);
             Assert.Equal(outerFailed, f.Binding.TargetTypeIsFailed);
@@ -104,14 +90,16 @@ public sealed class AnonymousObjectBinderDecisionTests
         _ = f.Local("first", integer);
         _ = f.Local("X", integer);
 
-        var refused = Assert.IsType<ErrorExpression>(AnonymousObjectBinder.Bind(
-            Literal(Explicit("X", "first"), projected ? Projected("X", 50) : Explicit("X", "first", 50)), f.Binding, f.Builder));
+        var text = projected ? "new { X = first, X }" : "new { X = first, X = first }";
+        var literal = (AnonymousTypeExpressionPrimaryNode)ParsedSyntax.Parse(text, MistParser.WithPositions.ParsePrimary);
+
+        var refused = Assert.IsType<ErrorExpression>(AnonymousObjectBinder.Bind(literal, f.Binding, f.Builder));
 
         Assert.Equal(["first", projected ? "X" : "first"], refused.Children.Select(value => Assert.IsType<LocalReferenceExpression>(value).Local.Name));
         var refusal = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0688", refusal.Number.Value);
         Assert.Contains("'X'", refusal.Message);
-        Assert.Equal(51, refusal.Position().Start.Column);
+        Assert.Equal(18, refusal.Position().Start.Column);
     }
 
     [Fact]
@@ -119,34 +107,11 @@ public sealed class AnonymousObjectBinderDecisionTests
     {
         _ = f.Local("x", f.Built.Type("Int32"));
 
-        var bound = Assert.IsType<AnonymousObjectExpression>(
-            AnonymousObjectBinder.Bind(Literal(Explicit("X", "x"), Projected("x")), f.Binding, f.Builder));
+        var literal = (AnonymousTypeExpressionPrimaryNode)ParsedSyntax.Parse("new { X = x, x }", MistParser.WithPositions.ParsePrimary);
+
+        var bound = Assert.IsType<AnonymousObjectExpression>(AnonymousObjectBinder.Bind(literal, f.Binding, f.Builder));
 
         Assert.Equal(["X", "x"], bound.AnonymousType.MemberNames);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-    }
-
-    private static ExplicitAnonymousPropertyAnonymousPropertyNode Explicit(string name, string local, int offset = 30)
-    {
-        var member = BindingFragments.At<ExplicitAnonymousPropertyAnonymousPropertyNode>(offset);
-        member.Name = BindingFragments.Token(name);
-        member.Value = BindingFragments.Expression(BindingFragments.Identifier(local));
-        return member;
-    }
-
-    private static ProjectedAnonymousPropertyAnonymousPropertyNode Projected(string local, int offset = 30)
-    {
-        var projection = BindingFragments.At<PostfixNode>(offset);
-        projection.Target = BindingFragments.Identifier(local);
-        var member = BindingFragments.At<ProjectedAnonymousPropertyAnonymousPropertyNode>(offset);
-        member.Projection = projection;
-        return member;
-    }
-
-    private static AnonymousTypeExpressionPrimaryNode Literal(AnonymousPropertyNode first, params AnonymousPropertyNode[] rest)
-    {
-        var node = BindingFragments.At<AnonymousTypeExpressionPrimaryNode>(10);
-        node.Properties = new AnonymousPropertyListNode { AnonymousProperty = first, AnonymousPropertys = [.. rest] };
-        return node;
     }
 }

@@ -28,6 +28,7 @@ public sealed class ProjectReferenceResolverTests
         return new ProjectReference(name, path);
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void NonExistentPath_ReportsReferenceNotFound()
     {
@@ -55,11 +56,12 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void DirectoryWithoutMistToml_ReportsNoProjectFile()
     {
         var rootDir = CreateTempDir();
-        var emptyDir = CreateTempDir(); // exists but has no mist.toml
+        var emptyDir = CreateTempDir();
         try
         {
             WriteToml(rootDir, """name = "Root" """);
@@ -83,6 +85,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void FileNotNamedMistToml_ReportsReferenceNotFound()
     {
@@ -113,6 +116,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void InvalidReferencedMistToml_PropagatesInnerParseError()
     {
@@ -132,7 +136,6 @@ public sealed class ProjectReferenceResolverTests
             Assert.True(diagnostics.HasErrors);
             var diags = diagnostics.ToImmutableArray();
             _ = Assert.Single(diags);
-            // The inner parse error for missing name should be propagated
             Assert.Equal("MIST0052", diags[0].Number.Value);
             Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
         }
@@ -143,6 +146,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void DiamondDependency_EachProjectAppearsExactlyOnce()
     {
@@ -182,7 +186,6 @@ public sealed class ProjectReferenceResolverTests
 
             Assert.False(diagnostics.HasErrors);
 
-            // D, B, C should each appear exactly once
             Assert.Equal(3, result.Length);
 
             var canonicalPaths = result.Select(r => r.CanonicalTomlPath).ToList();
@@ -210,6 +213,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void DirectSelfReference_ReportsCircularReference()
     {
@@ -235,10 +239,11 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void TwoNodeCycle_ReportsCircularReferenceWithBothNodes()
     {
-        // Graph: Root → A → B → A (cycle between A and B)
+        // Graph: Root → A → B → A
         var rootDir = CreateTempDir();
         var dirA = CreateTempDir();
         var dirB = CreateTempDir();
@@ -286,6 +291,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void NameMismatch_ReportsProjectReferenceNameMismatch()
     {
@@ -320,6 +326,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void NameMismatch_TransitiveDepsAreNotTraversed()
     {
@@ -369,6 +376,7 @@ public sealed class ProjectReferenceResolverTests
         }
     }
 
+    [Trait("Tier", "3")]
     [Fact]
     public void MultipleIndependentInvalidReferences_AllErrorsReported()
     {

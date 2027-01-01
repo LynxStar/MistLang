@@ -1,36 +1,16 @@
 // Feature: first-class-functions
 // **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 5.1, 5.2, 8.1, 9.1, 12.5**
 
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class LambdaExpressionParserTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     // ─── Parse helpers ───────────────────────────────────────────────────────
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0,
-            $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-
-        return Assert.IsType<CompilationUnitNode>(result.Root);
-    }
 
     private static T? FindFirst<T>(SyntaxNode root) where T : SyntaxNode
     {
@@ -58,7 +38,7 @@ public class LambdaExpressionParserTests
 
     private static ExpressionNode ParseVarInitializer(string exprSource)
     {
-        var cu = ParseOrFail($"var f = {exprSource};");
+        var cu = ParsedSyntax.ParseFileOrFail($"var f = {exprSource};", "test.mist");
         var item = Assert.IsType<StatementItemTopLevelItemNode>(cu.Items[0]);
         var stmt = Assert.IsType<VariableDeclarationStatementStatementNode>(item.Statement);
         var decl = Assert.IsType<InferredVariableDeclarationVariableDeclarationStatementNode>(stmt.VariableDeclaration);
@@ -67,7 +47,7 @@ public class LambdaExpressionParserTests
 
     private static ExpressionNode ParseExpressionStatement(string exprSource)
     {
-        var cu = ParseOrFail($"{exprSource};");
+        var cu = ParsedSyntax.ParseFileOrFail($"{exprSource};", "test.mist");
         var item = Assert.IsType<StatementItemTopLevelItemNode>(cu.Items[0]);
         var stmt = Assert.IsType<ExpressionStatementStatementNode>(item.Statement);
         return stmt.ExpressionStatement.Expression;
@@ -277,7 +257,7 @@ public class LambdaExpressionParserTests
 
     private static SwitchArmListNode ParseSwitchArms(string switchExpr)
     {
-        var cu = ParseOrFail($"var r = {switchExpr};");
+        var cu = ParsedSyntax.ParseFileOrFail($"var r = {switchExpr};", "test.mist");
         var suffix = FindFirst<SwitchExpressionSuffixPostfixSuffixNode>(cu);
         Assert.NotNull(suffix);
         Assert.NotNull(suffix!.Arms);
@@ -367,7 +347,7 @@ public class LambdaExpressionParserTests
     [Fact]
     public void ParenthesizedExpression_IsNotParsedAsLambda()
     {
-        var cu = ParseOrFail("var x = (1 + 2);");
+        var cu = ParsedSyntax.ParseFileOrFail("var x = (1 + 2);", "test.mist");
 
         Assert.Null(FindFirst<LambdaExpressionNode>(cu));
         Assert.NotNull(FindFirst<ParenthesizedExpressionPrimaryNode>(cu));
@@ -376,7 +356,7 @@ public class LambdaExpressionParserTests
     [Fact]
     public void BareIdentifier_IsNotParsedAsLambda()
     {
-        var cu = ParseOrFail("var x = y;");
+        var cu = ParsedSyntax.ParseFileOrFail("var x = y;", "test.mist");
 
         Assert.Null(FindFirst<LambdaExpressionNode>(cu));
         Assert.NotNull(FindFirst<IdentifierExpressionPrimaryNode>(cu));

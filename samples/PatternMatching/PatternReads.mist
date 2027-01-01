@@ -1,0 +1,292 @@
+using Standard;
+
+namespace PatternMatching;
+
+public abstract IReading
+{
+    int Next { get; }
+}
+
+public class Counter : IReading
+{
+    public int Reads;
+
+    public int Next
+    {
+        get
+        {
+            Reads++;
+            return Reads;
+        }
+    }
+}
+
+public class Measurements : IReading
+{
+    private func<int> measure;
+
+    public Measurements(func<int> measure)
+    {
+        this.measure = measure;
+    }
+
+    public int Next => measure();
+    public int Count => measure();
+    public int this[int index] { get => 7; }
+}
+
+public class Sensor
+{
+    public int Reading
+    {
+        get
+        {
+            Console.Write("get ");
+            return 1;
+        }
+    }
+
+    public int Length
+    {
+        get
+        {
+            Console.Write("length ");
+            return 1;
+        }
+    }
+
+    public int this[int index]
+    {
+        get
+        {
+            Console.Write($"index({index}) ");
+            return index;
+        }
+    }
+}
+
+public class Readings
+{
+    private readonly int size;
+
+    public Readings(int size)
+    {
+        this.size = size;
+    }
+
+    public pure int Length => size;
+
+    public int this[int index]
+    {
+        get
+        {
+            Console.Write($"index({index}) ");
+            return index;
+        }
+    }
+}
+
+public struct Dial
+{
+    public int State;
+
+    public int Reading
+    {
+        get
+        {
+            State = 2;
+            return State;
+        }
+    }
+}
+
+public struct Panel
+{
+    public Dial Child;
+}
+
+public struct Cursor
+{
+    public int Row;
+    public int Column;
+
+    public Cursor(int row, int column)
+    {
+        Row = row;
+        Column = column;
+    }
+
+    public int Advance()
+    {
+        Column++;
+        return Column;
+    }
+
+    public int MatchSelf()
+    {
+        return this switch
+        {
+            { Row: 4 } when Advance() > 100 => -1,
+            { Column: 5 } => 5,
+            { Column: 6 } => 6,
+            _ => 0,
+        };
+    }
+
+    public bool AtStart()
+    {
+        return this is { Row: 4, Column: 5 };
+    }
+}
+
+public class PatternReads
+{
+    private static string Describe(int before, int result, int after)
+    {
+        return $"{before} -> {after}, result {result}";
+    }
+
+    private static string FixedArm(Counter counter)
+    {
+        return Describe(counter.Reads, counter switch
+        {
+            { Next: 2 } => 4,
+            { Next: 1 } => 5,
+            _ => 6,
+        }, counter.Reads);
+    }
+
+    private static string ReadAgain(Counter counter)
+    {
+        return Describe(counter.Reads, counter switch
+        {
+            { Next: 2 } => 4,
+            { Next: 1 } => counter.Next,
+            _ => 6,
+        }, counter.Reads);
+    }
+
+    private static int ByAbstract(IReading source)
+    {
+        return source switch
+        {
+            { Next: 2 } => 2,
+            { Next: 1 } => 1,
+            _ => 0,
+        };
+    }
+
+    private static string ClassTuple()
+    {
+        var reads = 0;
+        var source = new Measurements(() => { reads++; return 5; });
+        return (reads, source is { Next: 5 }) switch
+        {
+            (0, true) => $"0/{reads}",
+            (1, true) => $"1/{reads}",
+            _ => "miss",
+        };
+    }
+
+    private static string AbstractTuple()
+    {
+        var reads = 0;
+        IReading source = new Measurements(() => { reads++; return 5; });
+        return (reads, source is { Next: 5 }) switch
+        {
+            (0, true) => $"0/{reads}",
+            (1, true) => $"1/{reads}",
+            _ => "miss",
+        };
+    }
+
+    private static string CountTuple()
+    {
+        var reads = 0;
+        var source = new Measurements(() => { reads++; return 1; });
+        return (reads, source.Count == 1) switch
+        {
+            (0, true) => $"0/{reads}",
+            (1, true) => $"1/{reads}",
+            _ => "miss",
+        };
+    }
+
+    private static string ListTuple()
+    {
+        var reads = 0;
+        var source = new Measurements(() => { reads++; return 1; });
+        return (reads, source is [7]) switch
+        {
+            (0, true) => $"0/{reads}",
+            (1, true) => $"1/{reads}",
+            _ => "miss",
+        };
+    }
+
+    private static bool Guard()
+    {
+        Console.Write("guard ");
+        return false;
+    }
+
+    private static pure bool SkipReading(Sensor sensor)
+    {
+        return sensor is { Reading: _ };
+    }
+
+    private static pure bool SkipElement(Readings source)
+    {
+        return source is [_];
+    }
+
+    private static string MatchLocal(Cursor cursor)
+    {
+        var matched = cursor switch
+        {
+            { Row: 4 } when cursor.Advance() > 100 => -1,
+            { Column: 5 } => 5,
+            { Column: 6 } => 6,
+            _ => 0,
+        };
+        return $"{matched}/{cursor.Column}";
+    }
+
+    public static void Run()
+    {
+        Console.WriteLine($"class reads: {FixedArm(new Counter())}");
+        Console.WriteLine($"explicit read: {ReadAgain(new Counter())}");
+        var used = new Counter();
+        Console.WriteLine($"first {used.Next}, then {ReadAgain(used)}");
+        var counter = new Counter();
+        Console.WriteLine($"abstract result {ByAbstract(counter)}, reads {counter.Reads}");
+        Console.WriteLine($"property reads before/after: class {ClassTuple()}, abstract {AbstractTuple()}");
+        Console.WriteLine($"length reads before/after: Count {CountTuple()}, list {ListTuple()}");
+
+        var sensor = new Sensor();
+        Console.Write("property: ");
+        Console.Write($"{sensor is { Reading: _ }} ");
+        Console.WriteLine(sensor is { Reading: 1 });
+        Console.Write("list: ");
+        Console.Write($"{sensor is [..]} ");
+        Console.Write($"{sensor is [_]} ");
+        Console.WriteLine(sensor is [0]);
+        Console.WriteLine($"pure discards: property {SkipReading(sensor)}, one {SkipElement(new Readings(1))}, two {SkipElement(new Readings(2))}");
+        Console.Write("switch: ");
+        Console.WriteLine(sensor switch
+        {
+            { Reading: _ } when Guard() => 10,
+            { Reading: 0 } => 20,
+            { Reading: 1 } => 30,
+            _ => 40,
+        });
+
+        var panel = new Panel();
+        var match = panel is { Child: { Reading: 2 } };
+        Console.WriteLine($"nested match {match}, stored {panel.Child.State}");
+        var cursor = new Cursor(4, 5);
+        var start = cursor.AtStart();
+        var column = cursor.MatchSelf();
+        Console.WriteLine($"at start {start}, matched/live: this {column}/{cursor.Column}, local {MatchLocal(new Cursor(4, 5))}");
+    }
+}

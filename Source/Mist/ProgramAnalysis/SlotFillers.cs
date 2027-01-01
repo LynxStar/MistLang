@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -13,15 +12,13 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed class SlotFillers
 {
-    private static readonly ConditionalWeakTable<CloneDerivation, SlotFillers> Programs = new();
-
     private readonly Dictionary<Method, List<(Method Filler, ConcreteType Type)>> answers = new(ReferenceEqualityComparer.Instance);
 
-    private SlotFillers(CloneDerivation clones)
+    public SlotFillers(CloneDerivation clones)
     {
         foreach(var type in clones.Concretes.Where(type => CloneDerivation.IsInMist(type) && OwnedTypes.IsOwnedType(type, clones)))
         {
-            foreach(var (slot, filler) in Answers(type))
+            foreach(var (slot, filler) in Answers(clones, type))
             {
                 if(!answers.TryGetValue(slot, out var known))
                 {
@@ -36,9 +33,9 @@ internal sealed class SlotFillers
         }
     }
 
-    public static IReadOnlyList<(Method Filler, ConcreteType Type)> Of(Method slot, CloneDerivation clones)
+    public IReadOnlyList<(Method Filler, ConcreteType Type)> Of(Method slot)
     {
-        return Programs.GetValue(clones, static program => new SlotFillers(program)).answers.TryGetValue(Definition(slot), out var found) ? found : [];
+        return answers.TryGetValue(Definition(slot), out var found) ? found : [];
     }
 
     public static bool CanBe(IMistType receiver, ConcreteType filler, CloneDerivation clones)
@@ -65,12 +62,12 @@ internal sealed class SlotFillers
             && ValuePack.Expand(slot.ParametersList, substitution, interner).Count == 0;
     }
 
-    public static bool HasSynthesizedDrop(ConcreteType concrete)
+    public static bool HasSynthesizedDrop(CloneDerivation clones, ConcreteType concrete)
     {
         var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
         for(var current = concrete; current is not null && visited.Add(current); current = current is StructType ? null : Base(current))
         {
-            if(CloneDerivation.IsInMist(current) && DropSynthesis.Synthesizes(current))
+            if(CloneDerivation.IsInMist(current) && DropSynthesis.Synthesizes(clones, current))
             {
                 return true;
             }
@@ -94,12 +91,12 @@ internal sealed class SlotFillers
         return Definition(method) is { Modifiers.IsStatic: false, DeclaringType: AbstractType };
     }
 
-    public static IEnumerable<(Method Slot, Method Filler)> Answers(ConcreteType type)
+    public static IEnumerable<(Method Slot, Method Filler)> Answers(CloneDerivation clones, ConcreteType type)
     {
-        return Answers(type, IsSlot);
+        return Answers(clones, type, IsSlot);
     }
 
-    public static IEnumerable<(Method Slot, Method Filler)> Answers(ConcreteType type, Func<Method, bool> slots)
+    public static IEnumerable<(Method Slot, Method Filler)> Answers(CloneDerivation clones, ConcreteType type, Func<Method, bool> slots)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
 
@@ -107,7 +104,7 @@ internal sealed class SlotFillers
         {
             foreach(var slot in abstractType.MethodsList.Where(slots))
             {
-                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner: null, type, closing)?.Member is { } filler)
+                if(ConformanceAnswers.Method(clones, slot, substitution, fillers, mappings, interner: null, type, closing)?.Member is { } filler)
                 {
                     yield return (slot, filler);
                 }

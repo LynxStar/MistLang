@@ -54,6 +54,14 @@ internal static class MethodGroupConversion
         MethodGroupExpression group, IMistType? targetType, TypeInterner interner, out bool ambiguous,
         Func<IMistType, IMistType>? constructTask = null)
     {
+        return Convert(group, targetType, interner, out ambiguous, constructTask, out _);
+    }
+
+    private static Expression? Convert(
+        MethodGroupExpression group, IMistType? targetType, TypeInterner interner, out bool ambiguous,
+        Func<IMistType, IMistType>? constructTask, out Method? selected)
+    {
+        selected = null;
         ambiguous = false;
 
         if(targetType is not IFunctionType target)
@@ -69,6 +77,7 @@ internal static class MethodGroupConversion
             return ambiguous ? DefaultOverloads.Refusal(group.Node, group, preferred.ConvertAll(each => each.Method), []) : null;
         }
 
+        selected = match.Method;
         List<IMistType> closedParameters = [.. match.Parameters.Select(parameter => parameter.Type)];
         var closedReturn = match.ReturnType;
         var (receiver, method) = Reached(group, match.Method.DefaultDeclaration ?? match.Method.ConstraintDeclaration ?? match.Method, interner);
@@ -99,10 +108,11 @@ internal static class MethodGroupConversion
 
     /// <summary>
     /// What the one overload taking exactly these parameter types returns, for a call that learns its own
-    /// type arguments from a group's result, or null where no overload or several do. The same choice
-    /// <see cref="Convert"/> makes, with the result left for the overload to say -- a Catch group's
-    /// task-adapted return (<see cref="ClrCatch.Adapt"/>), so an outer generic method learns the shape its
-    /// reference produces rather than the declared one.
+    /// type arguments from a group's result. Where no overload or several do, the answer is null, unless
+    /// <paramref name="admitsRefusedEnum"/> is set and an overload's bound refuses an enum: the first such
+    /// overload then answers. The same choice <see cref="Convert"/> makes, with the result left for the
+    /// overload to say -- a Catch group's task-adapted return (<see cref="ClrCatch.Adapt"/>), so an outer
+    /// generic method learns the shape its reference produces rather than the declared one.
     /// </summary>
     internal static IMistType? ResultType(
         MethodGroupExpression group, IReadOnlyList<IMistType> parameterTypes, TypeInterner interner,
@@ -190,8 +200,8 @@ internal static class MethodGroupConversion
     internal static Expression? Convert(
         MethodGroupExpression group, IMistType? targetType, BuilderContext context, out bool ambiguous, Scope? boundIn = null)
     {
-        var converted = Convert(group, targetType, context.ProgramModel.TypeInterner, out ambiguous, context.Resolver.ConstructTask);
-        group.SettleStated((converted as FunctionReferenceExpression)?.Method);
+        var converted = Convert(group, targetType, context.ProgramModel.TypeInterner, out ambiguous, context.Resolver.ConstructTask, out var selected);
+        group.SettleStated(selected);
 
         if(converted is FunctionReferenceExpression reference)
         {
@@ -248,8 +258,7 @@ internal static class MethodGroupConversion
 
     internal static IReadOnlyList<Expression> Settle(
         IReadOnlyList<Expression> arguments,
-        IReadOnlyList<Parameter>? parameters,
-        TypeSubstitution substitution,
+        CallForm form,
         BuilderContext context,
         Scope? boundIn = null)
     {
@@ -258,7 +267,6 @@ internal static class MethodGroupConversion
             return arguments;
         }
 
-        var interner = context.ProgramModel.TypeInterner;
         var settled = new List<Expression>(arguments.Count);
 
         for(var i = 0; i < arguments.Count; i++)
@@ -269,10 +277,7 @@ internal static class MethodGroupConversion
                 continue;
             }
 
-            var target = parameters is not null && i < parameters.Count
-                ? substitution.Apply(parameters[i].Type, interner)
-                : null;
-
+            var target = i < form.Arguments.Count ? form.Arguments[i].Target : null;
             settled.Add(SettleArgument(group, target, context, boundIn));
         }
 

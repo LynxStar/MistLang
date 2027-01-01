@@ -17,8 +17,66 @@ using Standard;
 
 namespace ArrayLiterals;
 
+public struct Reading
+{
+    public int Value;
+
+    public Reading(int value) { Value = value; }
+
+    public static implicit operator Adjusted(Reading reading)
+    {
+        Console.Write($" convert {reading.Value}");
+        return new Adjusted(reading.Value + 10);
+    }
+}
+
+public struct Adjusted
+{
+    public int Value;
+
+    public Adjusted(int value) { Value = value; }
+}
+
 public class Program
 {
+    private static int Next(int index)
+    {
+        Console.Write($" {index}");
+        return 10 + index;
+    }
+
+    private static Array<int, N> MakeRow<N:ZeroOrPositiveInt>()
+    {
+        return new Array<int, N>(i => Next(i));
+    }
+
+    private static void SharedRows()
+    {
+        Console.Write("factory");
+        var row = MakeRow<3>();
+        var rows = [row, row];
+        rows[0][1] = 99;
+        Console.Write(" | second row");
+        foreach (long number in rows[1]) { Console.Write($" {number}"); }
+        Console.WriteLine();
+
+        var size = row.Length;
+        var labels = new Array<string, size>(i => $"entry{i}");
+        Console.Write("labels");
+        foreach (var label in labels) { Console.Write($" {label}"); }
+        foreach (char letter in "end") { Console.Write($" {letter}"); }
+        Console.WriteLine();
+
+        var readings = [new Reading(row[0]), new Reading(row[1]), new Reading(row[2])];
+        Console.Write("foreach");
+        foreach (Adjusted item in readings)
+        {
+            Console.Write($" -> {item.Value}");
+            if (item.Value == 109) { break; }
+        }
+        Console.WriteLine();
+    }
+
     // Helper: accepts an int array argument and prints its contents
     private static void PrintIntArray(int[] items)
     {
@@ -152,6 +210,7 @@ public class Program
         var bools = [true, false, true];
         PrintBoolArray(bools);
 
+        SharedRows();
         Console.WriteLine("Done!");
     }
 }

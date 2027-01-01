@@ -191,6 +191,20 @@ public class Config {
     }
 }
 
+public enum Signal : int { Stop = 2, default Go = 5 }
+public enum Status : int { default Ready = 5, Waiting = 2 }
+
+public class Board
+{
+    public enum State { Off, default Ready, Busy }
+
+    public class Cell
+    {
+        public State Mode { get; set; }
+        public Signal Light;
+    }
+}
+
 public class Program
 {
     // --- 8. Enum as parameter type ---
@@ -203,6 +217,28 @@ public class Program
     private static Priority GetDefaultPriority()
     {
         return Priority.Medium;
+    }
+
+    private static string Name<T>(T member) where T : System.Enum
+    {
+        return $"<{member}>";
+    }
+
+    private static void BoardDemo()
+    {
+        var cells = [new Board.Cell(), new Board.Cell()];
+        cells[1].Mode = Board.State.Busy;
+        var light = cells[0].Light;
+        long wide = light;
+        var status = (Status)light;
+        Console.WriteLine($"cells {cells[0].Mode} {cells[1].Mode} light={Name(light)} number={wide} status={status ?? Status.Waiting} default={default(Status)}");
+
+        int code = 5;
+        string north = "N";
+        var action = code switch { Status.Waiting => "wait", Status.Ready => "start", _ => "unknown" };
+        Console.WriteLine($"payload matches {code is Status.Ready} {code is Signal.Stop} {north is Direction.North} action={action}");
+        Console.WriteLine($"comparisons {light == code} {code == Status.Waiting} {Status.Ready != Status.Waiting}");
+        Console.WriteLine($"member matches {light is 5} {Status.Ready is 5} {Direction.South is "N"}");
     }
 
     public static void RunDemo()
@@ -386,6 +422,8 @@ public class Program
         {
             Console.WriteLine("  (Direction)\"X\" = no match");
         }
+
+        BoardDemo();
 
         Console.WriteLine("Done!");
     }

@@ -13,6 +13,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -46,9 +47,9 @@ public sealed class ClosingSiteRecordingTests
     public void AConstraintBoundCarriesItsSiteAndTheParameterItBounds()
     {
         var subject = new TypeParameter("U", 0, scope, null);
-        var bound = new TypeConstraintConstraintNode { Type = new TypeReferenceNode { First = Box("Widget") } };
+        var bound = ParsedSyntax.Parse("Box<Widget>", MistParser.WithPositions.ParseConstraintList);
 
-        new ConstraintResolver(context, resolver).ResolveConstraintList(new ConstraintListNode { Constraint = bound, Constraints = [] }, subject, scope);
+        new ConstraintResolver(context, resolver).ResolveConstraintList(bound, subject, scope);
 
         var closing = Assert.Single(programModel.ConstructorConstraintClosures.Closings);
         Assert.Equal(ClosingSite.ConstraintBound, closing.Site);
@@ -58,15 +59,11 @@ public sealed class ClosingSiteRecordingTests
     [Fact]
     public void OnlyTheMarkedNameCarriesTheSiteAndAnArgumentNestedInItIsAnOrdinaryUse()
     {
-        var outer = Box("Widget");
-        outer.TypeArgs = new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = Box("Widget") } },
-            TypeArguments = [],
-        };
+        var reference = ParsedSyntax.Parse("Box<Box<Widget>>", MistParser.WithPositions.ParseTypeReference);
+        var outer = reference.First;
         programModel.ConstructorConstraintClosures.MarkSite(outer, ClosingSite.ImplementsList, widget);
 
-        _ = resolver.Resolve(new TypeReferenceNode { First = outer }, scope);
+        _ = resolver.Resolve(reference, scope);
 
         var sites = programModel.ConstructorConstraintClosures.Closings.ToDictionary(closing => closing.Node, closing => closing.Site);
         Assert.Equal(ClosingSite.ImplementsList, sites[outer]);
@@ -93,12 +90,13 @@ public sealed class ClosingSiteRecordingTests
             qualifier = "Alias";
         }
 
+        var syntax = (NestedGenericSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse($"{qualifier}<Widget>.Nested<Widget>",
+            MistParser.WithPositions.ParseSingleTypeRef);
         var at = BindingFragments.At<BaseTypeRefNode>();
         programModel.ConstructorConstraintClosures.MarkSite(at, ClosingSite.ImplementsList, widget);
 
         var type = Assert.IsType<ConstructedType>(resolver.ResolveNestedGeneric(
-            BindingFragments.Name(qualifier), BindingFragments.TypeArguments("Widget"),
-            BindingFragments.Name("Nested"), BindingFragments.TypeArguments("Widget"), scope, at));
+            syntax.Outer, syntax.OuterArgs, syntax.Nested, syntax.TypeArgs, scope, at));
         Assert.Same(nested, type.Definition);
 
         Assert.Collection(programModel.ConstructorConstraintClosures.Closings, outer =>
@@ -127,11 +125,12 @@ public sealed class ClosingSiteRecordingTests
         box.NestedTypes.Add(nested);
         var second = HandBuiltModel.Class("Second");
         _ = programModel.RegisterType(second);
+        var syntax = (NestedGenericSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse("Box<Widget>.Pair<Second>",
+            MistParser.WithPositions.ParseSingleTypeRef);
         var node = BindingFragments.At<BaseTypeRefNode>();
 
         var tuple = Assert.IsType<TupleType>(resolver.ResolveNestedGeneric(
-            BindingFragments.Name("Box"), BindingFragments.TypeArguments("Widget"),
-            BindingFragments.Name("Pair"), BindingFragments.TypeArguments("Second"), scope, node));
+            syntax.Outer, syntax.OuterArgs, syntax.Nested, syntax.TypeArgs, scope, node));
 
         Assert.Collection(tuple.ElementTypes, first => Assert.Same(widget, first), last => Assert.Same(second, last));
         var closing = Assert.Single(programModel.ConstructorConstraintClosures.Closings, item => ReferenceEquals(inner, item.Parameter));
@@ -155,15 +154,7 @@ public sealed class ClosingSiteRecordingTests
             AliasedType = marker,
         };
         box.NestedTypes.Add(nested);
-        var projectionDeclaration = BindingFragments.At<TypeAliasDeclarationNode>();
-        var qualified = BindingFragments.At<NestedGenericSingleTypeRefSingleTypeRefNode>();
-        qualified.Outer = BindingFragments.Name("Box");
-        qualified.OuterArgs = BindingFragments.TypeArguments("T");
-        qualified.Nested = BindingFragments.Name("Mark");
-        projectionDeclaration.Type = new RefinableTypeExpressionNode
-        {
-            First = new RefinableSingleTypeExprNode { Type = qualified },
-        };
+        var projectionDeclaration = ParsedSyntax.Parse("type Projection<T> = Box<T>.Mark;", MistParser.WithPositions.ParseTypeAliasDeclaration);
         var projection = new TypeAlias("Projection<>", "Probe", scope, null, projectionDeclaration);
         var placeholder = DeclarationFragments.Parameter(projection, projection.Scope, "T");
 
@@ -204,9 +195,10 @@ public sealed class ClosingSiteRecordingTests
         };
         box.NestedTypes.Add(alias);
 
-        var resolved = resolver.ResolveNestedGeneric(
-            BindingFragments.Name("Box"), BindingFragments.TypeArguments("Widget"),
-            BindingFragments.Name("Alias"), BindingFragments.TypeArguments("Marker"), scope, BindingFragments.At<BaseTypeRefNode>());
+        var syntax = (NestedGenericSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse("Box<Widget>.Alias<Marker>",
+            MistParser.WithPositions.ParseSingleTypeRef);
+        var resolved = resolver.ResolveNestedGeneric(syntax.Outer, syntax.OuterArgs, syntax.Nested, syntax.TypeArgs,
+            scope, BindingFragments.At<BaseTypeRefNode>());
 
         Assert.Same(expected == "Widget" ? widget : marker, resolved);
     }
@@ -261,20 +253,16 @@ public sealed class ClosingSiteRecordingTests
 
         if(written == "member")
         {
-            var access = BindingFragments.At<GenericTypeMemberAccessExpressionPrimaryNode>();
-            access.Type = BindingFragments.Name("Gauge");
-            access.TypeArgs = BindingFragments.TypeArguments("Plain");
-            access.Member = BindingFragments.Token("Count");
+            var access = (GenericTypeMemberAccessExpressionPrimaryNode)ParsedSyntax.Postfix("Gauge<Plain>.Count").Target;
             node = access;
             _ = GenericTypeMemberBinder.BindMemberAccess(access, f.Binding, f.Builder);
         }
         else
         {
-            var name = BindingFragments.At<GenericNameExpressionPrimaryNode>();
-            name.Name = BindingFragments.Token("Gauge");
-            name.TypeArgs = BindingFragments.TypeArguments("Plain");
-            node = name;
-            _ = f.Bind(name);
+            var statement = (ExpressionStatementStatementNode)ParsedSyntax.Statement("Gauge<Plain>;");
+            var postfix = ((PostfixExpressionUnaryNode)MistAstGenerator.ExtractUnary(statement.ExpressionStatement.Expression)).Primary;
+            node = postfix.Target;
+            _ = PostfixBinder.BindPostfix(postfix, f.Binding, f.Builder);
         }
 
         var closing = Assert.Single(f.Built.Model.ConstructorConstraintClosures.Closings);
@@ -328,11 +316,10 @@ public sealed class ClosingSiteRecordingTests
         };
         owner.ConstructorsList.Add(constructor);
         f.Register(owner);
-        var node = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-        node.Type = BindingFragments.Name("Outer");
-        node.TypeArgs = BindingFragments.TypeArguments("Int32");
+        var syntax = ParsedSyntax.Postfix("new Outer<Int32>()");
+        var node = syntax.Target;
 
-        var bound = Assert.IsType<NewExpression>(f.Bind(node));
+        var bound = Assert.IsType<NewExpression>(PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder));
 
         var registry = f.Built.Model.ConstructorConstraintClosures;
         var type = Assert.Single(registry.TypeClosings);
@@ -354,11 +341,8 @@ public sealed class ClosingSiteRecordingTests
         _ = DeclarationFragments.Parameter(cell, cell.Scope, "V");
         f.Register(cell);
         f.Register(owner);
-        var initialization = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-        initialization.Type = BindingFragments.Name("Cell");
-        initialization.TypeArgs = BindingFragments.TypeArguments("T");
         var slot = f.Built.Interner.GetOrCreateConstructedType(cell, [parameter]);
-        var value = new UnresolvedExpression(BindingFragments.Expression(initialization));
+        var value = new UnresolvedExpression(ParsedSyntax.Expression("new Cell<T>()"));
         owner.FieldsList.Add(new Field("Value", slot, OwnershipKind.Unrestricted, default)
         {
             DeclaringType = owner,
@@ -405,16 +389,11 @@ public sealed class ClosingSiteRecordingTests
         owner.IndexersList.Add(indexer);
         var projected = BindingFragments.ProjectedSlice(owner, count, f.Built.Type("Range"), receiver, integer);
         var slice = projected.ProjectedSlice!.Method!;
-        var node = BindingFragments.At<ListPatternPrimaryPatternNode>();
-        var sliceNode = BindingFragments.At<SliceElementListPatternElementNode>();
-        sliceNode.Subpattern = Pattern(BindingFragments.At<DiscardPatternPrimaryPatternNode>());
-        node.Elements = new ListPatternElementListNode
-        {
-            ListPatternElement = new PatternElementListPatternElementNode { Pattern = Pattern(BindingFragments.At<DiscardPatternPrimaryPatternNode>()) },
-            ListPatternElements = [sliceNode],
-        };
+        var pattern = ParsedSyntax.Parse("[_, .._]", MistParser.WithPositions.ParsePattern);
+        var node = (ListPatternPrimaryPatternNode)((DirectPatternUnaryPatternNode)pattern.OrPattern.Left.Left).Primary;
+        var sliceNode = node.Elements!.ListPatternElements[0];
 
-        var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(Pattern(node), receiver, f.Binding, f.Builder));
+        var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(pattern, receiver, f.Binding, f.Builder));
 
         Assert.False(bound.IsFailed);
         var closings = f.Built.Model.ConstructorConstraintClosures.MemberClosings;
@@ -423,14 +402,6 @@ public sealed class ClosingSiteRecordingTests
         Assert.Same(node, Assert.Single(closings, closing => ReferenceEquals(closing.Target, indexer.Scope)).Node);
         Assert.Same(sliceNode, Assert.Single(closings, closing => ReferenceEquals(closing.Target, slice.Scope)).Node);
         Assert.All(closings, closing => Assert.Same(integer, closing.Substitution.Bindings[slot]));
-    }
-
-    private static PatternNode Pattern(PrimaryPatternNode primary)
-    {
-        return new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
     }
 
     [Theory]
@@ -450,12 +421,9 @@ public sealed class ClosingSiteRecordingTests
         var receiver = f.Built.Interner.GetOrCreateConstructedType(receiverType, [receiverArgument]);
         _ = f.Local("receiver", receiver);
         _ = f.Local("value", methodArgument);
-        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        call.Name = BindingFragments.Token("Inspect");
-        call.TypeArgs = writesArguments ? BindingFragments.TypeArguments("String") : null;
-        call.Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("value")));
-
-        var bound = f.Bind(BindingFragments.Identifier("receiver"), call);
+        var syntax = ParsedSyntax.Postfix(writesArguments ? "receiver.Inspect<String>(value)" : "receiver.Inspect(value)");
+        var call = syntax.Suffix[0];
+        var bound = PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder);
 
         Assert.Same(method, Assert.IsType<InvocationExpression>(bound).Method);
         var registry = f.Built.Model.ConstructorConstraintClosures;
@@ -478,11 +446,10 @@ public sealed class ClosingSiteRecordingTests
         var builder = HandBuiltModel.Class("Builder");
         _ = f.Local("value", slot);
         _ = f.Local("builder", builder);
-        var node = BindingFragments.At<TupleLiteralExpressionPrimaryNode>();
-        node.First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = BindingFragments.Expression(BindingFragments.Identifier("value")) };
-        node.Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = BindingFragments.Expression(BindingFragments.Identifier("builder")) };
+        var syntax = ParsedSyntax.Postfix("(value, builder)");
+        var node = syntax.Target;
 
-        _ = Assert.IsType<TupleLiteralExpression>(f.Bind(node));
+        _ = Assert.IsType<TupleLiteralExpression>(PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder));
 
         var tuple = Assert.Single(f.Built.Model.CompositeApplications.Applications);
         Assert.Equal(CompositeKind.Tuple, tuple.Kind);
@@ -495,13 +462,8 @@ public sealed class ClosingSiteRecordingTests
     [Fact]
     public void AConcreteOwnersFirstGenericAbstractBaseIsRecordedOnce()
     {
-        var entry = BindingFragments.At<BaseTypeRefNode>();
-        entry.Name = BindingFragments.Name("Box");
-        entry.TypeArgs = BindingFragments.TypeArguments("Widget");
-        var declaration = new BodyTypeTypeDeclarationNode
-        {
-            TypeBody = new TypeBodyDeclarationNode { BaseList = new BaseListNode { First = entry, BaseTypeRefs = [] } },
-        };
+        var declaration = (BodyTypeTypeDeclarationNode)ParsedSyntax.Parse("class Derived : Box<Widget> {}", MistParser.WithPositions.ParseTypeDeclaration);
+        var entry = declaration.TypeBody.BaseList!.First;
         var derived = new ClassType("Derived", "Probe", scope, null, declaration);
 
         new BaseTypeResolver(context, resolver).Resolve(declaration, derived);
@@ -536,10 +498,5 @@ public sealed class ClosingSiteRecordingTests
         Assert.Same(cast.Scope, closing.Target);
         Assert.Same(f.Built.Type("String"), closing.Substitution.Bindings[slot]);
         Assert.Same(source.Node, closing.Node);
-    }
-
-    private static NamedSingleTypeRefSingleTypeRefNode Box(string argument)
-    {
-        return new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Box"), TypeArgs = BindingFragments.TypeArguments(argument) };
     }
 }

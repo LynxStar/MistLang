@@ -22,8 +22,21 @@ internal static class Chain
 {
     // Each memo is keyed by everything its work reads. A hit charges the meter the facts the first run derived,
     // so a remembered answer exhausts a budget exactly when recomputing it would.
-    private static readonly ConditionalWeakTable<Value, ConcurrentDictionary<ImmutableArray<Fact>, (IntegralSet Values, int Derived)>> Projections = new();
-    private static readonly ConditionalWeakTable<Value, ConcurrentDictionary<PairKey, (Proof? Proof, int Derived)>> Pairs = new();
+    internal sealed class Memos
+    {
+        private readonly ConditionalWeakTable<Value, ConcurrentDictionary<ImmutableArray<Fact>, (IntegralSet Values, int Derived)>> projections = new();
+        private readonly ConditionalWeakTable<Value, ConcurrentDictionary<PairKey, (Proof? Proof, int Derived)>> pairs = new();
+
+        public ConcurrentDictionary<ImmutableArray<Fact>, (IntegralSet Values, int Derived)> ProjectionsOf(Value value)
+        {
+            return projections.GetValue(value, static _ => new(InOrder.Instance));
+        }
+
+        public ConcurrentDictionary<PairKey, (Proof? Proof, int Derived)> PairsOf(Value value)
+        {
+            return pairs.GetValue(value, static _ => new());
+        }
+    }
 
     public static Proof Prove(Bag bag, IReadOnlyList<Alternative> denial, IReadOnlySet<Value> contractValues, Budget? budget = null)
     {
@@ -87,7 +100,7 @@ internal static class Chain
     private static Proof? Pair(Alternative projected, Alternative broken, IReadOnlySet<Value> contractValues, ProofBudget meter)
     {
         var contract = contractValues.OrderBy(value => value.Id).ToImmutableArray();
-        var known = contract.IsEmpty ? null : Pairs.GetValue(contract[0], _ => new());
+        var known = contract.IsEmpty ? null : contract[0].Memos.PairsOf(contract[0]);
         var key = new PairKey(projected.Facts, broken, contract);
         if(known is not null && known.TryGetValue(key, out var memo))
         {
@@ -183,7 +196,7 @@ internal static class Chain
             return null;
         }
 
-        var known = Projections.GetValue(value, _ => new(InOrder.Instance));
+        var known = value.Memos.ProjectionsOf(value);
         if(known.TryGetValue(projected, out var memo))
         {
             return meter.Derive(memo.Derived) ? memo.Values : null;
@@ -436,7 +449,7 @@ internal static class Chain
         }
     }
 
-    private sealed record PairKey(ImmutableArray<Fact> Facts, Alternative Broken, ImmutableArray<Value> Contract)
+    internal sealed record PairKey(ImmutableArray<Fact> Facts, Alternative Broken, ImmutableArray<Value> Contract)
     {
         public bool Equals(PairKey? other)
         {

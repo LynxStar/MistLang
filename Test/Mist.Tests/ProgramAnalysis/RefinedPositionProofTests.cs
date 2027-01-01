@@ -129,6 +129,56 @@ public sealed class RefinedPositionProofTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ADeadLambdaOwesItsResultRegardlessOfNeighbouringDeclarations(bool declare, bool initialize)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var function = h.Built.Interner.GetOrCreateFunctionType([], positive);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], h.Literal(0L, offset: 24), null, false, function);
+        var binding = new LocalDeclarationStatement(new LocalVariable("f", function), lambda);
+        var branch = declare
+            ? HandBuiltRefinements.If(h.Literal(false), new LocalDeclarationStatement(new LocalVariable("x", positive), initialize ? h.Literal(1L) : null), binding)
+            : HandBuiltRefinements.If(h.Literal(false), binding);
+
+        AssertReportedAtTheValue(h.Built.Analyze(new RefinementAnalyzer(), branch), "MIST0271");
+    }
+
+    [Fact]
+    public void ADeadBranchAndItsLambdaEachOweTheirOwnProof()
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], h.Literal(-1L), null, false,
+            h.Built.Interner.GetOrCreateFunctionType([], positive));
+        var branch = HandBuiltRefinements.If(h.Literal(false), HandBuiltRefinements.Need(h.Literal(0L), positive), HandBuiltRefinements.Evaluate(lambda));
+
+        Assert.Equal(["MIST0271", "MIST0271"], h.Built.Analyze(new RefinementAnalyzer(), branch).Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANestedSwitchArmOwesItsResultEvenWhenItsGuardFails(bool guard)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var guarded = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), h.Int, null),
+            h.Literal(guard), h.Literal(-1L, offset: 24));
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), h.Int, null),
+            null, h.Literal(1L));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int), [guarded, fallback], positive);
+        var inner = new LambdaExpression(HandBuiltModel.Node(), [], choice, null, false, h.Built.Interner.GetOrCreateFunctionType([], h.Int));
+        var outer = new LambdaExpression(HandBuiltModel.Node(), [], inner, null, false, h.Built.Interner.GetOrCreateFunctionType([], inner.Type));
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(outer));
+
+        AssertReportedAtTheValue(findings, "MIST0271");
+    }
+
+    [Theory]
     [InlineData("switch arm", "unmatched text", null)]
     [InlineData("switch arm", "violating number", "MIST0271")]
     [InlineData("array element", "unmatched text", null)]

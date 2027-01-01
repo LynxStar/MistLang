@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -98,7 +99,7 @@ internal sealed partial class SignaturePass
 
     private static IMistType? Yielded(LambdaExpression lambda)
     {
-        return lambda.Type is FunctionType { ReturnType: var returned } ? lambda.IsAsync ? TaskResult.Of(returned) ?? returned : returned : null;
+        return lambda.Type is FunctionType { ReturnType: var returned } ? TaskResult.Yielded(returned, lambda.IsAsync) : null;
     }
 
     private void Enter(SourceRoot root)
@@ -219,12 +220,13 @@ internal sealed partial class SignaturePass
 
     private void Total(ConcreteType type, TypeInterner interner)
     {
-        foreach(var (_, slot, answer, _) in ContextCalls.Answers(type, interner))
+        var fills = flowGraphs.FillsOf(type, interner);
+        foreach(var (_, slot, answer, _) in fills.Methods())
         {
             sums.Add(new Sum(members, slot, members, answer.Member.SourceDeclaration ?? answer.Member));
         }
 
-        foreach(var (_, slot, answering) in ContextCalls.AccessorAnswers(type, interner))
+        foreach(var (_, slot, answering) in fills.Accessors())
         {
             if(accessors.TryGetValue(slot, out var asked) && accessors.TryGetValue(answering, out var filler))
             {
@@ -248,12 +250,12 @@ internal sealed partial class SignaturePass
 
         foreach(var constructor in constructors)
         {
-            Runs(constructor, PurityInference.InstanceInitializers(constructor), constructor.ChainedConstructor is null ? PurityJudge.ChainedOf(constructor) : null, UsesTable.Deriving(constructor));
+            Runs(constructor, PurityInference.InstanceInitializers(constructor), constructor.ChainedConstructor is null ? ConstructionCalls.ChainedOf(constructor) : null, UsesTable.Deriving(constructor));
         }
 
         if(constructors.Count == 0 && !type.IsIntrinsic)
         {
-            Runs(type, PurityInference.InstanceInitializers(type), PurityJudge.ChainedOf(type), type);
+            Runs(type, PurityInference.InstanceInitializers(type), ConstructionCalls.ChainedOf(type), type);
         }
     }
 
@@ -288,15 +290,7 @@ internal sealed partial class SignaturePass
             return [];
         }
 
-        for(var current = PurityJudge.DefinitionOf(copied); current is not null; current = current is ConcreteType { BaseType: { } inherited } ? PurityJudge.DefinitionOf(inherited) : null)
-        {
-            if(PurityJudge.CloneOf(current) is { } called)
-            {
-                return [called];
-            }
-        }
-
-        return [];
+        return CopyCalls.FieldCloneOf(copied) is { } called ? [called] : [];
     }
 
     private void Runs(object constructor, IEnumerable<Expression> stored, object? chained, ConcreteType? deriving)

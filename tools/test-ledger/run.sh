@@ -67,7 +67,7 @@ reserve_order() (
 ) 9>> "$ledger_root/latest.lock"
 
 point_latest() (
-    local latest="$ledger_root/latest" staged="$dir/.latest"
+    local latest="$ledger_root/latest" pending_link="$dir/.latest"
     lock_latest || return
     if [ -d "$latest" ] && [ ! -L "$latest" ]; then
         printf 'Cannot replace ledger pointer: %s is a directory\n' "$latest" >&2
@@ -77,10 +77,10 @@ point_latest() (
         (( BASH_REMATCH[1] >= order )); then
         return 0
     fi
-    ln -s "${dir##*/}" "$staged" || return
+    ln -s "${dir##*/}" "$pending_link" || return
     case "$os" in
-        Darwin | *BSD | DragonFly) mv -fh "$staged" "$latest" ;;
-        *) mv -fT "$staged" "$latest" ;;
+        Darwin | *BSD | DragonFly) mv -fh "$pending_link" "$latest" ;;
+        *) mv -fT "$pending_link" "$latest" ;;
     esac
 ) 9>> "$ledger_root/latest.lock"
 

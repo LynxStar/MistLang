@@ -1,40 +1,25 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Config t1 = new Config();
+        t1.Label = "";
+        Config inferred = t1;
+        string t3 = MistText.Format(inferred.MaxRetries);
+        string t5 = MistText.Format(inferred.Verbose);
+        string t6 = inferred.Label;
+        Console.WriteLine(((((("MaxRetries=" + t3) + " Verbose=") + t5) + " Label=") + t6));
+    }
+}
 
+#nullable enable annotations
+namespace Snippet;
 public class Config
 {
     public int MaxRetries;
     public bool Verbose;
     public string Label;
-
-    public Config()
-    {
-        this.MaxRetries = default(int);
-        this.Verbose = default(bool);
-        this.Label = "";
-    }
-
-    public static Config __CreateDefault()
-    {
-        return new Config();
-    }
-}
-
-public class Program
-{
-    public static void Main(string[] args)
-    {
-        Config inferred = Config.__CreateDefault();
-        System.Console.WriteLine(System.FormattableString.Invariant($"MaxRetries={inferred.MaxRetries} Verbose={inferred.Verbose} Label={inferred.Label}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
 }

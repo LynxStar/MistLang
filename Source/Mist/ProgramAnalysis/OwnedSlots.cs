@@ -1,10 +1,9 @@
-using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -15,16 +14,12 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class OwnedSlots
 {
-    public static CloneDerivation Clones => FlowGraphs.Shared.Clones;
-
     public static string? OwnedSlot(Expression target)
     {
-        return target switch
+        return SourcePlace.Of(target) switch
         {
-            FieldReferenceExpression { Field: var field } when OwnedProvenance.IsOwned(field) => $"owned field '{field.Name}'",
-            MemberAccessExpression { Member: FieldResult { Field: var field } } when OwnedProvenance.IsOwned(field) => $"owned field '{field.Name}'",
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } } => $"owned property '{property.Name}'",
-            PropertyReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
+            { Field: { } field } when OwnedProvenance.IsOwned(field) => $"owned field '{field.Name}'",
+            { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
             _ => null,
         };
     }
@@ -37,12 +32,8 @@ internal static class OwnedSlots
 
     public static bool IsOwned(Expression target, CloneDerivation clones)
     {
-        return target switch
-        {
-            FieldReferenceExpression { Field: var field } => IsOwned(field, field.DeclaringType, clones),
-            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => IsOwned(field, receiver.Type, clones),
-            _ => false,
-        };
+        var place = SourcePlace.Of(target);
+        return place.Field is { } field && IsOwned(field, place.Receiver?.Type ?? field.DeclaringType, clones);
     }
 
     private static bool ElementOf(Field field, IMistType? holder, CloneDerivation clones)

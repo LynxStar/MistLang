@@ -190,7 +190,7 @@ internal sealed partial class AmbientTypeResolver
 
     private MistType? NominalDelegate(Type clrType, Type definition, Scope scope, IReadOnlyDictionary<Type, MistType>? substitutions)
     {
-        if(WellKnownTypeMap.Entries.GetValueOrDefault((definition.Namespace ?? "", definition.Name)) is ("Standard", "Func<,>" or "Action<>"))
+        if(WellKnownTypeMap.Entries.GetValueOrDefault((definition.Namespace ?? "", definition.Name)).IsDelegateFamily)
         {
             return null;
         }

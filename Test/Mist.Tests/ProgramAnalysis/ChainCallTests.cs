@@ -1,5 +1,5 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -21,14 +21,27 @@ public sealed class ChainCallTests
 
     [Fact]
     [Trait("Tier", "1")]
+    public void TheChainCallKeepsTheSelectedArgumentForm()
+    {
+        var array = f.Model.Interner.GetOrCreateConstructedType(
+            f.Model.Type("Array<,>"), [f.Int32, f.Model.Interner.GetOrCreateUnknownValue(f.Int32)]);
+        var items = new Parameter("items", array) { IsFlattened = true };
+        var form = new CallForm(true, 1, 0, array, [new ArgumentMatch(0, items, items, f.Int32)]);
+        var chain = Chaining([items], [HandBuiltModel.Literal(f.Int32)], form);
+
+        Assert.Equal(form, ChainCalls.Of(chain)?.Form);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
     public void AFreshArgumentLentToTheChainedConstructorIsLentByTheChainCall()
     {
         var fresh = f.New(1);
         var call = ChainCalls.Of(Chaining([Frozen()], [fresh]));
 
         Assert.NotNull(call);
-        Assert.Same(fresh, Assert.Single(LentValues.Within(call)));
-        Assert.Empty(HeldOperands.Of(call));
+        Assert.Same(fresh, Assert.Single(LentValues.Within(new FlowGraphs(), call)));
+        Assert.Empty(HeldOperands.Of(new FlowGraphs(), call));
     }
 
     [Theory]
@@ -42,8 +55,8 @@ public sealed class ChainCallTests
         var call = ChainCalls.Of(Chaining([LifetimeFragments.Owned("t", f.Token), new Parameter("n", f.Int32)], [fresh, later]));
 
         Assert.NotNull(call);
-        Assert.Equal(mayThrow ? [fresh] : [], HeldOperands.Of(call));
-        Assert.Empty(LentValues.Within(call));
+        Assert.Equal(mayThrow ? [fresh] : [], HeldOperands.Of(new FlowGraphs(), call));
+        Assert.Empty(LentValues.Within(new FlowGraphs(), call));
     }
 
     [Theory]
@@ -61,7 +74,7 @@ public sealed class ChainCallTests
             _ => Chaining([LifetimeFragments.Owned("t", f.Token)], [fresh]),
         };
 
-        var exits = PurityJudge.ExitDrops(constructor.Body!, constructor).ToList();
+        var exits = LocalLifetimes.Releases(new FlowGraphs(), constructor.Body!, constructor).ToList();
 
         if(name is null)
         {
@@ -79,12 +92,13 @@ public sealed class ChainCallTests
         return new Parameter("t", f.Token, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen));
     }
 
-    private Constructor Chaining(Parameter[] parameters, Expression[] arguments)
+    private Constructor Chaining(Parameter[] parameters, Expression[] arguments, CallForm? form = null)
     {
         var chained = new Constructor("Widget", f.Box, [.. parameters], new MemberModifiers()) { DeclaringType = f.Box };
         var source = new Constructor("Widget", f.Box, [], new MemberModifiers())
         {
             DeclaringType = f.Box,
+            ChainForm = form,
             ChainKind = ConstructorChainKind.This,
             ChainedConstructor = chained,
             ChainParameterTypes = [.. parameters.Select(parameter => parameter.Type)],

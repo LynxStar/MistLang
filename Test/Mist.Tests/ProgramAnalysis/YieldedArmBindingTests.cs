@@ -30,7 +30,7 @@ public sealed class YieldedArmBindingTests
             _ => Declare(f.Local("kept", f.Token, OwnershipKind.Owned), choice),
         };
 
-        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(HandBuiltModel.Block(statement)).ReleaseOf(bound));
+        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(statement)).ReleaseOf(bound));
     }
 
     [Theory]
@@ -40,7 +40,7 @@ public sealed class YieldedArmBindingTests
     {
         var (choice, bound) = Yielding();
 
-        Assert.Equal(handsOn ? LifetimeRelease.None : LifetimeRelease.Guarded, LocalLifetimes.Plan(choice, handsOn: handsOn).ReleaseOf(bound));
+        Assert.Equal(handsOn ? LifetimeRelease.None : LifetimeRelease.Guarded, LocalLifetimes.Plan(new FlowGraphs(), choice, handsOn: handsOn).ReleaseOf(bound));
     }
 
     private (SwitchExpression Choice, LocalVariable Bound) Yielding()

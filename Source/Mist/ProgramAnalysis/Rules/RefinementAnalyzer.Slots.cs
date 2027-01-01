@@ -1,13 +1,8 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Facts;
-using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -16,147 +11,36 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class RefinementAnalyzer
 {
-    private static void NeedTuple(AnalysisContext context, Expression value, IMistType target)
+    private static void NeedTuple(AnalysisContext context, TupleChoices choices)
     {
-        if(TupleEntry.Of(value, target, context.Refinements.Proves) is { Constituent: null, Refused: var refused })
+        if(TupleEntry.Of(choices, context.Refinements.Proves) is { Constituent: null, Refused: var refused })
         {
-            RefinementFindings.ReportUnreadable(context, value, refused, DiagnosticSnapshot.Type(target), value, onConstraint: null);
+            RefinementFindings.ReportUnreadable(context, choices.Value, refused, DiagnosticSnapshot.Type(choices.Target), choices.Value, onConstraint: null);
         }
     }
 
     private sealed partial class Proving
     {
-        private readonly Dictionary<Expression, FactState> evaluated = new(ReferenceEqualityComparer.Instance);
-
-        private readonly HashSet<Expression> refused = new(ReferenceEqualityComparer.Instance);
-
-        private HashSet<Expression>? parts;
-
-        public void Judge(FlowGraph graph, FactState entry, TupleRefinementSites tupleSites, IReadOnlyList<Parameter>? parameters = null)
+        private void NeedClosing(ref ProofReplay replay, FactState state, Expression value, IMistType target, SlotMeeting? meeting)
         {
-            var lent = graph.Nested.Where(pair => holders.Objects.LentTo(pair.Key).Count > 0 && NeedsFactsInOrBelow(pair.Value, tupleSites))
-                .Select(pair => pair.Key).ToHashSet(ReferenceEqualityComparer.Instance);
-            var needsReplay = lent.Count > 0 || written?.HasSitesInOrBelow(graph) == true || NeedsFacts(graph, tupleSites);
-            NestedEntries? nestedEntries = null;
-            if(needsReplay)
+            if(value.Type is not ErrorType && SlotIdentity.Judge(state, value, target, factReading, budget, Met(replay, meeting)) is { } unproven)
             {
-                var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
-                var solution = flow.Solve(graph, entry, parameters ?? []);
-
-                // A hoisted call can need the verdict of a signature written later in this graph.
-                written?.JudgeIn(graph, solution);
-                nestedEntries = graph.Nested.Count == 0 ? null : new NestedEntries(graph, flow, written, lent);
-                var replacements = new Lazy<ReplacementFacts>(() => new ReplacementFacts(graph, flow, solution));
-                solution.Replay((state, step) =>
-                {
-                    nestedEntries?.Record(state, step);
-                    Replayed(graph, flow, state, step, replacements);
-                }, (state, step) =>
-                {
-                    if(step is { Kind: FlowStepKind.Evaluate, Node: Expression value } && SlotReads.HasTupleSlots(value.Type))
-                    {
-                        // Later arguments can write through the tuple's original storage before the call is checked.
-                        evaluated[value] = state;
-                    }
-
-                    JudgeTupleElement(state, step, tupleSites);
-                    JudgeOwedRefinement(state, step);
-                });
-                nestedEntries?.RecordUncalled(solution);
-            }
-
-            foreach(var (node, nested) in graph.Nested)
-            {
-                var entryFacts = nestedEntries?.At(node);
-                if(!needsReplay || node is LocalFunctionStatement || entryFacts is not null)
-                {
-                    JudgeNested(node, nested, entryFacts ?? FactFlow.Nothing, tupleSites);
-                }
+                ReportClosing(ref replay, unproven, value.Node, [value]);
             }
         }
 
-        private bool NeedsFactsInOrBelow(FlowGraph graph, TupleRefinementSites tupleSites)
+        private void NeedClosing(ref ProofReplay replay, FactState state, IMistType source, IMistType target, SyntaxNode at, IReadOnlyList<Expression> about, SlotMeeting? meeting = null)
         {
-            return NeedsFacts(graph, tupleSites) || graph.Nested.Values.Any(nested => NeedsFactsInOrBelow(nested, tupleSites));
-        }
-
-        private void JudgeNested(object node, FlowGraph graph, FactState entry, TupleRefinementSites tupleSites)
-        {
-            var function = (node as LocalFunctionStatement)?.Function;
-            new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(function))
-                .Judge(graph, entry, tupleSites, function?.ParametersList);
-        }
-
-        private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
-        {
-            var atCheck = step is { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call } ? flow.AtCall(state, call) : state;
-            Judge(atCheck, step, replacements);
-            parts ??= new(graph.Blocks.SelectMany(block => block.Steps).SelectMany(each => SlotIdentity.Parts(each.Node)), ReferenceEqualityComparer.Instance);
-            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression part } && parts.Contains(part) && !SlotReads.HasTupleSlots(part.Type))
+            if(source is not ErrorType && SlotIdentity.Judge(state, source, target, through: null, factReading, budget, Met(replay, meeting)) is { } unproven)
             {
-                evaluated[part] = flow.Transfer(state, step);
-            }
-
-            if(step is { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Local: SlotCapture capture } }
-                && SlotReads.Handed(flow.Transfer(state, step), capture) is { } kept)
-            {
-                context.Refinements.Keep(capture, kept);
-            }
-        }
-
-        private void NeedClosing(FactState state, Expression value, IMistType target, SlotMeeting? meeting)
-        {
-            if(value.Type is not ErrorType && SlotIdentity.Judge(state, value, target, factReading, budget, Met(meeting)) is { } unproven)
-            {
-                ReportClosing(unproven, value.Node, [value]);
-            }
-        }
-
-        private void NeedClosing(FactState state, IMistType source, IMistType target, SyntaxNode at, IReadOnlyList<Expression> about, SlotMeeting? meeting = null)
-        {
-            if(source is not ErrorType && SlotIdentity.Judge(state, source, target, through: null, factReading, budget, Met(meeting)) is { } unproven)
-            {
-                ReportClosing(unproven, at, about);
-            }
-        }
-
-        private void NeedElement(FactState state, ElementRead read)
-        {
-            if(read.Conversion is null && read.Element is not ErrorType
-                && SlotIdentity.Judge(state, read.Element, read.Variable.Type, through: null, factReading, budget, Met(SlotMeeting.Fit with { TargetSite = read.Variable.DeclarationNode })) is { } unproven)
-            {
-                ReportClosing(unproven, read.Source.Node, [read.Source]);
-                return;
-            }
-
-            if(read.Conversion is { } conversion && EntersRefined(conversion))
-            {
-                NeedRefinement(
-                    state, conversion.Operand, conversion.ParameterType!, read.Source,
-                    onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion);
-            }
-
-            if(OwesRefinement(read))
-            {
-                NeedRefinement(
-                    state, read.Value, read.Variable.Type, read.Source,
-                    onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion, read.Variable);
+                ReportClosing(ref replay, unproven, at, about);
             }
         }
 
         // C# converts a stored tuple's element by its type alone, so a proof of another constituent does not place it there.
         private void NeedStored(FactState state, Expression element, UnionType slot, Expression at)
         {
-            var selected = PlainConstituent.Converted(element, slot);
-            var target = selected is not null && Considered(slot, element.Type, element).Exists(constituent => Meets(state, element, constituent, Reading.None, measured: null))
-                ? selected : slot;
-
-            NeedRefinement(state, element, target, at, onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion);
-        }
-
-        private static bool OwesElement(ElementRead read)
-        {
-            return (read.Conversion is { } conversion ? EntersRefined(conversion) : SlotIdentity.Owes(read.Element, read.Variable.Type)) || OwesRefinement(read);
+            NeedRefinement(state, element, slot, at, onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion, stored: true);
         }
 
         private static bool OwesRefinement(ElementRead read)
@@ -165,37 +49,14 @@ internal sealed partial class RefinementAnalyzer
                 && !PlainConstituent.Takes(read.Variable.Type, read.Value, PlainEntry.Conversion);
         }
 
-        private void NeedSignature(FactState state, FunctionReferenceExpression reference, IFunctionType target)
+        private SlotMeeting Met(ProofReplay replay, SlotMeeting? meeting)
         {
-            var written = SlotMeeting.Inside(reference.Captures, reference.TypeArguments);
-            var signature = SlotMeeting.Fit with { WrittenSignatureCaptures = written };
-            var taking = signature with { Exact = reference.Captures, Receiver = reference.Receiver, Inner = written, Path = reference.ReceiverPath };
-            var pairs = target.ParameterTypes.Zip(reference.ClosedParameterTypes)
-                .Select((pair, i) => (Source: pair.First, Target: pair.Second, Meeting: taking with { Declared = SlotIdentity.Declared(reference.Method, i) }));
-
-            if(reference.ClosedReturnType is { } returned)
-            {
-                pairs = pairs.Append((returned, target.ReturnType, signature));
-            }
-
-            foreach(var (source, met, meeting) in pairs)
-            {
-                if(source is not ErrorType && SlotIdentity.Judge(state, source, met, through: null, factReading, budget, Met(meeting)) is { } unproven)
-                {
-                    ReportClosing(unproven, reference.Node, [reference]);
-                    return;
-                }
-            }
+            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values, Replay = replay, WrittenRefusals = written?.Refusals };
         }
 
-        private SlotMeeting Met(SlotMeeting? meeting)
+        private void ReportClosing(ref ProofReplay replay, UnprovenSlot unproven, SyntaxNode at, IReadOnlyList<Expression> about)
         {
-            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values, Evaluated = evaluated, Refused = refused, WrittenRefusals = written?.Refusals };
-        }
-
-        private void ReportClosing(UnprovenSlot unproven, SyntaxNode at, IReadOnlyList<Expression> about)
-        {
-            refused.UnionWith(about);
+            replay = replay.Refusing(about);
 
             switch(unproven.Kind)
             {
@@ -266,41 +127,7 @@ internal sealed partial class RefinementAnalyzer
         private sealed record ElementRead(
             Expression Source, IMistType Element, ImplicitConversionExpression? Conversion, LocalVariable Variable)
         {
-            public Expression Value => (Expression?)Conversion ?? new ElementReadExpression(Source.Node, Element);
-        }
-
-        // Where C# converts the value by itself it can select a refined constituent other than the one proven.
-        private void EnterProven(
-            FactState state, Expression value, IMistType target, List<IMistType> considered, Reading reading, Expression? measured, PlainEntry plain, object? position)
-        {
-            if(plain != PlainEntry.Conversion || target is not UnionType union || value is ImplicitConversionExpression { Operator: not null })
-            {
-                return;
-            }
-
-            var converted = PlainConstituent.Converted(value, union);
-            if(converted is not null && (Requirement.Refined(converted) is null || meets(converted)))
-            {
-                return;
-            }
-
-            var proven = considered.Where(meets).ToList();
-            if((PlainConstituent.Preferred(value.Type, proven) ?? proven.FirstOrDefault()) is { } entered)
-            {
-                context.Refinements.Enter(position ?? value, entered, target);
-            }
-
-            bool meets(IMistType constituent)
-            {
-                return Meets(state, value, constituent, reading, measured);
-            }
-        }
-
-        private bool Meets(FactState state, Expression value, IMistType constituent, Reading reading, Expression? measured)
-        {
-            var literal = LiteralValue.Of(value, held => state.TryGetValue(held, out var exact) ? exact.Literal : null);
-            return ProveRefinement(state, value, constituent, reading, measured) is Proven
-                || AnySatisfied(Known(state, value), [constituent], value.Type, reading, measured, Length(state, measured), literal, value);
+            public Expression Value { get; } = (Expression?)Conversion ?? new ElementReadExpression(Source.Node, Element);
         }
     }
 }

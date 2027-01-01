@@ -28,13 +28,26 @@ internal static partial class UsesTable
     {
         var calls = Marked(step.Kind switch
         {
-            FlowStepKind.Assume => view.HasTrackedElementStores ? SlotFactsOnBranch(step, view) : [],
+            FlowStepKind.Assume => view.HasTrackedElementStores ? ProvingSlot(step, view) : [],
             FlowStepKind.AssumePresence => [],
             FlowStepKind.End or FlowStepKind.EndSelection or FlowStepKind.Leave => Ends(step, view),
             _ => RowOf(step.Node).Uses(step, view),
         }, view);
 
-        return view.HasTrackedElementStores && InvalidatesSlotFacts(step, view) ? [.. calls, ForgetSlotFacts] : calls;
+        if(!view.HasTrackedElementStores)
+        {
+            return calls;
+        }
+
+        var preserves = step.Kind switch
+        {
+            FlowStepKind.Evaluate or FlowStepKind.Run => RowOf(step.Node).PreservesGuards?.Invoke(step, view) == true,
+            FlowStepKind.Assume or FlowStepKind.AssumePresence or FlowStepKind.End or FlowStepKind.EndSelection
+                or FlowStepKind.Match or FlowStepKind.Select => true,
+            _ => false,
+        };
+
+        return preserves ? calls : [.. calls, ForgetSlotFacts];
     }
 
     private static ImmutableArray<Call> Marked(ImmutableArray<Call> calls, BodyView view)

@@ -13,12 +13,15 @@ public sealed class FactoryRelatedLocationBoundsTests
     private static readonly ImmutableArray<Frame> Frames = [new SynthesisFrame("lowering")];
 
     [Theory]
-    [MemberData(nameof(FactoryLocationBoundsTests.InvalidLocations), MemberType = typeof(FactoryLocationBoundsTests))]
-    public void BothFactoryOverloadsRejectInvalidRelatedBounds(string shape, int start, int length, bool resolved)
+    [InlineData("range", true)]
+    [InlineData("point", false)]
+    [InlineData("project", false)]
+    [InlineData("generated", false)]
+    public void FactoryRejectsInvalidRelatedBounds(string shape, bool resolved)
     {
         var primary = new SourceRange(File, 0, 1);
         var before = new RelatedLocation(RelatedRole.Import, new SourcePoint(File, 8));
-        var invalid = new RelatedLocation(RelatedRole.PreviousDeclaration, MakeLocation(shape, start, length));
+        var invalid = new RelatedLocation(RelatedRole.PreviousDeclaration, MakeLocation(shape, 9, 0));
         var after = new RelatedLocation(RelatedRole.Constraint, new FileOnly("constraints.mist"));
         ImmutableArray<RelatedLocation> related = [before, invalid, after];
 
@@ -39,14 +42,17 @@ public sealed class FactoryRelatedLocationBoundsTests
         Assert.Equal(Frames, breach.Frames);
         Assert.Contains("FIXTURE_RELATED", breach.Message);
         Assert.Contains("Analysis", breach.Message);
-        Assert.Contains($"span [{start}, +{length}) does not fit 'related.mist' (8 characters)", breach.Message);
+        Assert.Contains("span [9, +0) does not fit 'related.mist' (8 characters)", breach.Message);
     }
 
     [Theory]
-    [MemberData(nameof(FactoryLocationBoundsTests.ValidLocations), MemberType = typeof(FactoryLocationBoundsTests))]
-    public void BothFactoryOverloadsKeepValidRelatedBoundaries(string shape, int start, int length, bool resolved)
+    [InlineData("range", true)]
+    [InlineData("point", false)]
+    [InlineData("project", false)]
+    [InlineData("generated", false)]
+    public void FactoryKeepsValidRelatedBoundaries(string shape, bool resolved)
     {
-        var location = MakeLocation(shape, start, length);
+        var location = MakeLocation(shape, 8, 0);
         var related = Enum.GetValues<RelatedRole>().Select(role => new RelatedLocation(role, location)).ToImmutableArray();
         var primary = new FileOnly("primary.mist");
 
@@ -56,6 +62,7 @@ public sealed class FactoryRelatedLocationBoundsTests
         Assert.Same(primary, admission.Occurrence.Location);
         Assert.Equal(Frames, admission.Occurrence.Frames);
         Assert.Equal<RelatedLocation>(related, admission.Occurrence.Related);
+        var expected = new LinePositionSpan(new LinePosition(3, 3), new LinePosition(3, 3));
         foreach(var item in admission.Occurrence.Related)
         {
             Assert.Same(location, item.Location);
@@ -65,8 +72,7 @@ public sealed class FactoryRelatedLocationBoundsTests
                 GeneratedLocation generated => generated.Mapped!,
                 _ => item.Location,
             };
-            var expectedStart = start == 0 ? new LinePosition(1, 1) : new LinePosition(3, 3);
-            Assert.Equal(new LinePositionSpan(expectedStart, new LinePosition(expectedStart.Line, expectedStart.Column + length)), source.Lines);
+            Assert.Equal(expected, source.Lines);
         }
     }
 

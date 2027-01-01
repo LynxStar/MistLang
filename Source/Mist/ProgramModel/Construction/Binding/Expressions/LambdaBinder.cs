@@ -28,7 +28,7 @@ internal static class LambdaBinder
 
         if(target is not null && target.ParameterTypes.Count != DeclaredParameterCount(node))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaArityMismatch, node, null, DiagnosticSnapshot.Type(target, target.Name), new QuantityValue(target.ParameterTypes.Count), new QuantityValue(DeclaredParameterCount(node)));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaArityMismatch, node, null, DiagnosticSnapshot.Type(target), new QuantityValue(target.ParameterTypes.Count), new QuantityValue(DeclaredParameterCount(node)));
 
             return new ErrorExpression(node);
         }
@@ -105,8 +105,7 @@ internal static class LambdaBinder
             }
 
             // An async lambda's body is an async context and produces the RESULT, exactly as an async
-            // method's does; the delegate it fills still says the task. Both are restored after,
-            // because the lambda sits inside a body whose own context is unaffected by it.
+            // method's does; the delegate it fills still says the task.
             var enclosingIsAsync = ctx.IsAsyncContext;
             var enclosingInLambda = ctx.InLambda;
             ctx.IsAsyncContext = isAsync || enclosingIsAsync;
@@ -115,7 +114,7 @@ internal static class LambdaBinder
             TypeResolution? bodyTarget = null;
             if(returnType is not null)
             {
-                var result = isAsync ? TaskResult.Of(returnType) ?? returnType : returnType;
+                var result = TaskResult.Yielded(returnType, isAsync);
                 bodyTarget = new TypeResolution(result, PriorFailure.InTypeSlot(result, signatureIsFailed));
             }
             else if(signatureIsFailed)
@@ -282,9 +281,7 @@ internal static class LambdaBinder
     private readonly record struct LambdaPromises(bool IsPure, bool IsLocal, bool TargetIsPure);
 
     /// <summary>
-    /// The type a braced body produces, read off its own <c>return</c> statements. Shared with the
-    /// async BLOCK expression, which is the same question about the same shape -- a braced body with no
-    /// declared result -- reached through different syntax.
+    /// Shared with the async BLOCK expression, which is also a braced body with no declared result.
     /// </summary>
     internal static IMistType? InferredReturnType(Block body, SyntaxNode node, BuilderContext context, Scope? scope = null)
     {

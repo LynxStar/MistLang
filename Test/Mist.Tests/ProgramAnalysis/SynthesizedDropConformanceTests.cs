@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -42,7 +43,7 @@ public sealed class SynthesizedDropConformanceTests
 
         MistType[] types = [f.Reader, holder, parent, child, f.Token];
         var findings = f.Model.Analyze(new ConformanceAnalyzer(), types: types);
-        var inference = new PurityInference(new AnalysisScope(types, [], [], []), interner);
+        var inference = new PurityInference(new FlowGraphs(), new AnalysisScope(types, [], [], []), interner);
 
         Assert.Equal(!compatible, inference.ThroughSlot(slot, holder).Pure);
         if(compatible)
@@ -110,7 +111,7 @@ public sealed class SynthesizedDropConformanceTests
         _ = Hold(holder, "Item", stored);
 
         MistType[] types = [.. family, f.Reader, holder, leaf];
-        var inference = new PurityInference(new AnalysisScope(types, [], [], []), f.Model.Interner);
+        var inference = new PurityInference(new FlowGraphs(), new AnalysisScope(types, [], [], []), f.Model.Interner);
         var findings = f.Model.Analyze(new ConformanceAnalyzer(), types: types);
 
         Assert.False(inference.ThroughSlot(slot, holder).Pure);
@@ -151,7 +152,7 @@ public sealed class SynthesizedDropConformanceTests
         holder.BaseAbstractTypes.Add(f.Reader);
         _ = Hold(holder, "Item", interner.GetOrCreateConstructedType(parent, [token]));
 
-        var inference = new PurityInference(new AnalysisScope([f.Reader, holder, parent, child, token], [], [], []), interner);
+        var inference = new PurityInference(new FlowGraphs(), new AnalysisScope([f.Reader, holder, parent, child, token], [], [], []), interner);
 
         Assert.Equal(new Promise(true, false, true), inference.Of(slot));
     }
@@ -182,7 +183,7 @@ public sealed class SynthesizedDropConformanceTests
             _ = Hold(holder, "Item", f.Token);
         }
 
-        var inference = new PurityInference(new AnalysisScope([f.Reader, holder, f.Token], [], [], []), f.Model.Interner);
+        var inference = new PurityInference(new FlowGraphs(), new AnalysisScope([f.Reader, holder, f.Token], [], [], []), f.Model.Interner);
 
         Assert.Equal(new Promise(pureDrop, false, pureDrop), inference.Of(slot));
     }
@@ -210,7 +211,7 @@ public sealed class SynthesizedDropConformanceTests
         _ = Hold(node, "Item", item);
         _ = Hold(holder, "List", first);
 
-        var inference = new PurityInference(new AnalysisScope([f.Reader, holder, node, f.Token, nextItem], [], [], []), f.Model.Interner);
+        var inference = new PurityInference(new FlowGraphs(), new AnalysisScope([f.Reader, holder, node, f.Token, nextItem], [], [], []), f.Model.Interner);
 
         Assert.Equal(new Promise(pureLeaf, false, pureLeaf), inference.Of(slot));
     }
@@ -241,7 +242,7 @@ public sealed class SynthesizedDropConformanceTests
         _ = Hold(node, "Item", f.Token);
         _ = Hold(holder, "List", interner.GetOrCreateConstructedType(node, [first]));
 
-        var inference = new PurityInference(new AnalysisScope([f.Reader, holder, node, wrapper, f.Token], [], [], []), interner);
+        var inference = new PurityInference(new FlowGraphs(), new AnalysisScope([f.Reader, holder, node, wrapper, f.Token], [], [], []), interner);
 
         Assert.Equal(expands ? Promise.None : new Promise(true, false, true), inference.Of(slot));
     }
@@ -301,7 +302,7 @@ public sealed class SynthesizedDropConformanceTests
         f.Token.MethodsList.Add(new Method("Drop", f.Void, [], DeclarationFragments.Public with { IsPure = pureRelease }) { DeclaringType = f.Token });
         _ = Hold(holder, "Item", f.Token);
 
-        var inference = new PurityInference(new AnalysisScope([f.Reader, holder, f.Token], [], [], []), f.Model.Interner);
+        var inference = new PurityInference(new FlowGraphs(), new AnalysisScope([f.Reader, holder, f.Token], [], [], []), f.Model.Interner);
 
         Assert.Equal(pureRelease, inference.Of(slot).Pure);
     }

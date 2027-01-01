@@ -1,12 +1,10 @@
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public sealed class StampableSyntaxTests
 {
     [Theory]
@@ -16,9 +14,9 @@ public sealed class StampableSyntaxTests
     [InlineData("abstract Factory { type Item : stampable; }")]
     public void SourceToAstToPrettyPrinter_StampableSyntaxPreservesItsKeywordRole(string source)
     {
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var printed = MistPrettyPrinter.Print(first, source);
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "probe.mist");
 
         Assert.Contains("stampable", printed, StringComparison.Ordinal);
         Assert.Contains(Descendants(first), node => node.GetType().Name is "StampableModifierModifierNode" or "StampableConstraintConstraintNode");
@@ -28,20 +26,10 @@ public sealed class StampableSyntaxTests
     [Fact]
     public void SourceToAst_StampableConstraintIsAKeywordRatherThanANamedType()
     {
-        var root = Parse("struct Value<T> where T : stampable { public T Item; }");
+        var root = ParsedSyntax.ParseFileOrFail("struct Value<T> where T : stampable { public T Item; }", "probe.mist");
 
         Assert.Contains(Descendants(root), node => node.GetType().Name == "StampableConstraintConstraintNode");
         Assert.DoesNotContain(Descendants(root), node => node is TypeConstraintConstraintNode);
-    }
-
-    private static CompilationUnitNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var text = new SourceText("probe.mist", source);
-        var result = new MistParser().Parse(new MistLexer().Lex(text, diagnostics), diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        return Assert.IsType<CompilationUnitNode>(result.Root);
     }
 
     private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)

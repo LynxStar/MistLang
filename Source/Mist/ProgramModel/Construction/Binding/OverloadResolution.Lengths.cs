@@ -17,15 +17,13 @@ internal static partial class OverloadResolution
     private static Applicant<T> ErasingLengths<T>(Applicant<T> candidate, IReadOnlyList<Expression> arguments, TypeInterner interner)
         where T : class, IOverload
     {
-        var parameters = ValuePack.Expand(candidate.Method.ParametersList, candidate.Substitution, interner);
-
         var erasing = candidate with
         {
-            Form = CallForm.Of(parameters, arguments, (argument, collection) => ErasesLength(argument.Type, collection, interner)),
+            Form = CallForm.Close(candidate.Method.ParametersList, candidate.Substitution, arguments, interner, (argument, collection) => ErasesLength(argument.Type, collection, interner)),
             ErasesLengths = true,
         };
 
-        return arguments.Index().Any(argument => drops(argument.Item.Type, ParameterType(erasing, argument.Index, arguments, interner)))
+        return arguments.Index().Any(argument => drops(argument.Item.Type, erasing.Form.Arguments[argument.Index].Target))
             ? erasing
             : candidate;
 
@@ -45,7 +43,7 @@ internal static partial class OverloadResolution
 
         bool keeps(Applicant<T> taker, int i)
         {
-            return UnsizedArray.Of(ParameterType(taker, i, arguments, interner), interner) is not null;
+            return UnsizedArray.Of(taker.Form.Arguments[i].Target, interner) is not null;
         }
     }
 

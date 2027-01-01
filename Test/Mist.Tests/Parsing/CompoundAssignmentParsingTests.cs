@@ -3,7 +3,7 @@ using Storm.Runtime;
 
 namespace Mist.Tests.Parsing;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class CompoundAssignmentParsingTests
 {
     [Theory]
@@ -16,14 +16,15 @@ public sealed class CompoundAssignmentParsingTests
     {
         var (tokens, diagnostics) = Tokens((TokenKind.IDENTIFIER, "x"), (kind, spelling), (TokenKind.INTEGER_LITERAL, "1"));
 
-        var assignment = Assert.IsType<AssignmentNode>(MistParser.ParseAssignment(tokens, diagnostics));
+        var (node, end, _) = MistParser.WithPositions.ParseAssignment(tokens, diagnostics);
+        var assignment = Assert.IsType<AssignmentNode>(node);
 
         var group = Assert.NotNull(assignment.Group0);
         Assert.Equal((int)kind, group.Operator.Kind);
         Assert.Equal(spelling, group.Operator.Lexeme);
         _ = Assert.IsType<AssignmentFormExpressionNode>(group.Value);
         Assert.Empty(diagnostics.Entries);
-        Assert.Equal(3, MistParser.LastPosition);
+        Assert.Equal(3, end);
     }
 
     [Theory]

@@ -14,6 +14,16 @@ public owned struct Gauge
         this.Rpm = rpm;
     }
 
+    public string Lend()
+    {
+        return GaugeLoans.Join(this, Bump());
+    }
+
+    public string Spun()
+    {
+        return $"{GaugeLoans.Spin(this)}/{Rpm}";
+    }
+
     public int Bump()
     {
         this.Rpm += 10;
@@ -151,6 +161,7 @@ public class Program
         var holder = new Holder();
         Console.WriteLine($"  no keyword: a list of {list.Count} and a field the callee reads as {Peek(holder.Slot)}");
 
+        GaugeLoans.Run();
         Console.WriteLine("=== Lendable Composites Done ===");
     }
 

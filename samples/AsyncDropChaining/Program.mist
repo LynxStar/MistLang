@@ -158,6 +158,7 @@ public class Program
         DemoLongChain();
         Console.WriteLine("  long chain completed");
 
+        ReturnCleanup.Run();
         Console.WriteLine("=== AsyncDropChaining Done ===");
     }
 

@@ -22,6 +22,18 @@ public static class FrameworkReferenceResolver
         string targetFramework,
         DiagnosticBag diagnostics)
     {
+        var installation = new Lazy<string?>(SdkDiscovery.FindDotnetRoot);
+        return Resolve(frameworks, targetFramework, diagnostics,
+            name => installation.Value is { } root ? InstalledPacks(root, name) : [],
+            () => installation.Value);
+    }
+
+    internal sealed record Pack(string Version, Func<string, ImmutableArray<string>> Assemblies);
+
+    internal static FrameworkResolutionResult Resolve(
+        ImmutableArray<FrameworkReference> frameworks, string targetFramework, DiagnosticBag diagnostics,
+        Func<string, IEnumerable<Pack>> packs, Func<string?> installationRoot)
+    {
         if(frameworks.IsDefaultOrEmpty)
         {
             return new FrameworkResolutionResult(
@@ -29,8 +41,6 @@ public static class FrameworkReferenceResolver
                 ImmutableArray<ResolvedFrameworkInfo>.Empty,
                 FailureCount: 0);
         }
-
-        var installation = new Lazy<string?>(SdkDiscovery.FindDotnetRoot);
 
         var assemblyPaths = ImmutableArray.CreateBuilder<string>();
         var resolvedInfos = ImmutableArray.CreateBuilder<ResolvedFrameworkInfo>();
@@ -48,16 +58,12 @@ public static class FrameworkReferenceResolver
                 continue;
             }
 
-            var dotnetRoot = installation.Value;
-            var resolved = dotnetRoot is null
-                ? null
-                : ResolvePack(dotnetRoot, framework.Name, targetFramework);
-
+            var resolved = SelectPack(packs(framework.Name), targetFramework);
             if(resolved is null)
             {
                 diagnostics.ReportTyped(CommonDiagnostics.FrameworkReferenceNotInstalled, new Absent(AbsenceReason.Unavailable),
                     new NameValue(framework.Name), new NameValue(targetFramework),
-                    new PathValue(DescribeSearchedPath(dotnetRoot, framework.Name, targetFramework)));
+                    new PathValue(DescribeSearchedPath(installationRoot(), framework.Name, targetFramework)));
                 failureCount++;
                 continue;
             }
@@ -77,10 +83,15 @@ public static class FrameworkReferenceResolver
         string frameworkName,
         string targetFramework)
     {
+        return SelectPack(InstalledPacks(dotnetRoot, frameworkName), targetFramework);
+    }
+
+    private static IEnumerable<Pack> InstalledPacks(string dotnetRoot, string frameworkName)
+    {
         var packsDir = Path.Combine(dotnetRoot, "packs", $"{frameworkName}.Ref");
         if(!Directory.Exists(packsDir))
         {
-            return null;
+            return [];
         }
 
         string[] versionDirs;
@@ -90,18 +101,27 @@ public static class FrameworkReferenceResolver
         }
         catch
         {
-            return null;
+            return [];
         }
 
+        return versionDirs.Select(directory => new Pack(Path.GetFileName(directory), target =>
+        {
+            var path = Path.Combine(directory, "ref", target);
+            return Directory.Exists(path) ? [.. Directory.GetFiles(path, "*.dll")] : [];
+        }));
+    }
+
+    internal static (ImmutableArray<string> Assemblies, string Version)? SelectPack(IEnumerable<Pack> packs, string targetFramework)
+    {
         var tfmMajor = SdkDiscovery.ExtractTfmMajorVersion(targetFramework);
 
         Version? highestVersion = null;
         string? highestVersionName = null;
         ImmutableArray<string> highestAssemblies = default;
 
-        foreach(var versionDir in versionDirs)
+        foreach(var pack in packs)
         {
-            var dirName = Path.GetFileName(versionDir);
+            var dirName = pack.Version;
             if(!Version.TryParse(dirName, out var version))
             {
                 continue;
@@ -112,13 +132,7 @@ public static class FrameworkReferenceResolver
                 continue;
             }
 
-            var refPath = Path.Combine(versionDir, "ref", targetFramework);
-            if(!Directory.Exists(refPath))
-            {
-                continue;
-            }
-
-            var dlls = Directory.GetFiles(refPath, "*.dll");
+            var dlls = pack.Assemblies(targetFramework);
             if(dlls.Length == 0)
             {
                 continue;
@@ -128,7 +142,7 @@ public static class FrameworkReferenceResolver
             {
                 highestVersion = version;
                 highestVersionName = dirName;
-                highestAssemblies = [.. dlls];
+                highestAssemblies = dlls;
             }
         }
 

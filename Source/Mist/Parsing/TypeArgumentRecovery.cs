@@ -9,12 +9,28 @@ using Storm.Runtime;
 using DiagnosticBag = Mist.Common.Diagnostics.DiagnosticBag;
 using SourceSpan = Storm.Runtime.SourceSpan;
 using SourceText = Mist.Common.Source.SourceText;
+using WithPositions = Mist.Generated.MistParser.WithPositions;
 
 namespace Mist.Parsing;
 
 internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source, DiagnosticBag diagnostics)
 {
     private readonly ImmutableArray<Token> tokens = stream.DefaultChannelTokens;
+
+    public static int? FindListEnd(TokenStream stream, int start, int limit)
+    {
+        var input = stream.DefaultChannelTokens;
+        foreach(var (close, kind) in AtListDepth(input, start + 1, limit))
+        {
+            if(kind == TokenKind.GREATER_THAN
+                && ReadArgumentList(stream.Source, input, start, close) is not null)
+            {
+                return close + 1;
+            }
+        }
+
+        return null;
+    }
 
     public bool ReportIncomplete(int farthest)
     {
@@ -161,44 +177,27 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
     private bool TryReportIncompleteList(int start)
     {
-        var depth = 0;
-        for(var close = start + 1; close < tokens.Length; close++)
+        foreach(var (close, kind) in AtListDepth(tokens, start + 1))
         {
-            switch((TokenKind)tokens[close].Kind)
+            if(kind != TokenKind.GREATER_THAN)
             {
-                case TokenKind.GREATER_THAN when depth == 0:
-                    var expressions = ReadExpressions(tokens, start, close);
-                    if(expressions.IsEmpty || !CanReadAsTypeArgumentList(start, close, expressions, incomplete: true))
-                    {
-                        break;
-                    }
-
-                    foreach(var expression in expressions)
-                    {
-                        diagnostics.ReportTyped(ParserDiagnostics.ParseError,
-                            new SourceRange(new SourceIdentity(source), expression.Start, expression.Length),
-                            new TextValue(ParserDiagnostics.NameDependentArgument));
-                    }
-
-                    return true;
-
-                case TokenKind.LEFT_PARENTHESIS or TokenKind.LEFT_BRACKET or TokenKind.LEFT_BRACE:
-                    depth++;
-                    break;
-
-                case TokenKind.RIGHT_PARENTHESIS or TokenKind.RIGHT_BRACKET or TokenKind.RIGHT_BRACE:
-                    if(depth == 0)
-                    {
-                        return false;
-                    }
-
-                    depth--;
-                    break;
-
-                case TokenKind.SEMICOLON when depth == 0:
-                case TokenKind.EndOfFile:
-                    return false;
+                continue;
             }
+
+            var expressions = ReadExpressions(tokens, start, close);
+            if(expressions.IsEmpty || !CanReadAsTypeArgumentList(start, close, expressions, incomplete: true))
+            {
+                continue;
+            }
+
+            foreach(var expression in expressions)
+            {
+                diagnostics.ReportTyped(ParserDiagnostics.ParseError,
+                    new SourceRange(new SourceIdentity(source), expression.Start, expression.Length),
+                    new TextValue(ParserDiagnostics.NameDependentArgument));
+            }
+
+            return true;
         }
 
         return false;
@@ -206,32 +205,44 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
     private int FindTypeNameStart(int angle)
     {
-        var first = angle - 1;
-        while(first >= 2 && tokens[first - 1].Kind == (int)TokenKind.DOT
-            && tokens[first - 2].Kind == (int)TokenKind.IDENTIFIER)
+        var start = angle;
+        while(start > 0 && (TokenKind)tokens[start - 1].Kind is not (TokenKind.SEMICOLON or TokenKind.LEFT_BRACE or TokenKind.RIGHT_BRACE))
         {
-            first -= 2;
+            start--;
         }
 
-        return first;
+        while(start < angle)
+        {
+            var (name, end, _) = Grammar.ReadAt(stream, start, WithPositions.ParseQualifiedIdentifier, angle);
+            if(name is not null && end == angle)
+            {
+                return start;
+            }
+
+            start = Math.Max(start + 1, end);
+        }
+
+        return angle - 1;
     }
 
     private ImmutableArray<SourceSpan> ReadExpressions(ImmutableArray<Token> input, int start, int close)
     {
+        var list = ReadArgumentList(stream.Source, input, start, close);
+        return list is null ? [] : [.. list.RecoveringTypeArguments.Prepend(list.RecoveringTypeArgument)
+            .OfType<ExpressionTypeArgumentRecoveringTypeArgumentNode>()
+            .Select(argument => argument.Span)];
+    }
+
+    private static RecoveringTypeArgumentListNode? ReadArgumentList(Storm.Runtime.SourceText source,
+        ImmutableArray<Token> input, int start, int close)
+    {
         // Mark exactly one candidate delimiter so the ordinary expression grammar can consume any earlier greater-than operators.
         var angle = input[close];
         var boundary = new Token((int)TokenKind.RIGHT_BRACE, angle.Span, angle.Start, angle.End, TokenChannel.Default, angle.Lexeme);
-        var trial = new TokenStream(stream.Source, [.. input.AsSpan()[start..close], boundary]);
+        var trial = new TokenStream(source, [.. input.AsSpan()[start..close], boundary]);
         var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
-        var list = Generated.MistParser.ParseRecoveringTypeArgumentList(trial, trialDiagnostics);
-        if(list is null || trialDiagnostics.Entries.Count > 0 || Generated.MistParser.LastPosition != close - start + 1)
-        {
-            return [];
-        }
-
-        return [.. list.RecoveringTypeArguments.Prepend(list.RecoveringTypeArgument)
-            .OfType<ExpressionTypeArgumentRecoveringTypeArgumentNode>()
-            .Select(argument => argument.Span)];
+        var (list, end, _) = Grammar.Read(trial, WithPositions.ParseRecoveringTypeArgumentList, trialDiagnostics);
+        return trialDiagnostics.Entries.Count == 0 && end == close - start + 1 ? list : null;
     }
 
     private bool CanReadAsTypeArgumentList(int start, int close, ImmutableArray<SourceSpan> expressions, bool incomplete = false)
@@ -240,10 +251,9 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         var construction = typeStart > 0 && tokens[typeStart - 1].Kind == (int)TokenKind.NEW;
         var repairedTokens = ReplaceExpressions(tokens, construction ? typeStart - 1 : 0, start, expressions);
         var trial = new TokenStream(stream.Source, repairedTokens);
-        var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
         SyntaxNode? root = construction
-            ? Generated.MistParser.ParsePrimary(trial, trialDiagnostics)
-            : Generated.MistParser.ParseCompilationUnit(trial, trialDiagnostics);
+            ? Grammar.Read(trial, WithPositions.ParsePrimary).Root
+            : Grammar.Read(trial, WithPositions.ParseCompilationUnit).Root;
         var boundary = new TypeArgumentListBoundary(tokens[start].Span.Start, tokens[close].Span.End);
         if(root is not null && ContainsList(root, boundary))
         {
@@ -255,8 +265,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             return false;
         }
 
-        var fieldTrial = new TokenStream(stream.Source, [.. repairedTokens.AsSpan()[typeStart..]]);
-        var field = Generated.MistParser.ParseFieldDeclaration(fieldTrial, new Storm.Runtime.DiagnosticBag());
+        var field = Grammar.ReadAt(trial, typeStart, WithPositions.ParseFieldDeclaration).Root;
         return (field?.Type is { } type && ContainsList(type, boundary))
             || CanReadAsParameterType(repairedTokens, start, boundary);
     }
@@ -329,39 +338,18 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
     private int FindParameterDeclarationPrefixEnd(ImmutableArray<Token> input, int afterParameters)
     {
-        var hasAccessors = input[afterParameters - 1].Kind == (int)TokenKind.RIGHT_BRACKET;
-        var index = afterParameters;
-        while(index < input.Length)
+        var indexer = input[afterParameters - 1].Kind == (int)TokenKind.RIGHT_BRACKET;
+        foreach(var (i, kind) in AtListDepth(input, afterParameters))
         {
-            var kind = (TokenKind)input[index].Kind;
-            if(kind == TokenKind.SEMICOLON || (kind == TokenKind.LEFT_BRACE && !hasAccessors))
+            if(kind == TokenKind.SEMICOLON || (kind == TokenKind.LEFT_BRACE && !indexer))
             {
-                return index + 1;
+                return i + 1;
             }
 
-            if(kind is not (TokenKind.WITH or TokenKind.WHERE or TokenKind.COLON or TokenKind.LEFT_BRACE))
+            if(kind == TokenKind.LEFT_BRACE)
             {
-                return -1;
-            }
-
-            var tail = new TokenStream(stream.Source, input[index..]);
-            var tailDiagnostics = new Storm.Runtime.DiagnosticBag();
-            SyntaxNode? part = kind switch
-            {
-                TokenKind.WITH => Generated.MistParser.ParseWithClause(tail, tailDiagnostics),
-                TokenKind.WHERE => Generated.MistParser.ParseWhereClause(tail, tailDiagnostics),
-                TokenKind.COLON => Generated.MistParser.ParseConstructorChain(tail, tailDiagnostics),
-                _ => Generated.MistParser.ParseIndexerBody(tail, tailDiagnostics),
-            };
-            if(part is null)
-            {
-                return -1;
-            }
-
-            index += Generated.MistParser.LastPosition;
-            if(part is IndexerBodyNode)
-            {
-                return index;
+                var body = Grammar.Read(new TokenStream(stream.Source, input[i..]), WithPositions.ParseIndexerBody);
+                return body.Root is null ? -1 : i + body.End;
             }
         }
 
@@ -371,7 +359,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     private bool ContainsParameterTypeInCompilationUnit(ImmutableArray<Token> input, TypeArgumentListBoundary boundary)
     {
         var trial = new TokenStream(stream.Source, input);
-        var root = Generated.MistParser.ParseCompilationUnit(trial, new Storm.Runtime.DiagnosticBag());
+        var root = Grammar.Read(trial, WithPositions.ParseCompilationUnit).Root;
         return root is not null && ContainsParameterType(root, boundary);
     }
 
@@ -398,9 +386,9 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     private ParameterListNode? ReadParameterList(ImmutableArray<Token> input, out int failure)
     {
         var trial = new TokenStream(stream.Source, input);
-        var parameters = Generated.MistParser.ParseParameterList(trial, new Storm.Runtime.DiagnosticBag());
-        failure = Math.Min(Generated.MistParser.FarthestPosition, input.Length - 1);
-        return Generated.MistParser.LastPosition == input.Length - 1 ? parameters : null;
+        var (parameters, end, farthest) = Grammar.Read(trial, WithPositions.ParseParameterList);
+        failure = Math.Min(farthest, input.Length - 1);
+        return end == input.Length - 1 ? parameters : null;
     }
 
     private bool TryRepairParameterSlot(ImmutableArray<Token> input, int failure, bool allowPrefixes, out ImmutableArray<Token> repaired,
@@ -491,29 +479,46 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
     private static int FindParameterListEnd(ImmutableArray<Token> input, int start)
     {
-        var depth = 0;
-        for(var index = start; index < input.Length; index++)
+        foreach(var (index, kind) in AtListDepth(input, start))
         {
-            switch((TokenKind)input[index].Kind)
+            if(kind is TokenKind.RIGHT_PARENTHESIS or TokenKind.RIGHT_BRACKET)
             {
-                case TokenKind.LEFT_PARENTHESIS or TokenKind.LEFT_BRACKET or TokenKind.LEFT_BRACE:
-                    depth++;
-                    break;
-
-                case TokenKind.RIGHT_PARENTHESIS or TokenKind.RIGHT_BRACKET when depth == 0:
-                    return index;
-
-                case TokenKind.RIGHT_BRACE or TokenKind.SEMICOLON when depth == 0:
-                case TokenKind.EndOfFile:
-                    return -1;
-
-                case TokenKind.RIGHT_PARENTHESIS or TokenKind.RIGHT_BRACKET or TokenKind.RIGHT_BRACE:
-                    depth--;
-                    break;
+                return index;
             }
         }
 
         return -1;
+    }
+
+    private static IEnumerable<(int Index, TokenKind Kind)> AtListDepth(ImmutableArray<Token> input, int start, int? limit = null)
+    {
+        var depth = 0;
+        var end = limit ?? input.Length;
+        for(var index = start; index < end; index++)
+        {
+            var kind = (TokenKind)input[index].Kind;
+            if(depth == 0)
+            {
+                yield return (index, kind);
+            }
+
+            switch(kind)
+            {
+                case TokenKind.LEFT_PARENTHESIS or TokenKind.LEFT_BRACKET or TokenKind.LEFT_BRACE:
+                    depth++;
+                    break;
+                case TokenKind.RIGHT_PARENTHESIS or TokenKind.RIGHT_BRACKET or TokenKind.RIGHT_BRACE:
+                    if(--depth < 0)
+                    {
+                        yield break;
+                    }
+
+                    break;
+                case TokenKind.SEMICOLON when depth == 0:
+                case TokenKind.EndOfFile:
+                    yield break;
+            }
+        }
     }
 
     private static ImmutableArray<Token> ReplaceExpressions(ImmutableArray<Token> input, int firstToken, int start,

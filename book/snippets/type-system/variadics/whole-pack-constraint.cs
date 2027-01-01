@@ -1,80 +1,53 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface IShape
-{
-    int Area();
-}
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Circle : IShape
-{
-    private Circle(Mist.Emission.CSharp.__StructInit marker)
-    {
-    }
-
-    internal static Circle __FromParts(Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Circle(default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    public readonly int Area()
-    {
-        return 3;
-    }
-
-    public Circle()
-    {
-    }
-
-    public static Circle __CreateDefault()
-    {
-        return new Circle();
-    }
-}
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Square : IShape
-{
-    private Square(Mist.Emission.CSharp.__StructInit marker)
-    {
-    }
-
-    internal static Square __FromParts(Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Square(default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    public readonly int Area()
-    {
-        return 4;
-    }
-
-    public Square()
-    {
-    }
-
-    public static Square __CreateDefault()
-    {
-        return new Square();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] cmdArgs)
     {
-        ShapePair_2<Circle, Square> pair = new ShapePair_2<Circle, Square>((new Circle(), new Square()));
-        System.Console.WriteLine(System.FormattableString.Invariant($"area={pair.TotalArea()}"));
+        ShapePair_Of_Pack_Of_Snippet_Circle_And_Snippet_Square pair = new ShapePair_Of_Pack_Of_Snippet_Circle_And_Snippet_Square(new System.ValueTuple<Circle, Square>(new Circle(), new Square()));
+        Console.WriteLine(("area=" + MistText.Format(pair.TotalArea())));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public interface IShape
+{
+    public int Area();
+}
+
+#nullable enable annotations
+namespace Snippet;
+public struct Circle : IShape
+{
+    public readonly int Area()
     {
+        return 3;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public struct Square : IShape
+{
+    public readonly int Area()
     {
-        return new Program();
+        return 4;
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public struct ShapePair_Of_Pack_Of_Snippet_Circle_And_Snippet_Square
+{
+    public System.ValueTuple<Circle, Square> Shape;
+    public ShapePair_Of_Pack_Of_Snippet_Circle_And_Snippet_Square(System.ValueTuple<Circle, Square> shapes)
+    {
+        this.Shape = shapes;
+    }
+    public int TotalArea()
+    {
+        return (this.Shape.Item1.Area() + this.Shape.Item2.Area());
     }
 }

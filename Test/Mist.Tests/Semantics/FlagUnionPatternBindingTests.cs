@@ -15,23 +15,7 @@ public sealed class FlagUnionPatternBindingTests
         flags.IsFlags = true;
         flags.MembersList.Add(new("Read", false, null));
         fragments.Types.DeclareTopLevelType("Access", flags);
-        var named = new NamedSingleTypeRefSingleTypeRefNode
-        {
-            Name = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token("Access"), IDENTIFIERs = [BindingFragments.Token("Read")] },
-        };
-        var syntax = new PatternNode
-        {
-            OrPattern = new OrPatternNode
-            {
-                Left = new AndPatternNode
-                {
-                    Left = new DirectPatternUnaryPatternNode
-                    {
-                        Primary = new BareTypePatternPrimaryPatternNode { Type = new TypeReferenceNode { First = named, SingleTypeRefs = [named] } },
-                    },
-                },
-            },
-        };
+        var syntax = ParsedSyntax.Parse("Access.Read | Access.Read", MistParser.WithPositions.ParsePattern);
 
         Assert.True(PatternBinder.Bind(syntax, flags, fragments.Binding, fragments.Builder)!.IsFailed);
         var finding = Assert.Single(fragments.Diagnostics.ToImmutableArray());

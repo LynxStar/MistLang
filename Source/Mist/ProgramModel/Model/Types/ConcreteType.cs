@@ -44,8 +44,8 @@ internal abstract class ConcreteType : MemberType, IConcreteType
     public bool IsIntrinsic => Modifiers.IsIntrinsic;
 
     /// <summary>
-    /// Whether the target stores values of this Mist-bodied type in a runtime type of its own. Only a backend and its
-    /// type provider may read it: every language rule judges the declaration and its bodies as written.
+    /// Whether the target stores values of this Mist-bodied type in a runtime type of its own. Every language rule
+    /// judges the declaration and its bodies as written.
     /// </summary>
     public virtual bool IsTargetStored => DeclaringType is ConcreteType { IsTargetStored: true };
 
@@ -113,8 +113,8 @@ internal abstract class ConcreteType : MemberType, IConcreteType
     } = [];
 
     /// <summary>
-    /// The public constructors of the runtime type an intrinsic stands for. Standard may declare none of them, so a
-    /// construction's arguments are judged against these; they are never this type's own, and nothing selects one.
+    /// The public constructors of the runtime type an intrinsic stands for. Where Standard declares none, a
+    /// construction selects among these; <see cref="ConstructorsList"/> never holds them.
     /// </summary>
     internal Lazy<IReadOnlyList<Constructor>>? RuntimeConstructors { get; set; }
 

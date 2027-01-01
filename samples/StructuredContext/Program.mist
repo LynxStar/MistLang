@@ -547,6 +547,8 @@ public class Program
         FlowIsolation.RunDemo();
         Console.WriteLine($"  caller after children={Consumers.GetString()}");
 
+        TokenScope.RunDemo();
+
         Console.WriteLine("=== Structured Context Done ===");
     }
 }

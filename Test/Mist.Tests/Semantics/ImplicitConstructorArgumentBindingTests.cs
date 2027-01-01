@@ -26,7 +26,7 @@ public sealed class ImplicitConstructorArgumentBindingTests
         _ = Bag(f, shape);
         _ = f.Local("value", f.Built.Type("Int32"));
 
-        var error = Assert.IsType<ErrorExpression>(Construct(f, Value("value")));
+        var error = Assert.IsType<ErrorExpression>(Construct(f, "value"));
 
         Assert.True(error.IsReported);
         Assert.Null(Assert.IsType<NewExpression>(Assert.Single(error.Children)).Constructor);
@@ -55,16 +55,15 @@ public sealed class ImplicitConstructorArgumentBindingTests
     [InlineData("ambient")]
     [InlineData("intrinsic")]
     [InlineData("ambient-clone")]
-    public void ArgumentsToATypeWhoseConstructorsTheModelMayNotList_AreLeftToTheTarget(string shape)
+    public void MissingConstructorEvidenceIsRefused(string shape)
     {
         var f = new BindingFragments();
         _ = Bag(f, shape);
         _ = f.Local("value", f.Built.Type("Int32"));
 
-        var creation = Assert.IsType<NewExpression>(Construct(f, Value("value")));
+        _ = Assert.IsType<ErrorExpression>(Construct(f, "value"));
 
-        Assert.Null(creation.Constructor);
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0385", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Fact]
@@ -74,7 +73,7 @@ public sealed class ImplicitConstructorArgumentBindingTests
         _ = Bag(f, "class");
         _ = f.Local("broken", f.Built.Type("Int32"), failed: true);
 
-        _ = Assert.IsType<ErrorExpression>(Construct(f, Value("broken")));
+        _ = Assert.IsType<ErrorExpression>(Construct(f, "broken"));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
@@ -86,13 +85,7 @@ public sealed class ImplicitConstructorArgumentBindingTests
         var bag = Bag(f, "class");
         bag.FieldsList.Add(new Field("Size", f.Built.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = bag });
         _ = f.Local("value", f.Built.Type("Int32"));
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>(40);
-        creation.Type = BindingFragments.Name("Bag");
-        creation.Arguments = BindingFragments.Arguments(Value("value"));
-        var assignment = BindingFragments.At<NamedPropertyAssignmentPropertyAssignmentNode>(50);
-        assignment.Name = BindingFragments.Token("Size");
-        assignment.Value = Value("value");
-        creation.Initializer = new PropertyInitializerBlockNode { Assignments = new PropertyAssignmentListNode { PropertyAssignment = assignment } };
+        var creation = ParsedSyntax.Postfix("new Bag(value) { Size = value }").Target;
 
         _ = Assert.IsType<ErrorExpression>(f.Bind(creation));
 
@@ -105,8 +98,7 @@ public sealed class ImplicitConstructorArgumentBindingTests
         var f = new BindingFragments();
         var bag = Bag(f, "class");
         _ = f.Local("value", f.Built.Type("Int32"));
-        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
-        creation.Arguments = BindingFragments.Arguments(Value("value"));
+        var creation = ParsedSyntax.Postfix("new(value)").Target;
 
         ErrorExpression error;
         using(f.Binding.PushTargetType(bag))
@@ -127,9 +119,7 @@ public sealed class ImplicitConstructorArgumentBindingTests
         var f = new BindingFragments();
         var type = f.Built.Type(name);
         type.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true };
-        PrimaryNode creation = targetTyped
-            ? BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40)
-            : new ObjectCreationExpressionPrimaryNode { Type = BindingFragments.Name(name) };
+        var creation = ParsedSyntax.Postfix(targetTyped ? "new()" : $"new {name}()").Target;
 
         Expression bound;
         using(f.Binding.PushTargetType(type))
@@ -147,7 +137,7 @@ public sealed class ImplicitConstructorArgumentBindingTests
     [InlineData("Int32, Int32, Int32, Int32", "MIST0385")]
     [InlineData("Char, Int32", null)]
     [InlineData("Char[]", null)]
-    [InlineData("String", null)]
+    [InlineData("String", "MIST0390")]
     public void ArgumentsToAnIntrinsicDeclaringNoConstructor_AreJudgedAgainstItsRuntimeOnes(string given, string? expected)
     {
         var f = new BindingFragments();
@@ -164,8 +154,8 @@ public sealed class ImplicitConstructorArgumentBindingTests
             _ = f.Local($"value{i}", types[i] == "Char[]" ? letters : f.Built.Type(types[i]));
         }
 
-        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
-        creation.Arguments = BindingFragments.Arguments([.. types.Select((_, i) => Value($"value{i}"))]);
+        var arguments = string.Join(", ", Enumerable.Range(0, types.Length).Select(i => $"value{i}"));
+        var creation = ParsedSyntax.Postfix($"new({arguments})").Target;
 
         Expression bound;
         using(f.Binding.PushTargetType(text))
@@ -174,24 +164,24 @@ public sealed class ImplicitConstructorArgumentBindingTests
         }
 
         Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
-        Assert.Equal(expected is null, bound is NewExpression { Constructor: null });
+        Assert.Equal(expected is null, bound is NewExpression { Constructor: not null });
     }
 
     [Theory]
     [InlineData("number, number", "MIST0390")]
     [InlineData("text, text", "MIST0390")]
     [InlineData("from unknown, number", null)]
-    [InlineData("from unknown to cat, number", null)]
+    [InlineData("from unknown to cat, number", "MIST0390")]
     [InlineData("from text, number", "MIST0390")]
     [InlineData("from unknown, number, text", "MIST0390")]
-    [InlineData("to cat", null)]
-    [InlineData("optional to cat", null)]
+    [InlineData("to cat", "MIST0390")]
+    [InlineData("optional to cat", "MIST0390")]
     [InlineData("to number", "MIST0390")]
     [InlineData("=> cat", null)]
     [InlineData("=> number", "MIST0390")]
     [InlineData("=> new Cat(), number, number, number", null)]
     [InlineData("=> cat, number, number, number", "MIST0390")]
-    public void AnArgumentARuntimeConstructorTakesByACSharpConversionOfItsOwn_IsNotRefused(string given, string? expected)
+    public void RuntimeConstructorsRequireProofAtEveryPosition(string given, string? expected)
     {
         var f = new BindingFragments();
         var (number, text, unit) = (f.Built.Type("Int32"), f.Built.Type("String"), f.Built.Type("Void"));
@@ -219,15 +209,23 @@ public sealed class ImplicitConstructorArgumentBindingTests
         _ = f.Local("to cat", toCat);
         _ = f.Local("optional to cat", f.Built.Interner.GetOrCreateUnionType([toCat, unit]));
         _ = f.Local("to number", new FunctionType([], number));
-        var construction = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-        construction.Type = BindingFragments.Name("Cat");
-        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
-        creation.Arguments = BindingFragments.Arguments([.. given.Split(", ").Select(written => written switch
+        var arguments = given.Split(", ");
+        TargetTypedNewExpressionPrimaryNode creation;
+        if(arguments.Any(argument => argument.Contains(' ') && !argument.StartsWith("=> ", StringComparison.Ordinal)))
         {
-            "=> new Cat()" => lambda(BindingFragments.Expression(construction)),
-            ['=', '>', ' ', .. var name] => lambda(Value(name)),
-            _ => Value(written),
-        })]);
+            // The model's multiword local names cannot be written as identifier tokens.
+            creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
+            creation.Arguments = BindingFragments.Arguments([.. arguments.Select(argument => argument.Contains(' ')
+                ? BindingFragments.Expression(BindingFragments.Identifier(argument))
+                : ParsedSyntax.Expression(argument))]);
+        }
+        else
+        {
+            var written = string.Join(", ", arguments.Select(argument => argument.StartsWith("=> ", StringComparison.Ordinal)
+                ? $"(Int32 x) {argument}"
+                : argument));
+            creation = (TargetTypedNewExpressionPrimaryNode)ParsedSyntax.Postfix($"new({written})").Target;
+        }
 
         Expression bound;
         using(f.Binding.PushTargetType(work))
@@ -236,19 +234,14 @@ public sealed class ImplicitConstructorArgumentBindingTests
         }
 
         Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
-        Assert.Equal(expected is null, bound is NewExpression { Constructor: null });
-
-        static ExpressionNode lambda(ExpressionNode result)
-        {
-            return new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(result, "Int32") };
-        }
+        Assert.Equal(expected is null, bound is NewExpression { Constructor: not null });
     }
 
     [Theory]
     [InlineData("Int32", false, "MIST0385")]
     [InlineData("Boolean", false, "MIST0385")]
-    [InlineData("Decimal", false, null)]
-    [InlineData("String", false, null)]
+    [InlineData("Decimal", false, "MIST0385")]
+    [InlineData("String", false, "MIST0385")]
     [InlineData("Int32", true, null)]
     public void ArgumentsToAScalar_AreRefusedUnlessANewtypeWrapsIt(string name, bool wrapped, string? expected)
     {
@@ -257,9 +250,10 @@ public sealed class ImplicitConstructorArgumentBindingTests
         type.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true };
         _ = f.Local("value", f.Built.Type("Int32"));
 
+        var creation = (TargetTypedNewExpressionPrimaryNode)ParsedSyntax.Postfix("new(value)").Target;
         var (_, choice) = ExpressionBinder.BindConstructorCall(
             wrapped ? HandBuiltModel.Newtype("Wrapped", type) : type,
-            BindingFragments.Arguments(Value("value")), BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40), f.Binding, f.Builder);
+            creation.Arguments, creation, f.Binding, f.Builder);
 
         Assert.Equal(expected is not null, choice.FailureExpression is not null);
         Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
@@ -277,8 +271,8 @@ public sealed class ImplicitConstructorArgumentBindingTests
         var refined = new RefinedType(new RefinedType(scalar, HandBuiltModel.Node(), "Positive"), HandBuiltModel.Node(), "Small");
         _ = f.Local("value", f.Built.Type("Int32"));
 
-        var (_, choice) = ExpressionBinder.BindConstructorCall(
-            refined, argued ? BindingFragments.Arguments(Value("value")) : null, BindingFragments.At<ObjectCreationExpressionPrimaryNode>(40), f.Binding, f.Builder);
+        var creation = (ObjectCreationExpressionPrimaryNode)ParsedSyntax.Postfix(argued ? $"new {name}(value)" : $"new {name}()").Target;
+        var (_, choice) = ExpressionBinder.BindConstructorCall(refined, creation.Arguments, creation, f.Binding, f.Builder);
 
         Assert.Equal(expected is not null, choice.FailureExpression is not null);
         Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
@@ -301,9 +295,7 @@ public sealed class ImplicitConstructorArgumentBindingTests
         derived.BaseType = f.Built.Interner.GetOrCreateConstructedType(top, [integer]);
         var body = new BodyScope(derived.Scope);
         body.DeclareLocal(new LocalVariable("value", integer), BindingFragments.At<IdentifierExpressionPrimaryNode>(), f.Diagnostics);
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-        creation.Type = BindingFragments.Name("Point");
-        creation.Arguments = BindingFragments.Arguments(Value("value"));
+        var creation = ParsedSyntax.Postfix("new Point(value)").Target;
 
         var bound = Assert.IsType<NewExpression>(ExpressionBinder.BindPrimary(creation, new BindingContext(body, null), f.Builder));
 
@@ -353,16 +345,9 @@ public sealed class ImplicitConstructorArgumentBindingTests
         return bag;
     }
 
-    private static ExpressionNode Value(string name)
+    private static Expression Construct(BindingFragments f, params string[] arguments)
     {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static Expression Construct(BindingFragments f, params ExpressionNode[] arguments)
-    {
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>(40);
-        creation.Type = BindingFragments.Name("Bag");
-        creation.Arguments = BindingFragments.Arguments(arguments);
+        var creation = ParsedSyntax.Postfix($"{new string(' ', 40)}new Bag({string.Join(", ", arguments)})").Target;
         return f.Bind(creation);
     }
 }

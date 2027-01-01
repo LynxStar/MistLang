@@ -1,0 +1,8 @@
+namespace Callable;
+
+public class Calls
+{
+    public int Named(int factor) { return factor; }
+    public static int Sum(params int[] values) { return values.Length; }
+    public static async int Later(int value) { return value; }
+}

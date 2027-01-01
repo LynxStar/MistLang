@@ -430,11 +430,11 @@ public sealed class LocalLifetimeTests
         var task = f.Model.Type("ValueTask<>");
         task.Modifiers = new() { Discipline = SubstructuralDiscipline.Linear };
 
-        Assert.True(LocalLifetimes.IsTracked(f.Token));
-        Assert.False(LocalLifetimes.IsTracked(f.Shared));
-        Assert.False(LocalLifetimes.IsTracked(f.Once));
-        Assert.False(LocalLifetimes.IsTracked(f.Plain));
-        Assert.False(LocalLifetimes.IsTracked(f.Model.Interner.GetOrCreateConstructedType(task, [f.Int32])));
+        Assert.True(LocalLifetimes.IsTracked(new FlowGraphs(), f.Token));
+        Assert.False(LocalLifetimes.IsTracked(new FlowGraphs(), f.Shared));
+        Assert.False(LocalLifetimes.IsTracked(new FlowGraphs(), f.Once));
+        Assert.False(LocalLifetimes.IsTracked(new FlowGraphs(), f.Plain));
+        Assert.False(LocalLifetimes.IsTracked(new FlowGraphs(), f.Model.Interner.GetOrCreateConstructedType(task, [f.Int32])));
     }
 
     private static NewExpression Construct(ClassType type, Parameter parameter, Expression argument)
@@ -447,7 +447,7 @@ public sealed class LocalLifetimeTests
     private static Planned Plan(params Statement[] statements)
     {
         var body = HandBuiltModel.Block(statements);
-        return new Planned(LocalLifetimes.Plan(body), body);
+        return new Planned(LocalLifetimes.Plan(new FlowGraphs(), body), body);
     }
 
     private sealed record Planned(LifetimePlan Lifetimes, Block Body)

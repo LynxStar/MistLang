@@ -1,4 +1,6 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -13,9 +15,13 @@ using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal sealed partial class FactReading(LiftedReturns lifted)
+internal sealed partial class FactReading(LiftedReturns lifted, FactValues values)
 {
     private readonly HashSet<Value> learningSlotFacts = [];
+
+    public FactReading(FlowGraphs graphs) : this(new LiftedReturns(graphs), graphs.FactValues)
+    {
+    }
 
     public Term Read(ref FactState state, Expression expression)
     {
@@ -63,7 +69,7 @@ internal sealed partial class FactReading(LiftedReturns lifted)
         if(expression is ImplicitConversionExpression { Operator: null } conversion && IntegralTypes.Range(conversion.Type) is { } range)
         {
             var operand = Evaluated(ref state, conversion.Operand);
-            var temporary = new Value(conversion.Type, "conversion", conversion.Node);
+            var temporary = values.Create(conversion.Type, "conversion", conversion.Node);
             var bag = AddRange(state.Bag, temporary, range);
             if(Chain.Prove(bag, BoundsDenial(operand, range), operand.Variables.ToHashSet()) is Proven)
             {
@@ -150,26 +156,28 @@ internal sealed partial class FactReading(LiftedReturns lifted)
         var pinned = SlotReads.Argument(read, slot) is not { } closed || !SlotReads.StandsForOneValue(closed);
 
         return pinned && state.Results.TryGetValue(read.Receiver, out var evaluated) && evaluated is { Constant.IsZero: true, Variables: [var owner] } && evaluated.Multipliers[0].IsOne
-            ? HoldSlot(ref state, owner, read, slot)
+            ? Follow(ref state, read, SlotRoute.Read(owner, read, slot))
             : Read(ref state, read);
     }
 
-    public Term HoldSlot(ref FactState state, Value owner, MemberAccessExpression read, TypeParameter slot)
+    public Term Follow(ref FactState state, MemberAccessExpression access, SlotRoute route)
     {
-        return Held(ref state, read, new MemberHolder(owner, SlotReads.Member(read) ?? slot));
-    }
-
-    public Term FieldOf(ref FactState state, MemberAccessExpression access, Term receiver)
-    {
-        return receiver is { Constant.IsZero: true, Variables: [var owner] } && receiver.Multipliers[0].IsOne
-            && access.Member is FieldResult field
-            ? Held(ref state, access, new MemberHolder(owner, TupleStorage.PositionalField(access.Receiver.Type, field.Field)))
-            : Evaluated(ref state, access);
+        return Held(ref state, access, route.Holder);
     }
 
     private static object? ControlledMember(FactState state, MemberAccessExpression access, Value owner)
     {
-        return state.Controlled.Contains(owner) && access is { IsConditional: false, IsFailed: false } ? ObjectMembers.OwnState(access.Member) : null;
+        if(access is { IsConditional: true } or { IsFailed: true })
+        {
+            return null;
+        }
+
+        return state.Controlled.Contains(owner) || (SourcePlace.Of(access) is
+        {
+            Receiver: LocalReferenceExpression { Local: var local },
+            Field: { Modifiers.IsRef: false } field,
+        } && state.Holders.OwnsStruct(local) && !state.Unseen.Contains(field))
+            ? ObjectMembers.OwnState(access.Member) : null;
     }
 
     private Term Held(ref FactState state, Expression expression, object holder)
@@ -177,7 +185,7 @@ internal sealed partial class FactReading(LiftedReturns lifted)
         var stable = !state.Unseen.Contains(holder) && expression switch
         {
             MemberAccessExpression held when holder is MemberHolder { Receiver: var owner } && ControlledMember(state, held, owner) is not null => true,
-            MemberAccessExpression access => (access.Receiver is ThisExpression && access.Member is FieldResult)
+            MemberAccessExpression access => SourcePlace.Of(access).OwnMember is Field
                 || SlotReads.Member(access) is not null || StableTupleSlot(state, access) is not null
                 || ResultTypes.IsTag(access.Member) || (access.Member is { } member && StableMembers.IsStable(member)),
             PropertyReferenceExpression property => StableMembers.IsStable(new PropertyResult(property.Property, property.Property.DeclaringType!, [])),
@@ -301,7 +309,7 @@ internal sealed partial class FactReading(LiftedReturns lifted)
         }
     }
 
-    private static void Measure(ref FactState state, Value sequence, IMistType type, Expression measured, Term size)
+    private void Measure(ref FactState state, Value sequence, IMistType type, Expression measured, Term size)
     {
         var length = size is { Constant.IsZero: true, Variables: [var named] } && size.Multipliers[0].IsOne
             ? named
@@ -319,7 +327,13 @@ internal sealed partial class FactReading(LiftedReturns lifted)
         return state.Results.TryGetValue(expression, out var term) ? term : Read(ref state, expression);
     }
 
-    public static Term Operation(ref FactState state, BinaryExpression operation, Term left, Term right)
+    public (Term Old, Term Result) Compound(ref FactState state, CompoundAssignmentExpression compound, SourceWrite write, BinaryExpression operation)
+    {
+        var old = state.CompoundInputs.GetValueOrDefault(compound) ?? Read(ref state, write.Target);
+        return (old, Operation(ref state, operation, old, Evaluated(ref state, write.Operand)));
+    }
+
+    private Term Operation(ref FactState state, BinaryExpression operation, Term left, Term right)
     {
         if(BitwiseOperators.IsBinary(operation.OperatorKind))
         {
@@ -367,10 +381,10 @@ internal sealed partial class FactReading(LiftedReturns lifted)
             }
         }
 
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            PropertyReferenceExpression property => property.Property,
-            TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } dependent } => dependent,
+            { Property: { } property, Receiver: null } => property,
+            { Site: TypeReferenceExpression, Declaration: TypeParameter { IsDependent: true } dependent } => dependent,
             _ => Terms.Holder(expression, state.Bindings),
         };
     }
@@ -388,9 +402,9 @@ internal sealed partial class FactReading(LiftedReturns lifted)
             ? definition.TypeParametersList[1] : "Length";
     }
 
-    public static Value Fresh(ref FactState state, IMistType type, string name, SyntaxNode node, bool declared = true)
+    public Value Fresh(ref FactState state, IMistType type, string name, SyntaxNode node, bool declared = true)
     {
-        var value = new Value(type, name, node);
+        var value = values.Create(type, name, node);
         LearnTypeFacts(ref state, value, type, declared);
         return value;
     }

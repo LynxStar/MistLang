@@ -1,5 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
-using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -16,12 +16,14 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class SlotReadsDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly MemberType ring;
     private readonly TypeParameter capacity;
 
     public SlotReadsDecisionTests()
     {
+        reading = new FactReading(graphs);
         ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
         capacity = ring.TypeParametersList[0];
     }
@@ -47,7 +49,7 @@ public sealed class SlotReadsDecisionTests
     public void ACapturedSlotReadsAsTheValueItsLocalHolds()
     {
         var capture = slots.Capture(new LocalVariable("n", slots.ZeroOrPositive));
-        var held = new Value(slots.Int, "n", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(capture, held) };
 
         var read = SlotReads.Value(ref state, reading, capture.Value, null, capacity);
@@ -56,15 +58,35 @@ public sealed class SlotReadsDecisionTests
     }
 
     [Fact]
+    public void AStableCycleReachesItsSlotWithoutAdmittingAWritableLink()
+    {
+        var closing = slots.Closed(ring, new UnknownValueType(slots.Int));
+        var root = graphs.FactValues.Create(closing, "root", HandBuiltModel.Node());
+        var child = graphs.FactValues.Create(closing, "child", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(slots.Int, "held", HandBuiltModel.Node());
+        var next = new Field("Next", closing, default, new MemberModifiers { IsReadonly = true }) { DeclaringType = ring };
+        var other = new Field("Other", closing, default, new MemberModifiers()) { DeclaringType = ring };
+        var bindings = Bindings.Empty.Set(new MemberHolder(child, capacity), held)
+            .Set(new MemberHolder(root, other), child)
+            .Set(new MemberHolder(child, next), root)
+            .Set(new MemberHolder(root, next), child);
+
+        var paths = SlotRoute.Paths(bindings);
+
+        Assert.Same(next, Assert.Single(paths[root]).Holder.Member);
+        Assert.Equal([capacity, next], paths[child].Select(route => route.Holder.Member));
+    }
+
+    [Fact]
     public void ATupleElementReadFollowsTheRecordedPositions()
     {
         var closing = slots.Closed(ring, new UnknownValueType(slots.Int));
         var pair = new TupleType([closing, closing]);
         var outer = new TupleType([slots.Int, pair]);
-        var tuple = new Value(outer, "tuple", HandBuiltModel.Node());
-        var nested = new Value(pair, "nested", HandBuiltModel.Node());
-        var first = new Value(closing, "first", HandBuiltModel.Node());
-        var second = new Value(closing, "second", HandBuiltModel.Node());
+        var tuple = graphs.FactValues.Create(outer, "tuple", HandBuiltModel.Node());
+        var nested = graphs.FactValues.Create(pair, "nested", HandBuiltModel.Node());
+        var first = graphs.FactValues.Create(closing, "first", HandBuiltModel.Node());
+        var second = graphs.FactValues.Create(closing, "second", HandBuiltModel.Node());
         var position = outer.PositionalFields[1];
         var bindings = Bindings.Empty.Set(new MemberHolder(tuple, position), nested)
             .Set(new MemberHolder(nested, pair.PositionalFields[0]), first)
@@ -82,9 +104,9 @@ public sealed class SlotReadsDecisionTests
     public void AHeldSlotReadsTheValueBoundToItsOwner()
     {
         var closing = slots.Closed(ring, new UnknownValueType(slots.Int));
-        var owner = new Value(closing, "owner", HandBuiltModel.Node());
-        var other = new Value(closing, "other", HandBuiltModel.Node());
-        var capacityValue = new Value(slots.Int, "capacity", HandBuiltModel.Node());
+        var owner = graphs.FactValues.Create(closing, "owner", HandBuiltModel.Node());
+        var other = graphs.FactValues.Create(closing, "other", HandBuiltModel.Node());
+        var capacityValue = graphs.FactValues.Create(slots.Int, "capacity", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(new MemberHolder(owner, capacity), capacityValue) };
 
         Assert.Equal(new Term(capacityValue), SlotReads.Value(state, owner, capacity));
@@ -95,7 +117,7 @@ public sealed class SlotReadsDecisionTests
     public void ACreationsOwnCaptureReadThroughThatCreationIsTheValueItsLocalHoldsAndAnyOtherValuesIsItsHolder()
     {
         var capture = slots.Capture(new LocalVariable("n", slots.ZeroOrPositive));
-        var held = new Value(slots.Int, "n", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
         var made = new NewExpression(HandBuiltModel.Node(), slots.Closed(ring, capture.Value), [], null, [], []) { Captures = [capture] };
         var other = new LocalVariable("other", slots.Closed(ring, capture.Value));
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(capture, held) };
@@ -151,7 +173,7 @@ public sealed class SlotReadsDecisionTests
 
     private Value Held(string name)
     {
-        return new Value(slots.Int, name, HandBuiltModel.Node());
+        return graphs.FactValues.Create(slots.Int, name, HandBuiltModel.Node());
     }
 
     [Fact]
@@ -171,7 +193,7 @@ public sealed class SlotReadsDecisionTests
     public void AnUnknownSlotOfAClassReadsAsTheValueUnderTheReceiversMemberHolder()
     {
         var local = new LocalVariable("ring", slots.Closed(ring, UnknownType.Instance));
-        var held = new Value(local.Type, "ring", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(local.Type, "ring", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(local, held) };
 
         var read = SlotReads.Value(ref state, reading, UnknownType.Instance, HandBuiltRefinements.Read(local), capacity);
@@ -241,7 +263,7 @@ public sealed class SlotReadsDecisionTests
     public void APassingTestAddsThatTheScrutineesReadLiesInTheCapturesRefinementAndNotThatItIsTheValue()
     {
         var n = slots.Capture(new LocalVariable("n", slots.ZeroOrPositive));
-        var held = new Value(slots.Int, "n", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
         var some = new LocalVariable("ring", slots.Closed(ring, UnknownType.Instance));
         var kept = new IntegralSet([new IntegralInterval(11, 29)]);
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(n, held), Kept = FactState.Empty.Kept.Add(n, kept) };

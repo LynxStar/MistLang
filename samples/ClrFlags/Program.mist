@@ -66,6 +66,7 @@ public class Program
         EqualityDemo();
         PatternDemo();
         NumberDemo();
+        MaskDemo();
         UnnamedDemo();
         AttributeDemo();
         ClrCallDemo();
@@ -393,6 +394,24 @@ public class Program
         Console.WriteLine($"argument: {Double(found)}");
         Console.WriteLine($"compared: {found == 35}, {found == 36}");
         Console.WriteLine($"an enum without [Flags]: {dayNumber}");
+    }
+
+    private static void MaskDemo()
+    {
+        var both = Both();
+        int number = both;
+        Console.WriteLine($"mask {both}={number} equals 3={both == 3} contains Read={both is FileAccess.Read} exact Read={both is == FileAccess.Read}");
+
+        var extra = (FileAccess)8 ?? default;
+        var mixed = both | extra;
+        var names = "";
+        foreach (var bit in mixed)
+        {
+            names = $"{names} {bit}";
+        }
+
+        var remainder = mixed & ~both;
+        Console.WriteLine($"named bits:{names} remainder={remainder} kept={remainder == extra} bit 8={extra == 8}");
     }
 
     private static void UnnamedDemo()

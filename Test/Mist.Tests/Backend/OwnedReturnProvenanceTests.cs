@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Model.Enums;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -5,23 +6,41 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class OwnedReturnProvenanceTests
 {
-    [Theory]
-    [InlineData("owned-return-of-this")]
-    [InlineData("owned-return-of-a-borrowed-parameter")]
-    public void ReturningALeaseByOwnershipIsRefusedAtTheOperand(string member)
+    private readonly PuritySpecFragments fixture = new();
+
+    [Fact]
+    public void OwnedReturnOfThis()
     {
-        var diagnostic = Assert.Single(new PuritySpecFragments().Analyze(member));
+        var diagnostic = Assert.Single(fixture.ReturningOwnedReceiver());
 
         Assert.Equal("MIST0508", diagnostic.Number.Value);
         Assert.Equal(38, diagnostic.Position().Start.Column);
     }
 
-    [Theory]
-    [InlineData("owned-return-of-a-fresh-allocation")]
-    [InlineData("owned-return-of-an-owned-local")]
-    [InlineData("owned-return-of-an-owned-parameter")]
-    public void AnOwnedReturnOfWhatTheBodyOwns_IsAdmitted(string member)
+    [Fact]
+    public void OwnedReturnOfABorrowedParameter()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze(member));
+        var diagnostic = Assert.Single(fixture.ReturningOwnedArgument(OwnershipKind.Borrowed));
+
+        Assert.Equal("MIST0508", diagnostic.Number.Value);
+        Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Fact]
+    public void OwnedReturnOfAFreshAllocation()
+    {
+        Assert.Empty(fixture.ReturningFreshAllocation());
+    }
+
+    [Fact]
+    public void OwnedReturnOfAnOwnedLocal()
+    {
+        Assert.Empty(fixture.ReturningOwnedLocal());
+    }
+
+    [Fact]
+    public void OwnedReturnOfAnOwnedParameter()
+    {
+        Assert.Empty(fixture.ReturningOwnedArgument(OwnershipKind.Owned));
     }
 }

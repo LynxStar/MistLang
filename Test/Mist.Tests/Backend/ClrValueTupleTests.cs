@@ -5,6 +5,7 @@ using Mist.Tests.InteropFixtures;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "1")]
 public sealed class ClrValueTupleTests
 {
     [Fact]

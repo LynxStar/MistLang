@@ -21,4 +21,7 @@
   [hello, world]
 --- Boolean array ---
   [True, False, True]
+factory 0 1 2 | second row 10 99 12
+labels entry0 entry1 entry2 e n d
+foreach convert 10 -> 20 convert 99 -> 109
 Done!

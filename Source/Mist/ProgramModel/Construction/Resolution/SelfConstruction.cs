@@ -8,9 +8,9 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// <summary>
 /// The type a declaration's own body gives a value of itself: a generic definition applied to its own
 /// parameters, a pack filling its slot as the one spread the body writes it with, and no enclosing
-/// instantiation, since a body names its own type without one (<see cref="ScopeResolver.InheritedEnclosing"/>).
+/// instantiation, since a body names its own type without one (<see cref="ScopeResolver.EnclosingConstruction"/>).
 /// Built at binding rather than answered by the type's scope because it has to be the interned construction
-/// the body's own type references reach, and the model layer holds no interner.
+/// the body's own type references reach, and a scope holds no interner.
 /// </summary>
 internal static class SelfConstruction
 {

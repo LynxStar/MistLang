@@ -1,7 +1,5 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public enum HttpStatus : int
 {
     Ok = 200,

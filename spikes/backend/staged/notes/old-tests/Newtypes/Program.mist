@@ -1,0 +1,22 @@
+using Standard;
+namespace Newtypes;
+
+public struct Point
+{
+    public int X;
+    public Point(int x) { X = x; }
+    public int Shift(int delta) { return X + delta; }
+}
+
+public type Meters = new int;
+public type Coordinate = new Point;
+
+public class Program
+{
+    public static void Main()
+    {
+        Meters meters = 5;
+        var coordinate = new Coordinate(7);
+        Console.WriteLine(coordinate.Shift((int)meters));
+    }
+}

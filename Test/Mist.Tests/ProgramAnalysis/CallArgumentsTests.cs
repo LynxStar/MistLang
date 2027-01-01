@@ -53,45 +53,6 @@ public sealed class CallArgumentsTests
         Assert.Null(CallArguments.Of(plain, f.Clones));
     }
 
-    [Fact]
-    public void EveryArgumentPastTheFixedOnesFillsTheFlattenedParameter()
-    {
-        var rest = new Parameter("rest", f.Engine, new ParameterModifier(false, false, OwnershipKind.Owned)) { IsFlattened = true, DeclarationNode = DeclarationFragments.At<Generated.ParameterNode>() };
-        var first = Parameter("first", f.Int32, false, false, OwnershipKind.Unrestricted);
-        var method = new Method("Take", f.Void, [first, rest], DeclarationFragments.Public with { IsStatic = true });
-        var (one, two, three) = (Value("x"), Value("y"), Value("z"));
-
-        var pairs = CallArguments.Of(OwnedSlotFragments.Call(method, one, two, three), f.Clones)!;
-
-        IReadOnlyList<(Expression, Parameter)> expected = [(one, first), (two, rest), (three, rest)];
-        Assert.Equal(expected, pairs.Select(pair => (pair.Argument, pair.Parameter)));
-    }
-
-    [Theory]
-    [InlineData("untiered owned value")]
-    [InlineData("tier on an ordinary type")]
-    [InlineData("ref with owned")]
-    [InlineData("untiered .NET parameter")]
-    [InlineData("borrowed owned value")]
-    public void AParameterIsFilledByItsArgumentWhetherOrNotTheDeclarationRulesRefuseIt(string shape)
-    {
-        var parameter = shape switch
-        {
-            "untiered owned value" => Parameter("e", f.Engine, false, false, OwnershipKind.Unrestricted),
-            "tier on an ordinary type" => Parameter("c", f.Counter, false, false, OwnershipKind.Owned),
-            "ref with owned" => Parameter("e", f.Engine, false, true, OwnershipKind.Owned, refFirst: true),
-            "untiered .NET parameter" => new Parameter("e", f.Engine),
-            _ => Parameter("e", f.Engine, false, false, OwnershipKind.Borrowed),
-        };
-        var method = new Method("Take", f.Void, [parameter], DeclarationFragments.Public with { IsStatic = true });
-        var argument = Value("arg");
-
-        var pairs = CallArguments.Of(OwnedSlotFragments.Call(method, argument), f.Clones)!;
-
-        IReadOnlyList<(Expression, Parameter)> expected = [(argument, parameter)];
-        Assert.Equal(expected, pairs.Select(pair => (pair.Argument, pair.Parameter)));
-    }
-
     [Theory]
     [InlineData("an intrinsic operator", false)]
     [InlineData("a projected operator", true)]

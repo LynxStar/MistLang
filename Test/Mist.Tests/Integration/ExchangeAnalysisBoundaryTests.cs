@@ -42,7 +42,7 @@ public sealed class ExchangeAnalysisBoundaryTests : ProgramModelProbe
             bag.Add(finding);
         }
 
-        ProgramAnalysisRunner.Run(model, bag);
+        _ = ProgramAnalysisRunner.Run(model, bag);
         var diagnostics = bag.ToImmutableArray().Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ToArray();
         Assert.True(diagnostics.Length == 0, $"{operatorName}: {string.Join(", ", diagnostics.Select(diagnostic => diagnostic.Number.Value))}");
     }

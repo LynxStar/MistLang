@@ -14,4 +14,16 @@ Small circle with radius 2
 --- List Patterns ---
 Array has two positive elements
 Array starts with a positive number
+class reads: 0 -> 1, result 5
+explicit read: 0 -> 2, result 2
+first 1, then 1 -> 2, result 4
+abstract result 1, reads 1
+property reads before/after: class 0/1, abstract 0/1
+length reads before/after: Count 0/1, list 0/1
+property: True get True
+list: True length True length index(0) True
+pure discards: property True, one True, two False
+switch: guard get 30
+nested match True, stored 0
+at start True, matched/live: this 5/6, local 5/6
 Done!

@@ -1,14 +1,14 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Needs(int low, int high)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"{low} < {high}"));
+        string t1 = MistText.Format(low);
+        string t2 = MistText.Format(high);
+        Console.WriteLine(((t1 + " < ") + t2));
     }
-
     public static void Pick(bool small)
     {
         int low;
@@ -23,21 +23,11 @@ public class Program
             low = 100;
             high = 200;
         }
-        Needs(low, high);
+        Program.Needs(low, high);
     }
-
     public static void Main(string[] args)
     {
-        Pick(true);
-        Pick(false);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Program.Pick(true);
+        Program.Pick(false);
     }
 }

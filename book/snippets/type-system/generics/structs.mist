@@ -16,3 +16,5 @@ public struct Pair<A, B>
         return $"({First}, {Second})";
     }
 }
+
+Console.WriteLine(new Pair<int, string>(1, "one").Describe());

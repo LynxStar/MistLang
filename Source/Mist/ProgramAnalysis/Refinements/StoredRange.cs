@@ -1,9 +1,9 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Refinements;
@@ -70,24 +70,26 @@ internal sealed record RangeBound(Admitted Values, object? Symbol, bool FromEnd)
 
     private static object? SymbolOf(Expression expression)
     {
-        return expression switch
+        var place = SourcePlace.Of(expression);
+        return place switch
         {
-            LocalReferenceExpression { Local.IsRef: false } local => local.Local,
-            FieldReferenceExpression { Field.Modifiers.IsRef: false } field => new FieldBoundSymbol(field.Field, null),
-            PropertyReferenceExpression { Property.Modifiers.IsRef: false } property => new PropertyBoundSymbol(property.Property, null),
-            MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsRef: false } field } member when ReceiverOf(member.Receiver, field.Field.Modifiers.IsStatic) is { } receiver => new FieldBoundSymbol(field.Field, receiver.Local),
-            MemberAccessExpression { IsConditional: false, Member: PropertyResult { Property.Modifiers.IsRef: false } property } member when ReceiverOf(member.Receiver, property.Property.Modifiers.IsStatic) is { } receiver => new PropertyBoundSymbol(property.Property, receiver.Local),
+            { Local: { IsRef: false } local } => local,
+            { Conditional: false, Field: { Modifiers.IsRef: false } field } when ReceiverOf(place.Receiver, field.Modifiers.IsStatic) is { } receiver
+                => new FieldBoundSymbol(field, receiver.Local),
+            { Conditional: false, Property: { Modifiers.IsRef: false } property } when ReceiverOf(place.Receiver, property.Modifiers.IsStatic) is { } receiver
+                => new PropertyBoundSymbol(property, receiver.Local),
             _ => null,
         };
     }
 
-    private static BoundReceiver? ReceiverOf(Expression expression, bool isStatic)
+    private static BoundReceiver? ReceiverOf(Expression? expression, bool isStatic)
     {
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            ThisExpression when !isStatic => new BoundReceiver(null),
-            LocalReferenceExpression { Local.IsRef: false } local when !isStatic => new BoundReceiver(local.Local),
-            TypeReferenceExpression when isStatic => new BoundReceiver(null),
+            { Site: null } => new BoundReceiver(null),
+            { Self: true } when !isStatic => new BoundReceiver(null),
+            { Local: { IsRef: false } local } when !isStatic => new BoundReceiver(local),
+            { Site: TypeReferenceExpression } when isStatic => new BoundReceiver(null),
             _ => null,
         };
     }

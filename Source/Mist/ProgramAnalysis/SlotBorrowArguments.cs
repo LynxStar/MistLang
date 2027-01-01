@@ -1,5 +1,5 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -20,20 +20,20 @@ internal static class SlotBorrowArguments
     {
         return node switch
         {
-            InvocationExpression invocation => Sites(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, invocation.WrittenRef),
-            NewExpression creation => Sites(creation.Arguments, creation.Constructor?.ParametersList, creation.ParameterTypes, creation.WrittenRef),
+            InvocationExpression invocation => Sites(invocation, invocation.ParameterTypes),
+            NewExpression creation => Sites(creation, creation.ParameterTypes),
             _ => [],
         };
     }
 
     public static SlotBorrowSite? OfChain(SourceRoot root)
     {
-        if(root is not { Member: Constructor { ChainedConstructor: { } chained } constructor, Root: Expression argument })
+        if(root is not { Member: Constructor { ChainedConstructor: not null } constructor, Root: Expression argument })
         {
             return null;
         }
 
-        return Sites(constructor.ChainArgumentsList, chained.ParametersList, constructor.ChainParameterTypes, constructor.ChainWrittenRef)
+        return Sites(constructor, constructor.ChainParameterTypes)
             .Cast<SlotBorrowSite?>().FirstOrDefault(site => ReferenceEquals(site!.Value.Argument, argument));
     }
 
@@ -66,16 +66,13 @@ internal static class SlotBorrowArguments
         };
     }
 
-    private static IEnumerable<SlotBorrowSite> Sites(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<bool> written)
+    private static IEnumerable<SlotBorrowSite> Sites(object node, IReadOnlyList<IMistType>? parameterTypes)
     {
-        for(var i = 0; parameters is not null && i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Of(node))
         {
-            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(slot >= 0 && slot < parameters.Count && IsSlotBorrow(parameters[slot]))
+            if(input.Formal is { } parameter && IsSlotBorrow(parameter))
             {
-                yield return new SlotBorrowSite(
-                    arguments[i], parameters[slot], parameterTypes is not null && slot < parameterTypes.Count ? parameterTypes[slot] : null, i < written.Count && written[i]);
+                yield return new SlotBorrowSite(input.Source, parameter, input.In(parameterTypes), input.WrittenRef == true);
             }
         }
     }

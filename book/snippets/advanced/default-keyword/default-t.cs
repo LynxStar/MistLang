@@ -1,7 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
@@ -9,15 +8,9 @@ public class Program
         int i = default(int);
         bool b = default(bool);
         string s = "";
-        System.Console.WriteLine(System.FormattableString.Invariant($"int={i} bool={b} string={s}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        string t1 = MistText.Format(i);
+        string t2 = MistText.Format(b);
+        string t3 = s;
+        Console.WriteLine(((((("int=" + t1) + " bool=") + t2) + " string=") + t3));
     }
 }

@@ -17,31 +17,11 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class NativeSlotFills
 {
-    [ThreadStatic]
-    private static HashSet<object>? fillersInScope;
-
     internal sealed record Fill(SlotMember Filler, SlotMember Slot, ConcreteType Ancestor, TypeSubstitution Inheritance);
 
     internal sealed record Collision(
         SlotMember Member, SlotMember Against, ConcreteType Ancestor, TypeSubstitution Inheritance, NativeSlotKind Kind,
         string? Mismatch, string? Declared);
-
-    public static IDisposable Enter(ProgramModel.Model.ProgramModel programModel)
-    {
-        return Enter(SourceTypes.Of(programModel).OfType<ConcreteType>(), programModel.TypeInterner);
-    }
-
-    public static IDisposable Enter(IEnumerable<ConcreteType> types, TypeInterner interner)
-    {
-        fillersInScope = types.SelectMany(type => Of(type, interner)).Select(fill => fill.Filler.Member)
-            .ToHashSet(ReferenceEqualityComparer.Instance);
-        return new Scope();
-    }
-
-    public static bool Fills(object member)
-    {
-        return fillersInScope is { } fillers && fillers.Contains(member);
-    }
 
     public static IEnumerable<Fill> Of(ConcreteType type, TypeInterner interner)
     {
@@ -369,13 +349,6 @@ internal static class NativeSlotFills
         return type.Assembly.Kind == MistAssemblyKind.Ambient;
     }
 
-    private sealed class Scope : IDisposable
-    {
-        public void Dispose()
-        {
-            fillersInScope = null;
-        }
-    }
 }
 
 internal readonly record struct SlotMember(object Member)

@@ -13,6 +13,7 @@ namespace Mist.Tests.Driver;
 /// CLI itself; without the build-order reference nothing guarantees a CLI exists for it to run.
 /// </para>
 /// </summary>
+[Trait("Tier", "3")]
 public sealed class NestedBuildBanTest
 {
     private static string FindRepoRoot()

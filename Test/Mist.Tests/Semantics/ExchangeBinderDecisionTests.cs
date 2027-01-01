@@ -32,7 +32,7 @@ public sealed class ExchangeBinderDecisionTests
 
         if(op == "=:")
         {
-            _ = ExchangeBinder.BindReplace(BindingFragments.At<ExpressionStatementNode>(), Slot("left"), Value("right"), f.Binding, f.Builder);
+            _ = Replace("left =: right;");
         }
         else
         {
@@ -55,7 +55,7 @@ public sealed class ExchangeBinderDecisionTests
         if(op == "=:")
         {
             var replace = Assert.IsType<ReplaceExpression>(
-                ExchangeBinder.BindReplace(BindingFragments.At<ExpressionStatementNode>(), Slot("stored"), Value("source"), f.Binding, f.Builder));
+                Replace("stored =: source;"));
             Assert.Same(destination, replace.Type);
             stored = replace.Value;
         }
@@ -125,15 +125,9 @@ public sealed class ExchangeBinderDecisionTests
     public void ATakeDeclarationCarriesItsWrittenModifiersAndName(string? modifier, string? specifier, string name)
     {
         _ = f.Local("source", f.Built.Type("Int32"));
-        var take = Assert.IsType<InferredTakeDeclarationTakeDeclarationStatementNode>(Declaration(null, name, "source"));
-        take.ReadonlyModifier = modifier is null ? null : BindingFragments.Token(modifier);
-        OwnershipSpecifierNode? written = specifier switch
-        {
-            "owned" => new OwnedSpecifierOwnershipSpecifierNode(),
-            "ref" => new RefSpecifierOwnershipSpecifierNode(),
-            _ => null,
-        };
-        take.OwnershipSpecifier = written;
+        var prefix = string.Join(' ', new[] { modifier, specifier, "var" }.OfType<string>());
+        var take = Assert.IsType<InferredTakeDeclarationTakeDeclarationStatementNode>(Declaration(prefix, name, "source"));
+        var written = take.OwnershipSpecifier;
         var tier = specifier == "owned" ? OwnershipKind.Owned : OwnershipKind.Unrestricted;
 
         var local = ExchangeBinder.BindDeclaration(take, f.Binding, f.Builder).Local;
@@ -157,20 +151,16 @@ public sealed class ExchangeBinderDecisionTests
         f.Register(box);
         _ = f.Local("widened", f.Built.Interner.GetOrCreateConstructedType(box, [UnknownType.Instance]));
         _ = f.Local("held", UnknownType.Instance);
-        var hidden = Hidden();
 
         Expression operand;
         if(op == "=:")
         {
             operand = Assert.IsType<ReplaceExpression>(
-                ExchangeBinder.BindReplace(BindingFragments.At<ExpressionStatementNode>(), hidden, Value("held"), f.Binding, f.Builder)).Slot;
+                Replace("widened.Value =: held;")).Slot;
         }
         else
         {
-            var exchange = BindingFragments.At<ExchangeStatementNode>();
-            exchange.Left = Slot("held");
-            exchange.Operator = BindingFragments.Token(op);
-            exchange.Right = hidden;
+            var exchange = Exchange("held", op, "widened.Value");
             var bound = Assert.IsType<ExpressionStatement>(ExchangeBinder.BindStatement(exchange, f.Binding, f.Builder)).Expression;
             operand = op == ":=:"
                 ? Assert.IsType<SwapExpression>(bound).Right
@@ -202,46 +192,20 @@ public sealed class ExchangeBinderDecisionTests
         return (source, destination, conversion);
     }
 
-    private static VoidCoalescingNode Slot(string name)
+    private Expression Replace(string text)
     {
-        return ((AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier(name))).Assignment.Target;
-    }
-
-    private static VoidCoalescingNode Hidden()
-    {
-        var access = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        access.Name = BindingFragments.Token("Value");
-        return ((AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier("widened"), access)).Assignment.Target;
-    }
-
-    private static ExpressionNode Value(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
+        var statement = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseExpressionStatement);
+        var assignment = Assert.IsType<AssignmentFormExpressionNode>(statement.Expression).Assignment;
+        return ExchangeBinder.BindReplace(statement, assignment.Target, assignment.Group0!.Value.Value, f.Binding, f.Builder);
     }
 
     private static ExchangeStatementNode Exchange(string left, string op, string right)
     {
-        var node = BindingFragments.At<ExchangeStatementNode>();
-        node.Left = Slot(left);
-        node.Operator = BindingFragments.Token(op);
-        node.Right = Slot(right);
-        return node;
+        return ParsedSyntax.Parse($"{left} {op} {right};", MistParser.WithPositions.ParseExchangeStatement);
     }
 
     private static TakeDeclarationStatementNode Declaration(string? type, string name, string source)
     {
-        if(type is null)
-        {
-            var inferred = BindingFragments.At<InferredTakeDeclarationTakeDeclarationStatementNode>();
-            inferred.Name = BindingFragments.Token(name);
-            inferred.Source = Slot(source);
-            return inferred;
-        }
-
-        var typed = BindingFragments.At<TypedTakeDeclarationTakeDeclarationStatementNode>();
-        typed.Type = BindingFragments.TypeName(type);
-        typed.Name = BindingFragments.Token(name);
-        typed.Source = Slot(source);
-        return typed;
+        return ParsedSyntax.Parse($"{type ?? "var"} {name} := {source};", MistParser.WithPositions.ParseTakeDeclarationStatement);
     }
 }

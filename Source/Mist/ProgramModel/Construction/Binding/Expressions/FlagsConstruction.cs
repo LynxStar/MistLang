@@ -21,14 +21,14 @@ internal static class FlagsConstruction
         Storm.Runtime.SyntaxNode node,
         BindingContext ctx,
         BuilderContext context,
-        Func<(ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice)> asWritten)
+        Func<BindingContext, BuilderContext, (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice)> asWritten)
     {
         if(argumentList is null || parameter.HasInvalidConstraints || !HoldsLiteral(argumentList))
         {
             return null;
         }
 
-        var (first, failed) = ctx.Flags.Withhold(() => FlagsBinder.Trial(asWritten, ctx, context)).Result;
+        var (first, failed) = ctx.Flags.Withhold(() => ctx.Attempt(context, asWritten, nestedScope: true)).Result;
 
         if(!failed && first.Choice.FailureExpression is null)
         {
@@ -36,17 +36,13 @@ internal static class FlagsConstruction
         }
 
         var overloads = ConstructorConstraintSelection.Overloads(parameter);
-        var second = FlagsBinder.Trial(choose, ctx, context).Bound;
+        var second = ctx.Attempt(context, (child, builder) => Choose(parameter, overloads, argumentList, node, child, builder));
 
-        return (second.Choice.FailureExpression is null || second.Choice.Ambiguous.Count > 0)
-            && CouldCombine(second.Bound.Arguments, overloads, context)
-                ? choose()
+        var (bound, choice) = second.Bound;
+        return (choice.FailureExpression is null || choice.Ambiguous.Count > 0)
+            && CouldCombine(bound.Arguments, overloads, context)
+                ? second.Apply()
                 : null;
-
-        (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) choose()
-        {
-            return Choose(parameter, overloads, argumentList, node, ctx, context);
-        }
     }
 
     public static bool IsCombination(Expression value, IMistType target, TypeInterner interner)
@@ -72,7 +68,7 @@ internal static class FlagsConstruction
         var (arguments, choice) = ArrayArguments.Choose(bound.Arguments, argumentList, ctx, context, (tried, retypesArrays) => OverloadResolution.Select(
             overloads, tried, receiver: null, typeArguments: null, context.ProgramModel.TypeInterner,
             bound.WrittenRef, lambdas: new LambdaTrials(ctx, context), contextual: new ContextualExpressionTrials(ctx, context),
-            constructTask: context.Resolver.ConstructTask, retypesArrays: retypesArrays));
+            constructTask: context.Resolver.ConstructTask, retypesArrays: retypesArrays, readsEnums: !ctx.Enums.IsWithheld));
 
         if(choice.Selected is null)
         {
@@ -81,20 +77,14 @@ internal static class FlagsConstruction
             return (bound with { Arguments = arguments }, choice);
         }
 
-        return (bound with { Arguments = ArgumentBinder.Settle(arguments, choice.Selected.ParametersList, choice.Substitution, ctx, context) }, choice);
+        return (bound with { Arguments = ArgumentBinder.Settle(arguments, choice.Form, choice.Substitution, ctx, context) }, choice);
     }
 
     private static bool CouldCombine(IReadOnlyList<Expression> arguments, List<Constructor> overloads, BuilderContext context)
     {
-        return arguments.Any(argument => HoldsCombination(argument, context.ProgramModel.TypeInterner))
+        return arguments.Any(argument => context.ProgramModel.TypeInterner.Describe(argument).Contains<FlagsLiteralExpression>())
             || overloads.Exists(overload => overload.ParametersList.Count == arguments.Count
                 && arguments.Zip(overload.ParametersList).Any(pair => IsLiteral(pair.First) && FlagsBinder.Target(pair.Second.Type, context) is not null));
-    }
-
-    private static bool HoldsCombination(Expression value, TypeInterner interner)
-    {
-        return value is FlagsLiteralExpression
-            || TypeParameterConstruction.Parts(value, value.Type, interner).Any(part => HoldsCombination(part.Value, interner));
     }
 
     private static bool IsLiteral(Expression argument)

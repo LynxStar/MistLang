@@ -1,0 +1,311 @@
+using Standard;
+
+namespace DropSemantics;
+
+public relevant struct Stamp
+{
+    public int Id;
+
+    public Stamp(int id)
+    {
+        Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.Write($" drop {Id}");
+    }
+}
+
+public relevant class Pocket
+{
+    Stamp Kept;
+
+    public Pocket(int id, bool fill)
+    {
+        if (fill)
+        {
+            Kept = new Stamp(id);
+        }
+        Kept = new Stamp(id + 1);
+    }
+
+    public int Read()
+    {
+        return Kept.Id;
+    }
+}
+
+public relevant class Pass
+{
+    int Id;
+
+    public Pass(int id)
+    {
+        Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.Write($" drop {Id}");
+    }
+}
+
+public relevant class Passes
+{
+    public Pass? Manual { get; set { field = value; } }
+    public Pass? Auto { get; set; }
+}
+
+public linear class Port
+{
+    public int Id;
+
+    public Port(int id)
+    {
+        Id = id;
+        Console.Write($" open {Id}");
+    }
+
+    public void Drop()
+    {
+        Console.Write($" close {Id}");
+    }
+}
+
+public linear class Connection
+{
+    Port Main;
+    Port? Backup;
+
+    public Connection(int id, int backup)
+    {
+        Main = new Port(id);
+        if (backup < 1)
+        {
+            Console.Write($" single {id}");
+            return;
+        }
+        Backup = new Port(backup);
+    }
+
+    public Connection(int id) : this(id, 0)
+    {
+        Console.Write($" delegated {id}");
+    }
+
+    public Connection(int id, string name, int start)
+    {
+        Main = new Port(id);
+        var suffix = name.Substring(start);
+        Console.Write($" suffix {suffix}");
+        Backup = new Port(id + 1);
+    }
+
+    public int Read()
+    {
+        return Main.Id;
+    }
+}
+
+public linear class PortSlot
+{
+    Port Held;
+
+    public PortSlot(int id, bool again)
+    {
+        Held = new Port(id);
+        if (again)
+        {
+            Held = new Port(id + 1);
+        }
+        Held = new Port(id + 2);
+    }
+
+    public int Read()
+    {
+        return Held.Id;
+    }
+}
+
+public linear class Code
+{
+    public int Value;
+
+    public Code(int a, int b, int c)
+    {
+        Value = a * 100 + b * 10 + c;
+        Console.Write($" triple {a}/{b}/{c}");
+    }
+
+    public Code(int a, int b) : this(b, 7, a)
+    {
+        b += 1;
+        Console.Write($" pair {a}/{b}");
+    }
+
+    public Code(int a) : this(a, a)
+    {
+        Console.Write($" single {a}");
+    }
+
+    public void Drop()
+    {
+        Console.Write($" drop {Value}");
+    }
+}
+
+public class Construction
+{
+    int count = 0;
+
+    int Next()
+    {
+        count += 1;
+        return count;
+    }
+
+    void Delegate()
+    {
+        Console.Write("  delegated codes:");
+        {
+            var pair = new Code(Next(), Next());
+            Console.Write($" made {pair.Value}");
+        }
+        {
+            var single = new Code(Next());
+            Console.Write($" made {single.Value}");
+        }
+        Console.WriteLine($" calls {count}");
+    }
+
+    static void Locals()
+    {
+        Stamp first;
+        first = new Stamp(1);
+        var second = new Stamp(2);
+        second = new Stamp(3);
+        Console.Write($" held {first.Id}/{second.Id}");
+    }
+
+    static void Conditional(bool fill)
+    {
+        Stamp value;
+        if (fill)
+        {
+            value = new Stamp(4);
+        }
+        value = new Stamp(5);
+        Console.Write($" held {value.Id}");
+    }
+
+    static void ReadBetween(bool fill)
+    {
+        Stamp value;
+        if (fill)
+        {
+            value = new Stamp(10);
+            Console.Write($" read {value.Id}");
+        }
+        value = new Stamp(11);
+        Console.Write($" read {value.Id}");
+    }
+
+    static void Replace(Stamp value)
+    {
+        value = new Stamp(31);
+        Console.Write($" held {value.Id}");
+    }
+
+    static void Fields(int id, bool fill)
+    {
+        Console.Write($"  fields fill={fill}:");
+        {
+            var slot = new PortSlot(id, fill);
+            Console.Write($" held {slot.Read()}");
+        }
+        {
+            var pocket = new Pocket(id + 5, fill);
+            Console.Write($" held {pocket.Read()}");
+        }
+        Console.WriteLine();
+    }
+
+    static void Properties()
+    {
+        var passes = new Passes();
+        passes.Manual = new Pass(1);
+        passes.Manual = new Pass(2);
+        Console.Write(" clear");
+        passes.Manual = void;
+        passes.Auto = new Pass(3);
+        passes.Auto = new Pass(4);
+        Console.Write(" leave");
+    }
+
+    static void Close(owned Connection session)
+    {
+        Console.Write($" closing {session.Read()}");
+    }
+
+    static int Open(int start)
+    {
+        var session = new Connection(80 + start, "abc", start);
+        return session.Read();
+    }
+
+    static void Attempt(int start)
+    {
+        Console.Write($"  substring({start}):");
+        var result = System.Exception.Catch(Open, start) switch
+        {
+            int id => $"connected {id}",
+            System.Exception error => error.GetType().Name,
+        };
+        Console.WriteLine($" -> {result}");
+    }
+
+    public static void Run()
+    {
+        Console.Write("  local stores:");
+        Locals();
+        Console.WriteLine();
+        Console.Write("  conditional stores:");
+        Conditional(true);
+        Conditional(false);
+        Console.WriteLine();
+        Console.Write("  reads between stores:");
+        ReadBetween(true);
+        ReadBetween(false);
+        Console.WriteLine();
+        Console.Write("  parameter:");
+        Replace(new Stamp(30));
+        Console.WriteLine();
+        Fields(40, true);
+        Fields(50, false);
+        Console.Write("  setters:");
+        Properties();
+        Console.WriteLine();
+        new Construction().Delegate();
+
+        Console.Write("  connections:");
+        {
+            var both = new Connection(60, 61);
+            Console.Write($" held {both.Read()}");
+        }
+        {
+            var single = new Connection(62, -1);
+            Console.Write($" held {single.Read()}");
+        }
+        {
+            var delegated = new Connection(63);
+            Console.Write($" held {delegated.Read()}");
+        }
+        Console.WriteLine();
+        Console.Write("  transfer:");
+        Close(new Connection(70, 71));
+        Console.WriteLine();
+        Attempt(1);
+        Attempt(9);
+    }
+}

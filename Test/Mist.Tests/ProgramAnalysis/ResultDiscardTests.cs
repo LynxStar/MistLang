@@ -103,7 +103,7 @@ public sealed class ResultDiscardTests
         var call = lifetime.Call(make);
         var statement = new ExpressionStatement(call) { IsExplicitDiscard = true };
 
-        Assert.Same(call, Assert.Single(EndedValues.EndingAt(statement)).Value);
+        Assert.Same(call, Assert.Single(EndedValues.EndingAt(new FlowGraphs(), statement)).Value);
     }
 
     private InvocationExpression Call(IMistType type, int offset = 0)

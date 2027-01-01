@@ -157,7 +157,7 @@ public sealed class UsesTableAssignmentValueTests
 
     private BodyView View(Expression assignment, object? taker)
     {
-        return new BodyView(_ => Holder.Owner, Holder.ReadonlyRef, node => ReferenceEquals(node, assignment) ? taker : null, Signatures.Empty, f.Clones());
+        return new BodyView(new FlowGraphs(), _ => Holder.Owner, Holder.ReadonlyRef, node => ReferenceEquals(node, assignment) ? taker : null, Signatures.Empty, f.Clones());
     }
 
     private static RowRefusal[] Refusals(Expression assignment, BodyView view)

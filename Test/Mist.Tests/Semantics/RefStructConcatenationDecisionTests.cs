@@ -85,14 +85,6 @@ public sealed class RefStructConcatenationDecisionTests
     [InlineData("string?", "bool")]
     [InlineData("string?", "Dog")]
     [InlineData("string?", "int", "uint")]
-    [InlineData("Dog[]", "Animal[]")]
-    [InlineData("Dog[]", "Animal[]?")]
-    [InlineData("Dog[][]", "Animal[][]")]
-    [InlineData("Dog[]", "unknown[]")]
-    [InlineData("func<Dog>", "func<Animal>")]
-    [InlineData("func<Animal, int>", "func<Dog, int>")]
-    [InlineData("(Dog[], int)", "(Animal[], int)")]
-    [InlineData("(Derived, int)", "(Point, int)")]
     public void ARefStructsOwnConversionGivesItText(params string[] targets)
     {
         Declare(targets);
@@ -116,7 +108,15 @@ public sealed class RefStructConcatenationDecisionTests
     [InlineData("Point", "Derived")]
     [InlineData("Point?", "Derived")]
     [InlineData("(Derived, int)", "(Shape, int)")]
-    public void ConversionsCSharpCannotRankLeaveTheOperatorRefused(params string[] targets)
+    [InlineData("Dog[]", "Animal[]")]
+    [InlineData("Dog[]", "Animal[]?")]
+    [InlineData("Dog[][]", "Animal[][]")]
+    [InlineData("Dog[]", "unknown[]")]
+    [InlineData("func<Dog>", "func<Animal>")]
+    [InlineData("func<Animal, int>", "func<Dog, int>")]
+    [InlineData("(Dog[], int)", "(Animal[], int)")]
+    [InlineData("(Derived, int)", "(Point, int)")]
+    public void ConversionsWithoutAProvenOrderLeaveTheOperatorRefused(params string[] targets)
     {
         Declare(targets);
 

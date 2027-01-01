@@ -279,11 +279,11 @@ If a type has both an explicit `Drop()` method and implements `IDisposable`, the
 {{#endtab }}
 {{#endtabs }}
 
-### Mist Types Are Not Auto-Droppable
+### Mist Classes That Inherit IDisposable
 
-This automatic recognition applies only to CLR types imported from .NET assemblies. Mist types that implement `IDisposable` are **not** automatically droppable — you must declare an explicit `Drop()` method to make them usable in `with` blocks.
+A `with` calls `IDisposable.Dispose()` on a Mist class that inherits its implementation from a .NET base class. This works through multiple levels of Mist inheritance, such as a subclass of a Mist class derived from `System.IO.MemoryStream`. Present optional values and active union members follow the same rule. An explicit `Drop()` takes precedence even when the object is held as its Mist base class. Any synthesized cleanup for the class's own fields still runs. Inherited disposal applies at the end of `with`. A field of this type alone never causes its container to get a synthesized `Drop()`.
 
-This is intentional. Mist's drop semantics are more expressive than IDisposable (supporting return values, chaining, and substructural disciplines). Automatically conflating `Dispose()` with `Drop()` for Mist types would bypass these design choices. If you want a Mist type to be droppable, declare `Drop()` explicitly — call `Dispose()` from within it if you need both patterns.
+A Mist type that supplies its own `Dispose()` still needs an explicit `Drop()` for `with` to call it. Call `Dispose()` from within `Drop()` to use the same cleanup in both patterns.
 
 ## Discipline Summary
 

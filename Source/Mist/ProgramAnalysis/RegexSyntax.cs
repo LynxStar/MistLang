@@ -10,6 +10,9 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class RegexSyntax
 {
+    public const string Start = "\\A(?:";
+    public const string End = "(?#\n(?#))\\z";
+
     public static string? Error(string body)
     {
         return LiteralValue.Decoded(body) is { } pattern ? ErrorIn(pattern) : null;

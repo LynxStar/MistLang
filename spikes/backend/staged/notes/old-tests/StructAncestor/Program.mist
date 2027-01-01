@@ -1,0 +1,4 @@
+namespace StructAncestor;
+
+public struct Root { public int Count; }
+public struct Leaf : Root { public int Other; }

@@ -1,9 +1,5 @@
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Generated;
 using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -43,9 +39,9 @@ public sealed class PuritySyntaxTests
     [InlineData("intrinsic class C { intrinsic local void M(); }", "LocalModifierModifierNode")]
     public void SourceToAstToPrettyPrinter_PurityModifiersSurviveOnEveryDeclarationThatAdmitsThem(string source, string nodeTypeName)
     {
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var printed = MistPrettyPrinter.Print(first, source);
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "probe.mist");
 
         Assert.Contains(nodeTypeName.StartsWith("Pure", StringComparison.Ordinal) ? "pure" : "local", printed, StringComparison.Ordinal);
         Assert.Contains(Descendants(first), node => node.GetType().Name == nodeTypeName);
@@ -56,7 +52,7 @@ public sealed class PuritySyntaxTests
     [Fact]
     public void SourceToAst_LocalReadonlyIsTwoModifiers()
     {
-        var root = Parse("class C { local readonly int M() { return 1; } }");
+        var root = ParsedSyntax.ParseFileOrFail("class C { local readonly int M() { return 1; } }", "probe.mist");
 
         Assert.Contains(Descendants(root), node => node.GetType().Name == "LocalModifierModifierNode");
         Assert.Contains(Descendants(root), node => node.GetType().Name == "ReadonlyModifierModifierNode");
@@ -71,9 +67,9 @@ public sealed class PuritySyntaxTests
     [InlineData("class C { void M() { Run(local (int a) => a); } }", "LocalLambdaModifierLambdaModifierNode")]
     public void SourceToAstToPrettyPrinter_LambdaModifiersSurvive(string source, string nodeTypeName)
     {
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var printed = MistPrettyPrinter.Print(first, source);
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "probe.mist");
 
         Assert.Contains(nodeTypeName.StartsWith("Pure", StringComparison.Ordinal) ? "pure" : "local", printed, StringComparison.Ordinal);
         Assert.Contains(Descendants(first), node => node.GetType().Name == nodeTypeName);
@@ -97,9 +93,9 @@ public sealed class PuritySyntaxTests
     [InlineData("class C { void M() { var fs = new pure Step[2]; } }", "NamedElementTypeRefElementTypeRefNode", "pure Step")]
     public void SourceToAstToPrettyPrinter_PureBelongsToTheFunctionTypeWhereNoDeclarationCanTakeIt(string source, string nodeTypeName, string spelling)
     {
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var printed = MistPrettyPrinter.Print(first, source);
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "probe.mist");
 
         Assert.Contains(spelling, printed, StringComparison.Ordinal);
         Assert.Contains(Descendants(first), node => node.GetType().Name == nodeTypeName);
@@ -116,25 +112,15 @@ public sealed class PuritySyntaxTests
     [InlineData("class C { pure func<int, int> this[int i] { get { return null; } } }")]
     public void SourceToAstToPrettyPrinter_PureBeforeADeclarationsFunctionTypeIsTheDeclarationsModifier(string source)
     {
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var printed = MistPrettyPrinter.Print(first, source);
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "probe.mist");
 
         Assert.Contains(Descendants(first), node => node.GetType().Name == "PureModifierModifierNode");
         Assert.Contains(Descendants(first), node => node.GetType().Name == "FuncSingleTypeRefSingleTypeRefNode");
         Assert.Equal(1, Occurrences(printed, "pure"));
         Assert.Contains(Descendants(second), node => node.GetType().Name == "PureModifierModifierNode");
         Assert.Equal(Shape(first), Shape(second));
-    }
-
-    private static CompilationUnitNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var text = new SourceText("probe.mist", source);
-        var result = new MistParser().Parse(new MistLexer().Lex(text, diagnostics), diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        return Assert.IsType<CompilationUnitNode>(result.Root);
     }
 
     private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)

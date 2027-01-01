@@ -56,6 +56,9 @@ closing brace: 42} and }}
   [hello, world]
 --- Boolean array ---
   [True, False, True]
+factory 0 1 2 | second row 10 99 12
+labels entry0 entry1 entry2 e n d
+foreach convert 10 -> 20 convert 99 -> 109
 Done!
 --- Method Overloading ---
 >>> int=42
@@ -67,6 +70,7 @@ Add(int): 7
 Add(double): 4
 Clamp(int): 10
 Clamp(double): 1
+Optional overload forwarded=T? direct=int?
 Point(3, 4)
 Point(0, 0)
 #25500
@@ -127,6 +131,7 @@ Passing GuideDog to method accepting Animal:
 Base Animal: Cat (age 8)
 Dog via base chain: Max (age 1)
 GuideDog via base chain: Luna (age 2)
+kennel: prepare base(7) derived(7)
 Done!
 --- Storm Anonymous Groups ---
 x=8
@@ -152,6 +157,10 @@ gbox=GenericBox(42)
 gbox.item=42
 gboxStr=GenericBox(hello)
 gc.item=99
+visits positive/int/string: 1/2/1
+refine: 41#1 -> 42#2 -> 43#3
+swap: 8#1 -> True#1 -> 8#2
+reset: 6/7#1 -> 7/r3#1 -> r3/r2#1 -> r2/r1#2
 === Arity Overloads Sample ===
 --- Mist arity overloads ---
 Wrapper(hello)
@@ -218,6 +227,9 @@ LabeledItem(Label=Widget, Value=99)
 --- Indexers ---
   idx[0]=10 idx[1]=20 idx[2]=30
 IndexerDemo(length=3)
+abstract update: set(10) get next set(17) get 17
+meter 1: initial 4, level 8, total 13
+meters 2: first 13, second 13 -> 99
 === Done! ===
 identity_int=42
 identity_string=hello
@@ -266,7 +278,9 @@ explicit=explicit
   Data: Data(Count=11, Label=item-42)
 --- Mixed init/set properties ---
   MixedProps: MixedProps(ReadOnlyName=immutable, MutableCount=99)
+amount: read next store read read code 9, amount 5
 Done!
+custom Add: 123 (abc), middle label b
 circle=Circle(radius=5) area=25
 rect=Rectangle(width=3, height=4) area=12
 shape1=Circle(radius=5) area=25
@@ -304,6 +318,11 @@ resizable.Scale=3
 14. abstract type with constraint: Widget(42)
 15. struct with constraint: holds a Widget
 16. generic abstract type: transformed=Widget(42), default=Widget(0)
+struct guard: class=15, struct=28
+guarded swap: 15 -> True
+shift: 4 -> 9 -> end, wrapped=end
+related steps: 37 -> 42
+tagged steps: 51 after 2, open after 3
 --- Generic Constraints Done ---
 === FullAccessibilityModel Mist Sample ===
 square: 4 sides, fingerprint 10
@@ -323,6 +342,7 @@ Done!
   37 C = 310.15 K
 --- Explicit cast on derived type ---
   Weight 72.5 as Kelvin: 72.5 K
+  offset literal=11 captured=13
 Done!
 === Default Keyword Sample ===
 --- Primitive Defaults ---
@@ -431,6 +451,14 @@ forCombo2?.GetValue() ?? -1=33
 after x ??= 100: x=100
 after y ??= 200: y=50
 after z ??= 7: z=7
+converted (7, ok) long=True reads=1
+widened long=True payload=3 absent=False value=3
+widened long=False payload=-1 absent=True value=99
+counter=3 boxed=3 empty=True
+amount=[1.5] label=[present]
+amount=[Void] label=[Void]
+invariant 1.5 under fr-FR
+culture restored=True
 Done!
 --- Void Unit Type ---
 void value obtained: Void
@@ -518,6 +546,8 @@ actorId=2
 sourceInt=99
 castToNewtype=99
 castBack=99
+--- Enum pattern: UserId(42) and KnownUser.Admin(42) ---
+uid is KnownUser.Admin=False
 Done!
 === Type Unions Sample ===
 --- Union-typed variables ---
@@ -576,6 +606,11 @@ red-ish color with no blue
 (East,West) => leaving east, heading West
 --- Cross-type tuple (enum + int) ---
 (Warning,429) => rate limited - slow down
+correlated items count=7
+nested row 4
+boxed data length=2 matches three=False
+discard data
+pack x2 pair other
 Done!
 === Tuples Sample ===
 --- Positional tuples ---
@@ -600,6 +635,7 @@ narrowed: Item1=10 Item2=ten
 x=100 y=200 positional=100
 --- Bare type pattern ---
 mystery is a (int, string) tuple
+typed pair 7 seven calls=1
 Done!
 === Struct Inheritance ===
 --- Single-level inheritance ---
@@ -640,6 +676,13 @@ Done!
   origin.Y=88, converted.Y=88
 --- Base operator on derived operands ---
   sum.Value = 7
+base arguments: 4 -> 5 (returned 5)
+copy 6, original 5, tag 9
+two steps 67, count 7
+labels: base 101, inherited 101, direct -1
+index 4, from end True: offset 6, stop 8
+mark 9: sum 15, copy 8, index 5
+bonus 17, clone 0, int 0
 Done!
 === Pattern Matching Sample ===
 --- Type Patterns ---
@@ -657,6 +700,18 @@ Small circle with radius 2
 --- List Patterns ---
 Array has two positive elements
 Array starts with a positive number
+class reads: 0 -> 1, result 5
+explicit read: 0 -> 2, result 2
+first 1, then 1 -> 2, result 4
+abstract result 1, reads 1
+property reads before/after: class 0/1, abstract 0/1
+length reads before/after: Count 0/1, list 0/1
+property: True get True
+list: True length True length index(0) True
+pure discards: property True, one True, two False
+switch: guard get 30
+nested match True, stored 0
+at start True, matched/live: this 5/6, local 5/6
 Done!
 --- Ranges and Indices ---
 --- Index from end ---
@@ -673,6 +728,7 @@ stored=3:20,40
 first=10,last=50
 middle=3:20
 startsWith10=true
+after window write 10 77 30 40 52 | earlier copy 20
 --- Ranges and Indices Done ---
 === Enums Sample ===
 --- Explicit type annotation ---
@@ -756,6 +812,10 @@ startsWith10=true
   (Color)0 = Red
   (Direction)"N" = North
   (Direction)"X" = no match
+cells Ready Busy light=<Go> number=5 status=Ready default=Ready
+payload matches True False True action=start
+comparisons True False True
+member matches True True False
 Done!
 === Enum Readonly Restriction Sample ===
 --- Enum with int base type ---
@@ -830,6 +890,8 @@ narrowed size after Add: 4
 narrowed element at 3: 30
 base list size: 4
 base list element at 0: 10
+readonly direct widened
+writes 1 then 3 original=3 nested=9
 Done!
 === UnknownType Sample (AllFeatures) ===
 --- Unknown local ---
@@ -891,6 +953,8 @@ Done!
   unknown->int failed: void
 --- Compose with ?? ---
   fallback: Default, Unknown
+  breed through union: Beagle, none
+  length 3=True length 2=False cast absent=True
 Done!
 --- Associated Types ---
 --- Single Abstract Type Constraint ---
@@ -984,6 +1048,11 @@ var_w=mist
 [ref-readonly-local] 42
 [ref-forward] 14
 [ref-struct-mutation] Point(3, 0)
+[ref-rebind] first=3, second=4, quotient=3, remainder=2
+[ref-from-end] first=3, last=9
+[ref-alias] store=1/2/2, call=1/3/2, readonly=1/4/4, copy=1/2/1
+[ref-property] x=8, requests=3
+[ref-slot] result=11, caller=11
 --- Ref Parameters Done ---
 --- CLR Ref Interop ---
 [ref-param] old=42, new=100
@@ -991,6 +1060,7 @@ var_w=mist
 [in-param] doubled=14, x=7
 [out-param] success=True, found=42
 [out-param-miss] success=False, missing=0
+[out-initialize] success=True, value=99
 --- CLR Ref Interop Done ---
 Extension Methods Demo
 System.String
@@ -1036,6 +1106,17 @@ sumEmpty=0
 widths=2210
 abstractCountOne=1 describeOne=1 describeZero=0
 emptyPackChain=0 0
+params element casts=1 length=1
+params whole casts=1 length=2
+params bytes=2
+params readers count=2 values=45
+params results count=1 payload=2
+pack ref ordinary=0,1,2
+pack ref context=1,0,2
+pack write=8 x aggregate=8
+pair calls=1,2 sums=0,9 difference=-1 match=True
+union spread calls=1 values=7 seven
+empty pack ref=13 first=1
 === Variadics Done ===
 === ArrayBoundsFlowAnalysis Sample ===
 --- 1. Literal indices on concrete arrays ---
@@ -1340,6 +1421,9 @@ pattern=[0-9]+
 regex_pattern=[a-z]+, matches_abc=True
 --- String Variable with Cast to Regex Parameter ---
 regex_pattern=[A-Z]{2,4}, matches_abc=False
+digits=\d+, search=True, full=False
+multiline=False, commented=True, word=a
+optional regex=a+, text=a+, conversions=1/2
 Done!
 --- Inferred Type ---
 x=7
@@ -1417,6 +1501,7 @@ sum=600
 [da] labels[2]=Label(item-2)
 [da] pair[0]=Label(first)
 [da] pair[1]=Label(second)
+[da] whole=(0,0) fields=(1,2)
 === DisposableDropInterop Demo ===
 --- 1. IDisposable with block ---
   wrote byte, length=1
@@ -1472,6 +1557,10 @@ First word: hello
   new T() with initializer: 13
   default(T) twice: 12 then 7
   constructed: 8 defaulted: 4 default(string): []
+ticket=17 explicit=31
+nested 9 7 fresh=7
+generic defaults [] 0 3
+static item=9 first=9 limit=10 dependent=10
 Done!
 === RefStructs Sample ===
 --- Mist Declared Ref Struct ---
@@ -1507,6 +1596,11 @@ sliced[2]=40
 val=100
 val=200
 val=300
+Numeric choice: int=1, long=2, interpolated=2
+cursor next=10, twice=18, current=9
+window first=5, array=5, base length=2
+window item=5
+window item=8
 === RefStructs Done ===
 === StackOnlyTypes Sample ===
 --- stackalloc Span ---
@@ -1563,6 +1657,9 @@ newtype.Items=0,80
 struct.Items=Idle,0,0
 generic.Items=Idle,0,0
 genericStack.Enum=Active
+stamped sizes: heap=4 stack=4 readonly=4
+stamped sizes: heap=6 stack=6 readonly=6
+stack length=2 calls=1 updated=9 blank 0 0
 === Stampable Types Done ===
 === Drop Semantics Sample ===
 --- 1. Linear: auto-drop at scope exit ---
@@ -1621,6 +1718,53 @@ genericStack.Enum=Active
   Inside with-block, returning early
   AuthToken(early).Drop() called - consumed
   LeaveEarly returned
+--- 13. Relevant: Any reads what a list still holds ---
+  inline: True after 1, released False False
+  stored: True, released False False
+  Standard.List: True, released False False
+  SharedResource(fresh).Drop() called
+  handed over: False
+  SharedResource(made-1).Drop() called
+  SharedResource(made-2).Drop() called
+  made on demand: True
+  query: True 1
+  nested query: True 2, released False False
+  query passing a field: True 1, broken False
+  leaving
+  Seal.Drop() called
+  SharedResource(held-1).Drop() called
+  SharedResource(held-2).Drop() called
+  SharedResource(held-2).Drop() no-op
+  SharedResource(held-1).Drop() no-op
+--- 14. Relevant: what a generic parameter or an indexer receives ---
+  Inspect entered
+  Permit(made).Drop() called
+  Inspect entered
+  Inspect entered
+  both slots still hold theirs
+  Inspect entered
+  Permit(spare).Drop() called
+  Rack read
+  read 1, the slot still holds its own
+  Rack read
+  Permit(kept).Drop() called
+  Rack read
+  Rack written with 2
+  Permit(counted).Drop() called
+  Permit(displaced).Drop() called
+  the setter was never entered: True
+  local stores: drop 2 held 1/3 drop 3 drop 1
+  conditional stores: drop 4 held 5 drop 5 held 5 drop 5
+  reads between stores: read 10 drop 10 read 11 drop 11 read 11 drop 11
+  parameter: drop 30 held 31 drop 31
+  fields fill=True: open 40 open 41 close 40 open 42 close 41 held 42 close 42 drop 45 held 46 drop 46
+  fields fill=False: open 50 open 52 close 50 held 52 close 52 held 56 drop 56
+  setters: drop 1 clear drop 2 drop 3 leave drop 4
+  delegated codes: triple 2/7/1 pair 1/3 made 271 drop 271 triple 3/7/3 pair 3/4 single 3 made 373 drop 373 calls 3
+  connections: open 60 open 61 held 60 close 60 close 61 open 62 single 62 held 62 close 62 open 63 single 63 delegated 63 held 63 close 63
+  transfer: open 70 open 71 closing 70 close 70 close 71
+  substring(1): open 81 suffix bc open 82 close 81 close 82 -> connected 81
+  substring(9): open 89 close 89 -> ArgumentOutOfRangeException
 === Drop Semantics Done ===
 === Substructural Field Discipline Sample ===
 --- 1. Linear container holds linear field ---
@@ -1696,6 +1840,22 @@ genericStack.Enum=Active
 [async-void-value]
   as-value: logged
   async void value=Void
+  selected before wait: 5 7 30 left=35 right=7
+  waiting argument: 5 3 4 left=5 right=0 local=7
+  waiting member: 5 7 3 left=5 right=7 local=3
+  waiting bump boxed=1 constrained=1
+  waiting self=1 stored=1 getter=2
+  stamp inside=17
+  stamp outside=17 getter=18
+  reads around=133 between=445 nested=20 assigned=132
+  readers immediate=2 delayed=3
+  mapped started=1 result=7 calls=1
+  direct callback: 5 got 5
+  after Parallel.For: 5 got 5 4 got 4
+  awaited capture=7
+  selected tasks=7,9
+  awaited int=9
+  awaited other=eight
 === Structured Concurrency Done ===
 === FirstClassFunctions Sample ===
 --- Expression Lambda ---
@@ -1761,6 +1921,10 @@ noted 8
 note: expression body
 note: block body
 voidCall=Void voidBlock=Void
+bound=8 returned=9 rebound=1
+captured self=5 direct=5 caller=5
+static=6 recursive=4 async=11 generic=5
+immediate=7 waiting=42
 === FirstClassFunctions Done ===
 === AsyncDropChaining Sample ===
 --- 1. Func auto-unwrap in sync context ---
@@ -1804,6 +1968,9 @@ voidCall=Void voidBlock=Void
   Countdown(1).Drop() called
   Countdown(0).Drop() called
   long chain completed
+early 5, drop 5, flushed 5, picked 1
+late 1, drop 1, flushed 1, picked 2
+flushed 4, flushed 6, total 20
 === AsyncDropChaining Done ===
 === Structured Context Sample ===
 --- 1. with var x = expr ---
@@ -1893,6 +2060,11 @@ voidCall=Void voidBlock=Void
   second child=parent|second|released=True
   parent after children=parent
   caller after children=generic-required
+  borrowed token=1
+  after loan token=1
+  restored owned token=2
+  drop token=2
+  drop token=1
 === Structured Context Done ===
 --- Ownership ---
 [owned-type-binding] initial=Engine(Rpm=1000, Temp=80)
@@ -1997,6 +2169,12 @@ voidCall=Void voidBlock=Void
 [pattern] moved Page(8) into the branch
 [page] Page(8) released
 [pattern] after the branch
+[garage] car 7 at 1100
+[garage] parked 8 at 1
+[garage] offset sum=7
+[garage] stored 900 drop 900 drop 1
+[garage] stored 700 drop 700 drop 5
+[garage] swap 7 2 1 holding second
 --- Ownership Done ---
 === Anonymous Types Sample ===
 --- Explicit property assignment ---
@@ -2037,6 +2215,9 @@ Outer(9)=10 tripler(3)=9
 f(21)=42
 --- Parameter where ---
 Half(8)=4
+local initial=8
+local shadowed=16
+local restored=9
 --- C# Interop V2 ---
 json=[1,2,3]
 query=?id=42
@@ -2048,6 +2229,10 @@ decoded=Hi
 fileName=mist.exe
 fileExt=.exe
 efConfigured=True
+bucket capacity=3, count=1, index calls=1
+builder length=2, chars=A2
+scores first=2, count=3, empty=0
+filters one=2, two=1, quoted=True
 --- C# Interop V2 Done ---
 === DelegateFuncConversion Sample ===
 positives.Count=3
@@ -2083,6 +2268,7 @@ sum = (6, 7)
 total = 16.25 EUR
 total == 16.25 = True
 lunch != coffee = True
+score + -change = 8, score += change = 14, additions = 2
 === Operator Overloads Done ===
 === Standard Surface ===
 --- Clone on every primitive ---
@@ -2120,6 +2306,7 @@ WhenAll<int>=10 WhenAny<int>=5
 === Inherited Generic Members ===
 IntBox.Get()=42 Extra=7 With(9).Value=9
 Renamed<string>.Get()=r Twice()=r Tag=1 With(s).Value=s
+base write: 12 -> 274, width=3, padded=5, doubled=6
 === Inherited Generic Members Done ===
 === Generic Abstract Members ===
 First(IntHolder)=5 First(Wrapper<string>)=w
@@ -2139,6 +2326,8 @@ target-typed-new=boxed
 Info=wrapper Echo=3
 Derived<int>.Inner.Pick=9
 optional-present=7
+panel sides: Left, Right, left again=True, same type=False
+child panel: parent=23, label=#7
 === Nested Generic Types Done ===
 === Newtype Clones ===
 --- Intrinsic clone ---
@@ -2191,6 +2380,7 @@ tag=copied is-Caption=True is-Subtitle=False
 shelf=own=u own=u 1,u 1,u | own=7 own=7 1,7 1,7 rack=r,2 r,2
 --- Optional newtype to optional source ---
 absent=absent held=GBP,9
+private copy=42 original=10 constructions=1 point=(8, 6)
 === Newtype Clones Done ===
 === Overloaded Indexers ===
 --- String index, int indexer declared first ---
@@ -2203,6 +2393,21 @@ closing=300
 first=120 second=45 drop=75
 --- Generic receiver ---
 title=Mist upper=MIST
+keys single=1 three=3 array=2
+keys leading empty=4 two=7 tuple=3
+keys inherited int=1 string=11
+keys assigned=11 compound=17
+keys element casts=1 length=1
+keys whole casts=1 length=2
+keys readers count=2 values=45
+keys results count=1 payload=2
+ref key returned=2 caller=2
+index order receiver input(1) input(10) set(1,10) receiver input(2) get(2) input(4) set(2,15)
+abstract get(3) set(3,17) get(3) get(1) old=16 new=17 first=15
+from end offset count set(3,6) offset count get(3) set(3,8) offset count get(3) value=8
+ref index address(1) address(2) address(3) value=21
+nested cell=9 by label=12
+inherited entry=12 total=15
 === Optional Type Parameters ===
 Bare(7) = present 7
 Bare("seven") = present seven
@@ -2248,6 +2453,10 @@ stated values: T 5 | R | R | T w | T 4
 clones: present 7 | present 7 | absent copies 1 | absent copies 2
 generic clones: present w | present w | absent copies 1 | present w copies 1 | present w copies 2
 absent: True True | True False | True void
+four layers=42 repeated=7 steps=3
+boxed zero=0 widened=3 absent=-1
+view=text recovered=text
+spread positive 4 [no text] / no text / absent [no text] / ok
 === CallableInference Sample ===
 lambda: 2 | stated: 2
 block body: big
@@ -2280,6 +2489,8 @@ Make<Tag>(hi).Text=hi
 Plus<4>(3)=7
 Blank<int>()=0
 Blank<Point>()=(3, 4)
+nested parcels: getter=13, method=29
+parcel siblings: flag=True, plain=13, via method=True/False
 === Constructor Constraint Signatures Sample ===
 Factory<Widget, int>:    Widget(int 5)
 Factory<Widget, string>: Widget(string w)
@@ -2291,6 +2502,8 @@ Build<Widget, string>:   Widget(string b)
 Sized<Box<int>>:         Box 10
 Factory<Box<string>, string>: Box g
 Spawner<Box<int>>.Spawn: Box 12
+IntPtr vs byte: (Object, regex)
+IntPtr vs long: (Object, regex)
 === Purity Sample ===
 [core] Seeded()=3
 [core] Counted(3, 4)=17
@@ -2345,6 +2558,10 @@ eight levels: 8
 [tuple arms] int-string 7s | pair | width 3 | width 0
 [pack fields] flag True t | some pair | three 1aTrue | width 1
 [narrowed types] two Int32 String 4x | two Boolean Char Truec | width 1 | width 0
+[type arrays] 2 Int32 String | 0
+[wrapped element] Int32 9
+[fixed links] 7 True end
+[spread links] 7 width=2 4 five width=0
 === Sized Sequence Patterns Sample ===
 [is] True False True False
 [switch] three summing to 0 | five of 5 | another length | not an int array
@@ -2357,6 +2574,9 @@ eight levels: 8
 [member] holder of 3 | holder of another length
 [as] five: True, three: False
 [as] pair of three: False, pair of five: True, produced 2
+[match] length item0 slice item3 -> 2
+[miss] length item0
+[shared] length -> 3
 === Resource Transfer Sample ===
 --- 1. Owned parameter released where it was not dropped ---
   DropWhen(early=False) leaving
@@ -2475,6 +2695,18 @@ eight levels: 8
   SeeInstalled sees Token(41)
   Token(41) released
   Token(40) released
+  empty, hold Token(43)
+  Token(43) released
+  leaving with Token(44) and kept
+  Token(44) released
+  Note(42).Drop() released
+  existing=True, last 47, take Token(45) with 47
+  Token(45) released
+  caller after take=47
+  existing=False, last 50, take Token(49) with 50
+  Token(49) released
+  caller after take=50
+  Token(48) released
 === Resource Transfer Done ===
 === CLR Call Contracts ===
 3
@@ -2563,6 +2795,7 @@ after=tape[2+4]
 bare slice, no Slice call
 --- CLR sequences slice through their own Slice ---
 memory=2 segment=3
+memory lengths: literal=1 stored=2 open=3
 === Sliceable Types Done ===
 === Generic Self Receivers ===
 Me=7 Typed=7 Itself=7 Via=7
@@ -2580,12 +2813,15 @@ Box=later
 [parameter] Int32/Int32/Int32 Gadget/Gadget/Gadget
 [class parameter] shelf of Boolean
 [receiver] 3
+[size 3] TypeValues.Cell TypeValues.Grid`1[System.Int32]
+[size 8] TypeValues.Cell TypeValues.Grid`1[System.Int32]
 === CLR Slot Filling ===
 inserts=2 count=0
 keyed=7 has=True
 True
 tally of 1
 oops from mist
+ticket difference=3, closed=True
 === CLR Slot Filling Done ===
 === Result Foundation ===
 success=43
@@ -2730,6 +2966,7 @@ task still owed
 finished=at scope exit
 finished=at await
 outcome discarded
+first success=17 error=unavailable
 === CLR Catch ===
 value=7
 error=InvalidOperationException
@@ -2826,7 +3063,48 @@ countdown-- ticks 210, ends at -1
 property Total = 14, field Calls = 0
 double 4.5, long 9
 byte 255++ -> 0, sbyte -128-- -> 127, ++ushort 7 -> 8
+local: 1 -> 2 (returned 2)
+read then bump: 23, compound: 7
+field: 1 -> 2 (returned 2)
+after redirect: first 12, second 0, active count 0
 === CompoundAssignment Done ===
+assignment: 1/2/2
+ref call: 1/3/2, stored: 1/3/2, saved 3
+closure: 1/4/2, stored: 1/4/2, saved 4
+first True: && 1/True/2, || 1/True/1, switch 1/4/1
+first False: && 1/False/1, || 1/True/2, switch 1/7/2
+ref ||: taken 1/True/2, skipped 1/True/1
+ref &&: taken 1/False/2, skipped 1/False/1
+ref nested: 1/True/2
+for sentinel: tests 120, body 12
+for length: tests 45, body 45
+while: 1/True/2 body 2, 2/True/3 body 3, 3/False/4 exit 4
+for counter: 0/1/1, sized: 3/1 then 3/2/3
+tuple: 56 both, 46 neither
+tuple match: [5] -> 1
+tuple mismatch: [3] -> ArgumentOutOfRangeException
+middle: [12 join(1,bc,2)] -> 3
+middle throws: [1] -> ArgumentOutOfRangeException
+guard taken: [1] -> ArgumentOutOfRangeException
+guard skipped: [12 join(1,False,2)] -> 3
+new initializer: [] -> ArgumentOutOfRangeException
+default initializer: [] -> ArgumentOutOfRangeException
+tuple read: call 1/5/2, cast 1/5/2
+tuple read: ToString 1/p5/2, interpolation 1/p5/2, concatenation 1/p5/2
+index assigned: 1 0
+index moved: 1 3
+element: 1/2/2
+holder changed: 5 0
+field: 0/1/1
+holder restored: 1/7/5
+struct local: 4/5/5, stored: 5/6/6, saved 6
+assignment receiver: 2, local 1, source 1
+return receiver: 2, source 1
+captured: 4/5 then 5/6, bound: 4/5
+this: direct 4/5, saved 5/6
+constructor: 4/5, count 5
+this: argument 5/6, tuple 6/7, twice 7/8/8
+this: copy 9/8, replace 8/2, text 2/3/3
 === FlowFacts Sample ===
 reserve: 3 <= 8
 show: 20
@@ -2861,6 +3139,12 @@ code from regex: SFO
   socket 7 closed
 --- 6. An inferred generic copy keeps its own contents ---
   copy=1 original=99
+  socket 9 opened, in constructor=4/4 changed=14 lender=4
+  socket 9 closed
+  to constructor=5/5 lender=5
+  copies around=5/4/4 between=5/6/6 after read=6/7/7 lender=7
+  getter=1/True pattern=1/True
+  changed line=9 original=1 margin=7
 1
 drop 1
 drop 2
@@ -3015,6 +3299,8 @@ drop 43
   set on the class, read on the class: changed (7)
 --- 8. A struct keeps what its qualified member writes ---
   ticks 1, 2; the struct holds 2
+  default step: returned 5, stored 5
+  through abstracts: ticks 1, 2, count 7, defaults 20, 30
 === Explicit Closing Implementations Done ===
 === Lendable Composites ===
   borrowed optional: the lender holds 510
@@ -3025,6 +3311,14 @@ drop 43
   borrowed tuple: 111, the lender holds 110 and 1 item
   no keyword: the callee bumped its copy to 17, the caller keeps 7
   no keyword: a list of 2 and a field the callee reads as 11
+  abstract spin=11 lender=11
+  optional totals=13/33 caller=33
+  stored visits=10/20 member=11/21 lender=21
+  self loan=11/11 spin=21/21 lender=21
+  local loan=12/12 spin=22 lender=22
+  forwarded sum=74 lender=42 factory=15 fresh=17
+  retained=1/3 spin=12 panels=1/12
+  open class=3/1 struct=11/11 lender=11
 === Lendable Composites Done ===
 === Runtime Dependent Values Sample ===
 --- 1. Sizes: a slot closed with what is provable ---
@@ -3396,6 +3690,25 @@ specialized method with a dependent parameter: 15
 specialized closing: 15, 15, 16, 16
 specialized union closings: 5, 7, False, False
 specialized static local function: 5, 16
+struct snapshots: 4/7 optional 4/9 source 11
+optional private field: 12
+literal and unknown aliases: 6 42
+local function alias: 7 size 5
+id-5 before=7 narrowed=50 through view=51 after=51
+id-8 before=10 after=10
+boxed captured: range=True exact=True any=True
+boxed literal: range=True exact=True any=True
+boxed in range: range=True exact=False any=True
+boxed outside: range=False exact=False any=True
+boxed unrelated: range=False exact=False any=False
+value slot plus argument: 3
+batch: 12 length=5 inherited=5/6/5 stamped=5/5
+bucket totals: 14 15 24 15
+static write: slot replacement -> 21
+static call: slot replacement -> 36
+typed context: slot slot replacement -> 39
+later argument: local 15/15 -> 2 field 15/15 -> 2 ref 15/15 -> 3
+between writes: field 16 -> 16/16 -> 17 ref 3 -> 3/3 -> 5
 === CLR Flags ===
 --- building ---
 two members: ReadOnly, Hidden
@@ -3476,6 +3789,8 @@ loaded: ReadOnly, Hidden, Archive, equal: True
 argument: 70
 compared: True, False
 an enum without [Flags]: 5
+mask ReadWrite=3 equals 3=True contains Read=True exact Read=False
+named bits: Read Write remainder=8 kept=True bit 8=True
 --- a flag no member names ---
 alone: 1073741824
 with two others: 1073741827
@@ -3522,6 +3837,9 @@ object True False False
 object True False False
 object paused
 overload object object object
+point 2 Far same=False
+scores First Second equal=True match=True first=First evaluations=334
+unboxed Idle idle equal=True distinct=True matches=True False
 === EnumTypeArguments Sample ===
 defined True Active
 inferred True Shut
@@ -3619,6 +3937,8 @@ Packed flags: True AllExceptDelete High True
 Group flags: True Execute Low
 Wide flags: True Both True None
 Reserved flags: 8096 Low, High True True High True
+Reading: 2653 True -2 165 True
+Absent reading: delta=True width=True
 === Source List ===
 local 4 7
 captured 6
@@ -3826,6 +4146,11 @@ derived cleanup
  derived end True
   drop rel 114
   drop leaf
+boxed score=12, count=2, newest=32
+cursor score=12
+cursor score=32
+foreach score=12
+foreach score=32
 === Type Reflection ===
 [direct] True
 [inferred] Int32 True

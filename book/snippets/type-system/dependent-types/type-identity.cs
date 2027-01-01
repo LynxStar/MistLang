@@ -1,20 +1,9 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class TypeIdentity
 {
-    public static string AcceptFive(FixedBuffer<Const_5> buf)
+    public static string AcceptFive(FixedBuffer_Of_Runtime_Int32 buf)
     {
-        return System.FormattableString.Invariant($"Accepted FixedBuffer<{buf.GetSize()}>");
-    }
-
-    public TypeIdentity()
-    {
-    }
-
-    public static TypeIdentity __CreateDefault()
-    {
-        return new TypeIdentity();
+        return (("Accepted FixedBuffer<" + MistText.Format(buf.GetSize())) + ">");
     }
 }

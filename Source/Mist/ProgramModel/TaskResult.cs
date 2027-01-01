@@ -11,6 +11,11 @@ namespace Mist.ProgramModel;
 /// </summary>
 internal static class TaskResult
 {
+    public static IMistType Yielded(IMistType returnType, bool isAsync)
+    {
+        return isAsync ? Of(returnType) ?? returnType : returnType;
+    }
+
     public static IMistType? Of(IMistType type)
     {
         return type is ConstructedType { TypeArguments.Count: 1 } constructed && IsTaskDefinition(constructed)

@@ -27,15 +27,23 @@ public sealed class DeclaredTypeFailureBindingTests
     public void DeclaredTypeRefusalSurvivesEveryParameterAndLocalConstruction(string site)
     {
         var f = new BindingFragments();
-        var (local, _) = BindLocal(f, site, "Missing");
+        var local = BindLocal(f, site, "Missing");
 
         Assert.Equal("r", local.Name);
         Assert.True(local.IsFailed);
         Assert.Same(ErrorType.Instance, local.Type);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0298", diagnostic.Number.Value);
-        Assert.Equal("hand-built.mist", diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 19), new LinePosition(1, 20)), diagnostic.Position());
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        var column = site switch
+        {
+            "for" or "with" => 6,
+            "foreach" => 10,
+            "function" => 8,
+            "lambda" => 2,
+            _ => 1,
+        };
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, column), new LinePosition(1, column + "Missing".Length)), diagnostic.Position());
 
         ReportOverload(f, local);
         _ = Assert.Single(f.Diagnostics.ToImmutableArray());
@@ -53,7 +61,7 @@ public sealed class DeclaredTypeFailureBindingTests
     {
         var f = new BindingFragments();
         f.Types.DeclareTopLevelType("Unfinished", ErrorType.Instance);
-        var (local, _) = BindLocal(f, site, "Unfinished");
+        var local = BindLocal(f, site, "Unfinished");
 
         Assert.False(local.IsFailed);
         Assert.Same(ErrorType.Instance, local.Type);
@@ -73,7 +81,7 @@ public sealed class DeclaredTypeFailureBindingTests
     public void AValidDeclaredTypeKeepsItsTypeWithoutFailure(string site)
     {
         var f = new BindingFragments();
-        var (local, _) = BindLocal(f, site, "Int32");
+        var local = BindLocal(f, site, "Int32");
 
         Assert.False(local.IsFailed);
         Assert.Same(f.Built.Type("Int32"), local.Type);
@@ -84,10 +92,10 @@ public sealed class DeclaredTypeFailureBindingTests
     public void UnrelatedEarlierDiagnosticsDoNotMarkTheNextResolutionFailed()
     {
         var f = new BindingFragments();
-        var failed = f.Builder.Resolver.ResolveWithFailure(WrittenType("Missing"), f.Scope);
-        var valid = f.Builder.Resolver.ResolveWithFailure(WrittenType("Int32"), f.Scope);
+        var failed = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.TypeReference("Missing"), f.Scope);
+        var valid = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.TypeReference("Int32"), f.Scope);
         f.Types.DeclareTopLevelType("Unfinished", ErrorType.Instance);
-        var unfinished = f.Builder.Resolver.ResolveWithFailure(WrittenType("Unfinished"), f.Scope);
+        var unfinished = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.TypeReference("Unfinished"), f.Scope);
 
         Assert.True(failed.IsFailed);
         Assert.False(valid.IsFailed);
@@ -99,12 +107,7 @@ public sealed class DeclaredTypeFailureBindingTests
     public void AFailedTypeInsideAConstructedFunctionRetainsItsPositiveEvidence()
     {
         var f = new BindingFragments();
-        var arguments = BindingFragments.TypeArguments("Missing", "Int32");
-        ((TypeReferenceTypeArgumentTypeArgumentNode)arguments.TypeArgument).Type = WrittenType("Missing");
-        var node = new TypeReferenceNode
-        {
-            First = new FuncSingleTypeRefSingleTypeRefNode { TypeArgs = arguments },
-        };
+        var node = ParsedSyntax.TypeReference("func<Missing, Int32>");
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(node, f.Scope);
 
@@ -125,7 +128,7 @@ public sealed class DeclaredTypeFailureBindingTests
         var integer = f.Built.Type("Int32");
         _ = f.Local("result", integer);
         f.Binding.TargetType = f.Built.Interner.GetOrCreateFunctionType([integer], integer);
-        var syntax = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("result")), parameterType);
+        var syntax = ParsedSyntax.Parse($"({parameterType} x) => result", MistParser.WithPositions.ParseLambdaExpression);
 
         var lambda = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
 
@@ -148,19 +151,9 @@ public sealed class DeclaredTypeFailureBindingTests
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
         IMistType target = hasSignature ? f.Built.Interner.GetOrCreateFunctionType([integer], ErrorType.Instance) : ErrorType.Instance;
-        var nested = new LambdaFormExpressionNode
-        {
-            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))),
-        };
-        var lambda = BindingFragments.Lambda(nested, hasSignature ? null : "Int32");
-        LambdaExpressionNode syntax = blockBodied ? new BlockLambdaLambdaExpressionNode
-        {
-            Params = lambda.Params,
-            Body = new BlockNode
-            {
-                Statements = [new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = nested } }],
-            },
-        } : lambda;
+        var parameter = hasSignature ? "x" : "(Int32 x)";
+        var syntax = ParsedSyntax.Parse(blockBodied ? $"{parameter} => {{ return x => x; }}" : $"{parameter} => x => x",
+            MistParser.WithPositions.ParseLambdaExpression);
         f.Binding.ReturnType = integer;
         f.Binding.ReturnTypeIsFailed = !reported;
 
@@ -185,27 +178,18 @@ public sealed class DeclaredTypeFailureBindingTests
         f.Register(f.Built.Type("Array<,>"));
         var error = ErrorType.Instance;
         var integer = f.Built.Type("Int32");
-        var lambda = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
-        var missing = BindingFragments.Expression(BindingFragments.Identifier("missing"));
         if(array)
         {
-            var literal = new ArrayLiteralExpressionPrimaryNode { Elements = new ArrayElementListNode { First = lambda, Expressions = [missing] } };
             using(f.Binding.PushTargetType(f.Builder.Resolver.ConstructArray(error, length: 2), isFailed: true))
             {
-                _ = f.Bind(literal);
+                _ = f.BindPostfix("[x => x, missing]", f.Binding);
             }
         }
         else
         {
-            var sibling = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
-            var literal = new TupleLiteralExpressionPrimaryNode
-            {
-                First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = lambda },
-                Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = sibling },
-            };
             using(f.Binding.PushTargetType(f.Built.Interner.GetOrCreateTupleType([error, integer]), isFailed: true))
             {
-                _ = f.Bind(literal);
+                _ = f.BindPostfix("(x => x, x => x)", f.Binding);
             }
         }
 
@@ -216,15 +200,12 @@ public sealed class DeclaredTypeFailureBindingTests
     public void AReportedAliasTargetSurvivesLaterReferencesWithoutAnotherDiagnostic()
     {
         var f = new BindingFragments();
-        var target = BindingFragments.At<RefinableSingleTypeExprNode>();
-        target.Type = WrittenType("Missing").First;
-        var declaration = BindingFragments.At<TypeAliasDeclarationNode>();
-        declaration.Type = new RefinableTypeExpressionNode { First = target };
+        var declaration = ParsedSyntax.Parse("type Broken = Missing;", MistParser.WithPositions.ParseTypeAliasDeclaration);
         var alias = new TypeAlias("Broken", "Probe", f.Types, null, declaration);
         new TypeAliasBuilder(f.Builder, f.Builder.Resolver).Build(alias);
         f.Register(alias);
 
-        var resolution = f.Builder.Resolver.ResolveWithFailure(WrittenType("Broken"), f.Scope);
+        var resolution = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.TypeReference("Broken"), f.Scope);
 
         Assert.True(resolution.IsFailed);
         Assert.Same(ErrorType.Instance, resolution.Type);
@@ -241,100 +222,47 @@ public sealed class DeclaredTypeFailureBindingTests
         };
         f.Register(alias);
 
-        var resolution = f.Builder.Resolver.ResolveWithFailure(WrittenType("Unfinished"), f.Scope);
+        var resolution = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.TypeReference("Unfinished"), f.Scope);
 
         Assert.False(resolution.IsFailed);
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    private static TypeReferenceNode WrittenType(string name)
+    private static LocalVariable BindLocal(BindingFragments f, string site, string name)
     {
-        var named = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(18);
-        named.Name = BindingFragments.Name(name);
-        return new TypeReferenceNode { First = named };
-    }
-
-    private static (LocalVariable Local, TypeReferenceNode Type) BindLocal(BindingFragments f, string site, string name)
-    {
-        var type = WrittenType(name);
         _ = f.Local("source", f.Built.Type("Int32"));
-        var initializer = BindingFragments.Expression(BindingFragments.Identifier("source"));
-        var body = new BlockNode();
-        var identifier = BindingFragments.Token("r");
         switch(site)
         {
             case "initialized":
-                var declaration = new VariableDeclarationStatementStatementNode
-                {
-                    VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-                    {
-                        Type = type,
-                        Name = identifier,
-                        Initializer = initializer,
-                    },
-                };
-                return (Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(declaration, f.Binding, f.Builder)).Local, type);
-
             case "uninitialized":
-                var uninitialized = new UninitializedVariableStatementStatementNode
-                {
-                    UninitializedVariable = new UninitializedVariableDeclarationNode { Type = type, Name = identifier },
-                };
-                return (Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(uninitialized, f.Binding, f.Builder)).Local, type);
+                var declaration = ParsedSyntax.Statement(site == "initialized" ? $"{name} r = source;" : $"{name} r;");
+                return Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(declaration, f.Binding, f.Builder)).Local;
 
             case "for":
-                var loop = new ForStatementStatementNode
-                {
-                    ForStatement = new ForStatementNode
-                    {
-                        Initializer = new ForInitializerVariableDeclarationForInitializerNode
-                        {
-                            VariableDeclaration = type,
-                            Name = identifier,
-                            Initializer = initializer,
-                        },
-                        Body = body,
-                    },
-                };
+                var loop = ParsedSyntax.Statement($"for ({name} r = source;;) {{ }}");
                 var boundFor = Assert.IsType<ForStatement>(StatementBinder.BindStatement(loop, f.Binding, f.Builder));
-                return (Assert.IsType<LocalDeclarationStatement>(boundFor.Initializer).Local, type);
+                return Assert.IsType<LocalDeclarationStatement>(boundFor.Initializer).Local;
 
             case "with":
-                var with = new WithTypedDeclarationStatementStatementNode
-                {
-                    WithTypedDeclaration = new WithTypedDeclarationStatementNode { Type = type, Name = identifier, Initializer = initializer },
-                };
-                var boundWith = StatementBinder.BindWithDeclaration(body, with, [], f.Binding, f.Builder);
-                return (Assert.IsType<WithBlockStatement>(boundWith).Binding!, type);
+                var with = ParsedSyntax.Statement($"with {name} r = source;");
+                var boundWith = StatementBinder.BindWithDeclaration(ParsedSyntax.Block("{}"), with, [], f.Binding, f.Builder);
+                return Assert.IsType<WithBlockStatement>(boundWith).Binding!;
 
             case "foreach":
-                var each = new ForeachStatementStatementNode
-                {
-                    ForeachStatement = new TypedForeachForeachStatementNode { Type = type, Name = identifier, Collection = initializer, Body = body },
-                };
-                return (Assert.IsType<ForEachStatement>(StatementBinder.BindStatement(each, f.Binding, f.Builder)).Variable, type);
+                var each = ParsedSyntax.Statement($"foreach ({name} r in source) {{ }}");
+                return Assert.IsType<ForEachStatement>(StatementBinder.BindStatement(each, f.Binding, f.Builder)).Variable;
 
             case "function":
-                var function = new LocalFunctionDeclarationNode
-                {
-                    Name = BindingFragments.Token("F"),
-                    ReturnType = BindingFragments.TypeName("Void"),
-                    Parameters = new ParameterListNode { Parameter = new ParameterNode { Type = type, Name = identifier } },
-                    Body = body,
-                };
-                LocalFunctionBinder.Declare([new LocalFunctionDeclarationStatementStatementNode { LocalFunction = function }], f.Binding, f.Builder);
-                var boundFunction = Assert.IsType<LocalFunctionStatement>(LocalFunctionBinder.BindBody(function, f.Binding, f.Builder));
-                return (Assert.Single(boundFunction.Parameters), type);
+                var local = Assert.IsType<LocalFunctionDeclarationStatementStatementNode>(ParsedSyntax.Statement($"Void F({name} r) {{ }}"));
+                LocalFunctionBinder.Declare([local], f.Binding, f.Builder);
+                var boundFunction = Assert.IsType<LocalFunctionStatement>(LocalFunctionBinder.BindBody(local.LocalFunction, f.Binding, f.Builder));
+                return Assert.Single(boundFunction.Parameters);
 
             case "lambda":
-                var lambda = BindingFragments.Lambda(initializer, name);
-                var parameter = ((ParenthesizedLambdaParamsLambdaParameterListNode)lambda.Params).Params!.LambdaParam;
-                var typed = Assert.IsType<TypedLambdaParamLambdaParamNode>(parameter);
-                typed.Type = type;
-                typed.Name = identifier;
+                var lambda = ParsedSyntax.Parse($"({name} r) => source", MistParser.WithPositions.ParseLambdaExpression);
                 var boundLambda = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(lambda, f.Binding, f.Builder));
-                return (Assert.Single(boundLambda.Parameters), type);
+                return Assert.Single(boundLambda.Parameters);
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(site));

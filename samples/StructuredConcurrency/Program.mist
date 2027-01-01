@@ -214,6 +214,8 @@ public class Program
         var logged = Helpers.LogAsync("as-value");
         Console.WriteLine($"  async void value={logged}");
 
+        WaitingCalls.RunDemo();
+
         Console.WriteLine("=== Structured Concurrency Done ===");
     }
 }

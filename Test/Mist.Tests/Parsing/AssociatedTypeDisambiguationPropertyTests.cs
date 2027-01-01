@@ -4,8 +4,8 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -30,11 +30,9 @@ public sealed class DisambiguationTypeScenario
     }
 }
 
+[Trait("Tier", "2")]
 public class AssociatedTypeDisambiguationPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     private static readonly string[] ValidTypeNames =
         ["Enumerator", "Element", "Output", "Key", "Value", "Item", "Result", "State", "Node", "Entry"];
 
@@ -56,25 +54,6 @@ public class AssociatedTypeDisambiguationPropertyTests
                 ValidTypeExprs[typeExprIdx]);
 
         return gen.ToArbitrary();
-    }
-
-    private static CompilationUnitNode? ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            return null;
-        }
-
-        return result.Root as CompilationUnitNode;
     }
 
     private static string BuildAssociatedTypeSlotSource(string name, string constraint)
@@ -118,7 +97,7 @@ public class AssociatedTypeDisambiguationPropertyTests
     public Property AssociatedTypeSlot_ProducesAssociatedTypeSlotDeclarationNode(DisambiguationTypeScenario scenario)
     {
         var source = BuildAssociatedTypeSlotSource(scenario.TypeName, scenario.Constraint);
-        var root = ParseSource(source);
+        var root = ParsedSyntax.TryParseFile(source, "test.mist");
 
         if(root is null)
         {
@@ -144,7 +123,7 @@ public class AssociatedTypeDisambiguationPropertyTests
     public Property TypeAlias_ProducesTypeAliasDeclarationNode(DisambiguationTypeScenario scenario)
     {
         var source = BuildTypeAliasSource(scenario.TypeName, scenario.TypeExpr);
-        var root = ParseSource(source);
+        var root = ParsedSyntax.TryParseFile(source, "test.mist");
 
         if(root is null)
         {
@@ -169,7 +148,7 @@ public class AssociatedTypeDisambiguationPropertyTests
     public Property UnconstrainedSlot_ProducesUnifiedNodeWithNullConstraintClause(DisambiguationTypeScenario scenario)
     {
         var source = BuildUnconstrainedAssociatedTypeSlotSource(scenario.TypeName);
-        var root = ParseSource(source);
+        var root = ParsedSyntax.TryParseFile(source, "test.mist");
 
         if(root is null)
         {
@@ -202,8 +181,8 @@ public class AssociatedTypeDisambiguationPropertyTests
         var slotSource = BuildAssociatedTypeSlotSource(scenario.TypeName, scenario.Constraint);
         var aliasSource = BuildTypeAliasSource(scenario.TypeName, scenario.TypeExpr);
 
-        var slotRoot = ParseSource(slotSource);
-        var aliasRoot = ParseSource(aliasSource);
+        var slotRoot = ParsedSyntax.TryParseFile(slotSource, "test.mist");
+        var aliasRoot = ParsedSyntax.TryParseFile(aliasSource, "test.mist");
 
         if(slotRoot is null)
         {

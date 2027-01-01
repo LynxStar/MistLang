@@ -115,9 +115,8 @@ internal static class ConversionRelation
             return true;
         }
 
-        // The one containment an indeterminate type does have: a value typed by a type parameter is a
-        // value of that same parameter, so an open `T` argument reaches a `T` parameter of the same
-        // declaration. Judged by reference, since two declarations may both name theirs `T`.
+        // A value typed by a type parameter is a value of that same parameter, so an open `T` argument reaches
+        // a `T` parameter of the same declaration. Not judged by name, since two declarations may both use `T`.
         if(from is TypeParameter parameter && (parameter.IsSameParameter(to) || (from is AssociatedType && IsIdentity(from, to))))
         {
             return true;
@@ -140,11 +139,16 @@ internal static class ConversionRelation
             || WidensElementwise(from, to, copying)
             || WidensToUnknownArguments(from, to)
             || WidensToBaseDelegate(from, to)
-            || (from is ConcreteType { IsIntrinsic: true } && from.FullyQualifiedName == WellKnownTypes.Type.FullyQualifiedName
-                && to is ClassType { ClrMetadataName: "System.Reflection.MemberInfo" })
+            || WidensDescriptor(from, to)
             || DropsPurity(from, to)
             || (copying is Copying.Unaided or Copying.Chained && LeavesClone(from, to, copying))
             ;
+    }
+
+    public static bool WidensDescriptor(IMistType from, IMistType to)
+    {
+        return from is ConcreteType { IsIntrinsic: true } && from.FullyQualifiedName == WellKnownTypes.Type.FullyQualifiedName
+            && to is ClassType { ClrMetadataName: "System.Reflection.MemberInfo" };
     }
 
     /// <summary>
@@ -279,7 +283,7 @@ internal static class ConversionRelation
         {
             return left is AssociatedType source && right is AssociatedType target
                 && source.Receiver.IsSameParameter(target.Receiver) && ReferenceEquals(source.Slot, target.Slot)
-                && SameNames(source.Arguments, target.Arguments, anonymousMember);
+                && TypePairs.InOrder(source.Arguments, target.Arguments, same);
         }
 
         if(anonymousMember && ReferenceEquals(left, right))
@@ -304,41 +308,32 @@ internal static class ConversionRelation
         return (left, right) switch
         {
             (ConstructedType leftConstructed, ConstructedType rightConstructed) =>
-                SameName(leftConstructed.Definition, rightConstructed.Definition, anonymousMember)
-                && SameEnclosing(leftConstructed.Enclosing, rightConstructed.Enclosing, anonymousMember)
-                && SameNames(leftConstructed.TypeArguments, rightConstructed.TypeArguments, anonymousMember),
+                same(leftConstructed.Definition, rightConstructed.Definition)
+                && TypePairs.Construction(leftConstructed, rightConstructed, same, TypeIdentity.IsSelfClosed, ownerFirst: true),
             (ITupleType leftTuple, ITupleType rightTuple) =>
-                SameNames(leftTuple.ElementTypes, rightTuple.ElementTypes, anonymousMember),
+                TypePairs.Tuple(leftTuple, rightTuple, same),
             (FunctionType leftFunction, FunctionType rightFunction) when anonymousMember =>
                 leftFunction.IsPure == rightFunction.IsPure
-                && SameName(leftFunction.ReturnType, rightFunction.ReturnType, anonymousMember)
-                && SameNames(leftFunction.ParameterTypes, rightFunction.ParameterTypes, anonymousMember),
+                && TypePairs.Signature(leftFunction, rightFunction, same),
             (UnionType leftUnion, UnionType rightUnion) when anonymousMember =>
-                SameNames(leftUnion.Constituents, rightUnion.Constituents, anonymousMember),
+                TypePairs.InOrder(leftUnion.Constituents, rightUnion.Constituents, same),
             (LiftedType leftLifted, LiftedType rightLifted) when anonymousMember =>
-                leftLifted.Value.Equals(rightLifted.Value) && SameName(leftLifted.Type, rightLifted.Type, anonymousMember),
+                leftLifted.Value.Equals(rightLifted.Value) && same(leftLifted.Type, rightLifted.Type),
             (UnknownValueType leftUnknown, UnknownValueType rightUnknown) when anonymousMember =>
-                SameName(leftUnknown.Domain, rightUnknown.Domain, anonymousMember),
+                same(leftUnknown.Domain, rightUnknown.Domain),
             _ => false,
         };
+
+        bool same(IMistType first, IMistType second)
+        {
+            return SameName(first, second, anonymousMember);
+        }
     }
 
     private static bool SameAnonymousShape(AnonymousType left, AnonymousType right)
     {
         return left.Fields.Count == right.Fields.Count && left.Fields.Zip(right.Fields).All(pair =>
             pair.First.Name == pair.Second.Name && SameName(pair.First.Type, pair.Second.Type, anonymousMember: true));
-    }
-
-    private static bool SameEnclosing(ConstructedType? left, ConstructedType? right, bool anonymousMember)
-    {
-        return left is null || right is null
-            ? TypeIdentity.IsSelfClosed(left ?? right)
-            : SameName(left, right, anonymousMember);
-    }
-
-    private static bool SameNames(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, bool anonymousMember)
-    {
-        return left.Count == right.Count && left.Zip(right).All(pair => SameName(pair.First, pair.Second, anonymousMember));
     }
 
     /// <summary>
@@ -387,15 +382,31 @@ internal static class ConversionRelation
 
     private static bool WidensElementwise(IMistType from, IMistType to, Copying copying)
     {
-        if(from is not ITupleType fromTuple || to is not ITupleType toTuple
-            || fromTuple.ElementTypes.Count != toTuple.ElementTypes.Count)
+        if(from is not ITupleType fromTuple || to is not ITupleType toTuple)
+        {
+            return false;
+        }
+
+        var targets = toTuple.ElementTypes;
+        if(targets is [SpreadType { Operand: TypeParameter { IsPack: true, PackLength: { } length } }]
+            && !fromTuple.ElementTypes.Any(element => element is SpreadType))
+        {
+            if(length != fromTuple.ElementTypes.Count)
+            {
+                return false;
+            }
+
+            targets = PackTupleElements.Positions(targets)!;
+        }
+
+        if(fromTuple.ElementTypes.Count != targets.Count)
         {
             return false;
         }
 
         for(var i = 0; i < fromTuple.ElementTypes.Count; i++)
         {
-            if(!IsWithin(fromTuple.ElementTypes[i], toTuple.ElementTypes[i], copying))
+            if(!IsWithin(fromTuple.ElementTypes[i], targets[i], copying))
             {
                 return false;
             }

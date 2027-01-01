@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -195,6 +196,21 @@ public sealed class UsesTableDestinationReportsTests
         var method = u.Static("Take", u.F.Int32, new Parameter("items", collection) { IsFlattened = true });
 
         SharedAt(UsesFragments.Call(method, null, value), value, collection);
+    }
+
+    [Fact]
+    public void ASelectedElementKeepsItsReportTypeEvenIfTheValueFitsTheCollection()
+    {
+        var collection = u.F.Model.Interner.GetOrCreateConstructedType(u.F.Model.Type("IEnumerable<>"), [u.Top]);
+        u.F.Engine.BaseAbstractTypes.Add(collection);
+        var value = OwnedArgument();
+        var items = new Parameter("items", collection) { IsFlattened = true };
+        var method = u.Static("Take", u.F.Int32, items);
+        var form = new CallForm(true, 1, 0, collection, [new ArgumentMatch(0, items, items, u.Top)]);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method, []),
+            [value], u.F.Int32, method, [collection], form);
+
+        SharedAt(call, value, u.Top);
     }
 
     [Fact]

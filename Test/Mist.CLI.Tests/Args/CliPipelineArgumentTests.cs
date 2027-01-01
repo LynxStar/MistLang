@@ -15,17 +15,19 @@ public sealed class CliPipelineArgumentTests
     }
 
     [Theory]
-    [InlineData("standard")]
-    [InlineData("Standard")]
-    public void StandardIsNamed(string value)
+    [InlineData("standard", "standard")]
+    [InlineData("Standard", "standard")]
+    public void RecognizedPipelineIsNormalized(string value, string expected)
     {
         var result = CliArgumentParser.Parse(["build", "--pipeline", value]);
 
         Assert.Empty(result.Errors);
-        Assert.Equal("standard", result.Arguments!.Pipeline);
+        Assert.Equal(expected, result.Arguments!.Pipeline);
     }
 
     [Theory]
+    [InlineData("staged")]
+    [InlineData("Staged")]
     [InlineData("classic")]
     [InlineData("experimental")]
     public void ARetiredPipelineName_IsRefused(string value)

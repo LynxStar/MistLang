@@ -1,7 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
@@ -13,22 +12,20 @@ public class Program
         values[3] = 9;
         values[4] = 4;
         int sum = 0;
-        foreach (int v in values)
         {
-            if (v > 5)
+            int[] t6 = values;
+            int t7 = t6.Length;
+            int index = 0;
+            while ((index < t7))
             {
-                sum = sum + v;
+                int v = t6[index];
+                if ((v > 5))
+                {
+                    sum = (sum + v);
+                }
+                index = (index + 1);
             }
         }
-        System.Console.WriteLine(System.FormattableString.Invariant($"Sum of values > 5: {sum}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(("Sum of values > 5: " + MistText.Format(sum)));
     }
 }

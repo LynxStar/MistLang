@@ -1,52 +1,40 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Pair
-{
-    public int X;
-    public int Y;
-
-    public Pair(int x, int y)
-    {
-        this.X = default(int);
-        this.Y = default(int);
-        this.X = x;
-        this.Y = y;
-    }
-
-    public void SetX(int x)
-    {
-        this.X = x;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Pair({this.X}, {this.Y})");
-    }
-}
-
 public class Program
 {
     public static void MutateBorrowed(Pair p)
     {
         p.SetX(999);
-        System.Console.WriteLine($"mutated={p.Describe()}");
+        Console.WriteLine(("mutated=" + p.Describe()));
     }
-
     public static void Main()
     {
         Pair p = new Pair(1, 2);
-        MutateBorrowed(p);
-        System.Console.WriteLine($"owner after={p.Describe()}");
+        Program.MutateBorrowed(p);
+        Console.WriteLine(("owner after=" + p.Describe()));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Pair
+{
+    public int X;
+    public int Y;
+    public Pair(int x, int y)
     {
+        this.X = x;
+        this.Y = y;
     }
-
-    public static Program __CreateDefault()
+    public void SetX(int x)
     {
-        return new Program();
+        this.X = x;
+    }
+    public string Describe()
+    {
+        string t2 = MistText.Format(this.X);
+        string t4 = MistText.Format(this.Y);
+        return (((("Pair(" + t2) + ", ") + t4) + ")");
     }
 }

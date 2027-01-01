@@ -1,35 +1,26 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class DatabaseConnection
-{
-    public string ConnectionString;
-    public int Timeout;
-
-    public DatabaseConnection(string connStr, int timeout)
-    {
-        this.ConnectionString = "";
-        this.Timeout = default(int);
-        this.ConnectionString = connStr;
-        this.Timeout = timeout;
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         DatabaseConnection db = new DatabaseConnection("Server=localhost", 30);
-        System.Console.WriteLine(System.FormattableString.Invariant($"conn={db.ConnectionString} timeout={db.Timeout}"));
+        string t1 = db.ConnectionString;
+        string t3 = MistText.Format(db.Timeout);
+        Console.WriteLine(((("conn=" + t1) + " timeout=") + t3));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class DatabaseConnection
+{
+    public string ConnectionString;
+    public int Timeout;
+    public DatabaseConnection(string connStr, int timeout)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        this.ConnectionString = connStr;
+        this.Timeout = timeout;
     }
 }

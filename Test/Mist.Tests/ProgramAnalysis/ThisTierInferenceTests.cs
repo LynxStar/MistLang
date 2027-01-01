@@ -99,7 +99,7 @@ public sealed class ThisTierInferenceTests
         var field = s.U.V;
         var target = throughThis ? Access(Self(Cell), field) : (Expression)new FieldReferenceExpression(HandBuiltModel.Node(), field);
         var bump = new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, HandBuiltModel.Literal(field.Type, 1L), field.Type, null, IncrementForm.None);
-        var view = new BodyView(_ => Holder.Owner, Holder.Borrowed, _ => null, Signatures.Empty, s.Clones());
+        var view = new BodyView(new FlowGraphs(), _ => Holder.Owner, Holder.Borrowed, _ => null, Signatures.Empty, s.Clones());
         var read = UsesTable.Of(new FlowStep(FlowStepKind.Run, bump), view);
         var write = UsesTable.Of(new FlowStep(FlowStepKind.Evaluate, bump), view);
         var place = BodyView.ThisPlace.Field(field);

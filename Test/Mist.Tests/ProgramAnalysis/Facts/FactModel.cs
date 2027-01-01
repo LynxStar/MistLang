@@ -1,18 +1,20 @@
 using System.Numerics;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.Tests.Helpers;
 using Comparison = Mist.ProgramAnalysis.Facts.Fact;
 
 namespace Mist.Tests.ProgramAnalysis.Facts;
 
-internal sealed class FactModel
+internal sealed class FactModel(FactValues? values = null)
 {
+    private readonly FactValues symbols = values ?? new();
     public HandBuiltRefinements Expressions { get; } = new();
     public static readonly Budget Limit = new(Budget.Default.DerivedFacts);
 
-    public Value Value(string name)
+    public Value Value(string name, IMistType? type = null)
     {
-        return new Value(Expressions.Int, name, HandBuiltModel.Node());
+        return symbols.Create(type ?? Expressions.Int, name, HandBuiltModel.Node());
     }
 
     public static Term Term(long constant, params (Value Value, long Coefficient)[] coefficients)

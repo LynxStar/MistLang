@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -407,7 +409,7 @@ public sealed partial class CloneSlotPurityTests
             new(New(argument), null, MistAssembly.Synthetic, null),
         ];
         var findings = Judge([f.Clonable, box, derived], invocation, () =>
-            CloneDispatch.OfBodies(bodies, body => body.ScopedNodes(), [closing], []));
+            CloneDispatch.OfBodies(new FlowGraphs(), bodies, body => body.ScopedNodes(), [closing], []));
 
         AssertClonePurity(findings, impureReceiver && !writes);
     }
@@ -491,7 +493,7 @@ public sealed partial class CloneSlotPurityTests
             new(Default(holder, derived), null, MistAssembly.Synthetic, null),
         ];
         var findings = Judge([f.Clonable, box, derived], invocation, () =>
-            CloneDispatch.OfBodies(bodies, body => body.ScopedNodes(), [closing], []));
+            CloneDispatch.OfBodies(new FlowGraphs(), bodies, body => body.ScopedNodes(), [closing], []));
 
         AssertClonePurity(findings, impure);
     }
@@ -596,14 +598,14 @@ public sealed partial class CloneSlotPurityTests
     private Finding[] Judge(MistType[] types, MemberClosing[] closings, (object Node, Scope? Scope)[] nodes, InvocationExpression invocation,
         IReadOnlyDictionary<object, PropertyAccessor>? accessors = null)
     {
-        return Judge(types, invocation, () => CloneDispatch.Of(nodes, closings, accessors, candidates: types.OfType<ConcreteType>()));
+        return Judge(types, invocation, () => CloneDispatch.Of(CloneDerivation.Empty, nodes, closings, accessors, candidates: types.OfType<ConcreteType>()));
     }
 
     private Finding[] Judge(MistType[] types, InvocationExpression invocation, Func<ImmutableDictionary<ConcreteType, CloneDispatch.Evidence>> dispatch)
     {
         var program = new AnalysisScope(types, [], [], []) { DerivedCloneDispatch = new(dispatch) };
-        var inference = new PurityInference(program, f.Model.Interner);
+        var inference = new PurityInference(new FlowGraphs(), program, f.Model.Interner);
         return [.. PurityJudge.Judge(invocation, ScopeKind.Pure, ScopeDescription.Of(ScopeKind.Pure, null),
-            new Origins(invocation, null, ScopeKind.Pure), inference.Of, inference.RefusingCloneImplementation)];
+            new Origins(new FlowGraphs(), invocation, null, ScopeKind.Pure), inference.Of, inference.RefusingCloneImplementation)];
     }
 }

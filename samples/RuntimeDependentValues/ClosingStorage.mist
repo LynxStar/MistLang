@@ -1,0 +1,112 @@
+using Standard;
+
+namespace RuntimeDependentValues;
+
+type SmallSize = int > 1 and < 5;
+
+public class Label<T, N:ZeroOrPositiveInt>
+{
+    public T Item;
+
+    public Label(T item) { Item = item; }
+    public int Size() { return N; }
+
+    public string Encode()
+    {
+        var encoded = System.Text.Json.JsonEncodedText.Encode($"{Item}-{N}");
+        return encoded.ToString() ?? "none";
+    }
+}
+
+public readonly class Serial
+{
+    private int number;
+
+    public Serial(int number) { this.number = number; }
+    public int Read() { return number; }
+}
+
+public type SerialNumber = new Serial;
+
+public class ClosingStorage
+{
+    public static void Show()
+    {
+        Copies();
+        Aliases();
+        Narrow(5);
+        Narrow(8);
+        Boxed(3);
+        ClosingConstruction.Show(5);
+        ArrayReplacements.Show(15);
+    }
+
+    private static void Copies()
+    {
+        var original = new GridCell<4> { count = 7 };
+        GridCell<unknown> saved = original;
+        original.count = 9;
+        GridCell<unknown>? held = original;
+        original.count = 11;
+        if (held is GridCell<unknown> copy)
+        {
+            Console.WriteLine($"struct snapshots: {saved.Size()}/{saved.count} optional {copy.Size()}/{copy.count} source {original.count}");
+        }
+
+        SerialNumber? named = (SerialNumber)new Serial(12);
+        Serial? restored = named;
+        Console.WriteLine($"optional private field: {restored?.Read() ?? 0}");
+    }
+
+    private static void Write(Label<int, unknown> label)
+    {
+        label.Item += label.Size();
+    }
+
+    private static void Aliases()
+    {
+        var literal = new Label<int, 5>(1);
+        Label<int, unknown> alias = literal;
+        Write(alias);
+        var throughLiteral = literal.Item;
+        literal.Item = 42;
+        Console.WriteLine($"literal and unknown aliases: {throughLiteral} {alias.Item}");
+
+        var ring = new GridRing<5>();
+        GridRing<unknown> Widen() { return ring; }
+        var captured = Widen();
+        captured.count = captured.Size() + 2;
+        Console.WriteLine($"local function alias: {ring.count} size {captured.Size()}");
+    }
+
+    private static void Narrow(ZeroOrPositiveInt n)
+    {
+        var label = new Label<int, n>(2);
+        Write(label);
+        Label<int, unknown> view = label;
+        var encoded = new Label<string, n>("id").Encode();
+        Console.Write($"{encoded} before={label.Item}");
+        if (view is Label<int, 5> five)
+        {
+            five.Item = 50;
+            Console.Write($" narrowed={label.Item}");
+            view.Item = 51;
+            Console.Write($" through view={five.Item}");
+        }
+        Console.WriteLine($" after={label.Item}");
+    }
+
+    private static void Boxed(SmallSize n)
+    {
+        Test("captured", 2, new Cell<n>());
+        Test("literal", 2, new Cell<3>());
+        Test("in range", 2, new Cell<4>());
+        Test("outside", 2, new Cell<7>());
+        Test("unrelated", 2, "other");
+    }
+
+    private static void Test(string source, SmallSize size, unknown boxed)
+    {
+        Console.WriteLine($"boxed {source}: range={boxed is Cell<size>} exact={boxed is Cell<3>} any={boxed is Cell<unknown>}");
+    }
+}

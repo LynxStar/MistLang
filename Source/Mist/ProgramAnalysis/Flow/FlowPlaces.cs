@@ -1,0 +1,293 @@
+using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Flow;
+
+internal sealed partial class FlowContent
+{
+    private readonly Dictionary<Expression, FlowPlace> places = new(ReferenceEqualityComparer.Instance);
+
+    public FlowPlace PlaceOf(Expression expression)
+    {
+        if(!places.TryGetValue(expression, out var place))
+        {
+            place = DescribePlace(expression, Close(expression.Type));
+            places.Add(expression, place);
+        }
+
+        return place;
+    }
+
+    private FlowPlace DescribePlace(Expression site, IMistType type)
+    {
+        var path = SourcePlace.Of(site);
+        switch(path)
+        {
+            case { Recovery: true }:
+                return PlaceConstruction.Create(site, new(RootKind.Recovery, site, type), type, Acquisition.Recovery);
+
+            case { Local: { } variable, Site: LocalReferenceExpression local }:
+                var storage = LocalSlot(local, variable);
+                if(variable.IsRef || (variable.Parameter is { } parameter && Declared(parameter) != InputMode.Value))
+                {
+                    storage = storage.Dereference(variable.IsReadonly || (variable.Parameter is { } declared && Declared(declared) == InputMode.Readonly));
+                }
+
+                return local.IsNarrowed ? storage.Project(new(HopKind.Payload, site, type) { Conditional = true }, Acquisition.Direct)
+                    with
+                { IsReadonlyReference = storage.IsReadonlyReference } : storage;
+
+            case { Site: TypeReferenceExpression, Declaration: TypeParameter { IsDependent: true } parameterType }:
+                return PlaceConstruction.Create(site, new(RootKind.TypeArgument, parameterType, type), type, Acquisition.Copy);
+
+            case { Self: true }:
+                return PlaceConstruction.Create(site, new(RootKind.Self, site, type), type, Acquisition.Direct);
+
+            case { Backing: { } backing }:
+                return MemberPlace(site, type, backing, null, backing.DeclaringType, backing: true);
+
+            case { Member: { } member }:
+                var (receiver, owner) = site switch
+                {
+                    FieldReferenceExpression field => (field.Through?.Receiver, field.ImplicitReceiver ?? field.Field.DeclaringType),
+                    PropertyReferenceExpression property => (property.Through?.Receiver, property.ImplicitReceiver ?? property.Property.DeclaringType),
+                    MemberAccessExpression { Member: FieldResult field } => (path.Receiver, field.DeclaringType),
+                    MemberAccessExpression { Member: PropertyResult property } => (path.Receiver, property.DeclaringType),
+                    _ => default,
+                };
+                return MemberPlace(site, type, member, receiver, owner);
+
+            case { Extension: { } extension }:
+                return MemberPlace(site, type, extension, path.Receiver, null);
+
+            case { Index: { } index }:
+                return IndexPlace(index, type);
+
+            case { ReturnsRef: true, Signature: { } signature }:
+                return (PlaceConstruction.Create(site, new(RootKind.Returned, site, type), type, Acquisition.Returned) with
+                {
+                    Member = signature,
+                    Parts = [new(site, PartUse.Storage)],
+                }).Dereference(signature.Modifiers.ReturnsReadonlyRef);
+        }
+
+        switch(site)
+        {
+            case SwitchExpression selection:
+                return PlaceConstruction.Create(site, new(RootKind.Evaluated, site, type), type, Acquisition.Selection) with
+                {
+                    Parts = [new(selection.Scrutinee, PartUse.Subject)],
+                    Alternatives = [.. selection.Arms.Select(arm => new PlaceAlternative(PlaceOf(arm.Result), arm))],
+                };
+
+            case CoalesceExpression coalesce:
+                var present = PlaceOf(coalesce.Left);
+                return PlaceConstruction.Create(site, new(RootKind.Evaluated, site, type), type, Acquisition.Selection) with
+                {
+                    Parts = [new(coalesce.Left, PartUse.Subject)],
+                    Alternatives =
+                    [
+                        new(present.Project(new(HopKind.Payload, coalesce.Left, type) { Conditional = true }, present.Access), Present: true),
+                        new(PlaceOf(coalesce.Right), Present: false),
+                    ],
+                };
+
+            case ImplicitConversionExpression conversion:
+                var source = PlaceOf(conversion.Operand);
+                var identity = conversion is { Operator: null, AmbiguousOperators.Count: 0 } && Assignability.Identical(source.Type, type);
+                return source.Project(new(HopKind.Conversion, conversion, type, conversion.Operator)
+                {
+                    Parts = [new(conversion.Operand, identity ? PartUse.Storage : PartUse.Value)],
+                }, identity ? source.Access : Acquisition.Copy);
+
+            case AsExpression view:
+                return View(site, type, view.Operand, HopKind.Conversion);
+            case CastExpression cast:
+                return View(site, type, cast.Operand, HopKind.Conversion);
+            case ResultIdentityExpression result:
+                return View(site, type, result.Operand, HopKind.Result);
+            case ResultPropagationExpression propagation:
+                return View(site, type, propagation.Operand, HopKind.Result);
+            case ResultConstructionExpression construction:
+                return View(site, type, construction.Payload, HopKind.Result);
+            case ElementReadExpression { OwnershipSource: { } origin }:
+                return View(site, type, origin, HopKind.Element);
+            case SpreadExpression spread:
+                return View(site, type, spread.Operand, HopKind.Spread);
+            case SpreadSourceExpression capture:
+                return View(site, type, capture.Operand, HopKind.Spread);
+            case SpreadSourceReadExpression read:
+                return PlaceConstruction.Create(site, new(RootKind.Capture, read.Source, type), type, Acquisition.Copy);
+            case ArrayLiteralExpression or ArrayCreationExpression or StackallocExpression or NewExpression or CloneExpression:
+                return PlaceConstruction.Create(site, new(RootKind.Fresh, site, type), type, Acquisition.Copy);
+            default:
+                return PlaceConstruction.Create(site, new(RootKind.Evaluated, site, type), type, Acquisition.Copy);
+        }
+    }
+
+    private FlowPlace View(Expression site, IMistType type, Expression source, HopKind kind)
+    {
+        return PlaceOf(source).Project(new(kind, site, type) { Parts = [new(source, PartUse.Value)] }, Acquisition.Copy);
+    }
+
+    private FlowPlace LocalSlot(object site, LocalVariable variable)
+    {
+        var type = Close(variable.Type);
+        var kind = variable switch
+        {
+            SlotCapture => RootKind.Capture,
+            { Parameter: not null } => RootKind.Parameter,
+            { IsContextBound: true } => RootKind.Context,
+            _ => RootKind.Local,
+        };
+        return PlaceConstruction.Create(site, new(kind, (object?)variable.Parameter ?? variable, type, variable), type, Acquisition.Direct);
+    }
+
+    private FlowPlace MemberPlace(Expression site, IMistType type, object member, Expression? receiver, IMistType? owner, bool backing = false)
+    {
+        var modifiers = member is Field field ? field.Modifiers : ((Property)member).Modifiers;
+        var isStatic = modifiers.IsStatic && site is not ExtensionPropertyAccessExpression;
+        var conditional = site is MemberAccessExpression { IsConditional: true };
+        FlowPlace holder;
+        ImmutableArray<PlacePart> parts = [];
+        if(isStatic || receiver is null)
+        {
+            var declared = receiver switch
+            {
+                TypeReferenceExpression reference => reference.ReferencedType,
+                MemberAccessExpression { Member: TypeResult nested } => nested.Type,
+                _ => owner ?? type,
+            };
+            var rootType = declared is MemberType named && closing.EnclosingInstantiation(named, interner) is { } closed
+                ? closed : Close(declared);
+            var kind = isStatic ? RootKind.Static : RootKind.Self;
+            holder = PlaceConstruction.Create(site, new(kind, isStatic ? member : rootType, rootType), rootType, Acquisition.Direct);
+        }
+        else
+        {
+            holder = PlaceOf(receiver);
+            if(conditional && OptionalUnion.InnerType(holder.Type) is { } payload)
+            {
+                holder = holder.Project(new(HopKind.Payload, receiver, payload) { Conditional = true }, holder.Access);
+            }
+
+            var byAddress = holder.ReceiverByAddress;
+            parts = [new(receiver, byAddress ? PartUse.Storage : PartUse.Value)];
+            if(!byAddress)
+            {
+                holder = holder.Project(new(HopKind.Object, receiver, holder.Type) { Conditional = conditional }, Acquisition.Direct);
+            }
+        }
+
+        var hop = new PlaceHop(HopKind.Field, site, type, member) { Parts = parts, Conditional = conditional };
+        if(member is Field selected)
+        {
+            if(TupleField(holder.Type, selected) is { } projection)
+            {
+                hop = hop with { Kind = HopKind.Tuple, Position = projection.Index, Member = projection.Field };
+            }
+            else if(selected is { StorageSource: { } aggregate, StorageElementIndex: { } component })
+            {
+                holder = holder.Project(hop with { Member = aggregate, Type = Close(aggregate.Type) }, Acquisition.Direct);
+                hop = hop with { Kind = HopKind.Pack, Position = component, Parts = [] };
+            }
+
+            var location = holder.Project(hop, Acquisition.Direct);
+            return modifiers.IsRef ? location.Dereference(modifiers.ReturnsReadonlyRef) : location;
+        }
+
+        if(member is Property { StorageSource: { } source, StorageElementIndex: { } index })
+        {
+            holder = holder.Project(hop with { Kind = HopKind.Backing, Member = source, Type = Close(source.Type) }, Acquisition.Backing);
+            return holder.Project(hop with { Kind = HopKind.Pack, Position = index, Parts = [] }, Acquisition.Backing);
+        }
+
+        if(member is Property { ProjectedParameter: { } slot })
+        {
+            return holder.Project(hop with { Kind = HopKind.Pack, Member = slot }, Acquisition.Copy);
+        }
+
+        if(backing || (Stored(member) && !modifiers.IsRef))
+        {
+            return holder.Project(hop with { Kind = HopKind.Backing }, Acquisition.Backing);
+        }
+
+        var endpoint = holder.Project(hop with { Kind = HopKind.Accessor }, modifiers.IsRef ? Acquisition.Returned : Acquisition.Accessor);
+        return modifiers.IsRef ? endpoint.Dereference(modifiers.ReturnsReadonlyRef) : endpoint;
+    }
+
+    public static (int Index, Field Field)? TupleField(IMistType holder, Field selected)
+    {
+        return SourcePlace.TupleField(holder, selected);
+    }
+
+    private FlowPlace IndexPlace(IndexExpression index, IMistType type)
+    {
+        var holder = PlaceOf(index.Receiver);
+        var accessor = new IndexCalls(index).Indexer;
+        var slice = index.Slice is not null || (index.ParameterTypes is null && Indexability.IsRange(index.Index.Type));
+        var offset = index.Arguments is [var single] ? PlaceIndex.Of(single) : (PlaceIndex?)null;
+        var kind = slice ? HopKind.Slice : accessor is null ? HopKind.Element : HopKind.Accessor;
+        var hop = new PlaceHop(kind, index, type, (object?)index.Slice?.Method ?? accessor)
+        {
+            Parts = [new(index.Receiver, accessor is not null && OwnedTypes.IsValueHolder(holder.Type) ? PartUse.Storage : PartUse.Value),
+                .. index.Operands.Select(argument => new PlacePart(argument, PartUse.Index))],
+            FromEnd = index.FromEnd is not null || offset?.FromEnd == true,
+            ConstantIndex = offset?.Constant,
+        };
+        if(accessor is { Modifiers.IsRef: true })
+        {
+            return holder.Project(hop, Acquisition.Returned).Dereference(accessor.Modifiers.ReturnsReadonlyRef);
+        }
+
+        var acquisition = accessor is not null ? Acquisition.Accessor : !slice && SourcePlace.HoldsElements(holder.Type) ? Acquisition.Direct : Acquisition.Copy;
+        return holder.Project(hop, acquisition);
+    }
+}
+
+internal static class PlaceConstruction
+{
+    public static FlowPlace Create(object site, PlaceRoot root, IMistType type, Acquisition access)
+    {
+        var address = OwnedTypes.IsValueHolder(type);
+        return new FlowPlace(site, root, type, access)
+        {
+            ReceiverByAddress = address,
+            PayloadByAddress = OptionalUnion.InnerType(type) is { } payload && OwnedTypes.IsValueHolder(payload),
+            RootFixed = FixedRoot(root.Kind, address),
+        };
+    }
+
+    public static bool FixedRoot(RootKind kind, bool byAddress = false)
+    {
+        return kind == RootKind.TypeArgument || (kind == RootKind.Self && !byAddress);
+    }
+
+    public static FlowPlace Project(this FlowPlace place, PlaceHop hop, Acquisition access)
+    {
+        return Create(hop.Site, place.Root, hop.Type, access) with
+        {
+            Hops = place.Hops.Add(hop),
+            Parts = hop.Parts,
+            Member = hop.Member,
+        };
+    }
+
+    public static FlowPlace Dereference(this FlowPlace place, bool readOnly)
+    {
+        return place with
+        {
+            Hops = place.Hops.Add(new PlaceHop(HopKind.Dereference, place.Site, place.Type, place.Member)),
+            IsReadonlyReference = readOnly,
+        };
+    }
+}

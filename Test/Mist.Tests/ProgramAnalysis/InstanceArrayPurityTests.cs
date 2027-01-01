@@ -108,8 +108,8 @@ public sealed class InstanceArrayPurityTests
         unit.Types.Add(buffer);
         assembly.CompilationUnits.Add(unit);
 
-        using var entered = FlowGraphs.Enter(model.Model);
-        var findings = model.Analyze(new PurityAnalyzer(), SourceBodies.Of(model.Model).ToList(), [buffer]);
+        var graphs = new FlowGraphs(model.Model);
+        var findings = model.Analyze(new PurityAnalyzer(), SourceBodies.Of(model.Model).ToList(), [buffer], graphs: graphs);
         string[] expected = admitted ? [] : ["MIST0137", "MIST0138"];
         Assert.Equal(expected, findings.Select(finding => finding.Number.Value).Order(StringComparer.Ordinal));
     }

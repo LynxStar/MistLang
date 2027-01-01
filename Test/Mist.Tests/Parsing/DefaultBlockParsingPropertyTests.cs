@@ -7,14 +7,13 @@ using FsCheck;
 using FsCheck.Fluent;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class DefaultBlockParsingPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     private static readonly string[] FieldNames =
         ["alpha", "beta", "gamma", "delta", "epsilon"];
 
@@ -113,10 +112,7 @@ public class DefaultBlockParsingPropertyTests
 
     private static CompilationUnitNode? ParseSource(string source, out bool hasErrors)
     {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(source, "test.mist");
 
         hasErrors = bag.ToImmutableArray()
             .Any(d => d.Severity == DiagnosticSeverity.Error);

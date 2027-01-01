@@ -9,11 +9,10 @@ namespace Mist.CLI.Tests.Output;
 [Trait("Tier", "4")]
 public sealed class CommandOutputSeamTests
 {
-    [Theory]
-    [InlineData("run")]
-    [InlineData("test")]
-    public void CompileOutputCompletesBeforeChildAndPreservesChildStreamsAndExit(string command)
+    [Fact]
+    public void CompileOutputCompletesBeforeChildAndPreservesChildStreamsAndExit()
     {
+        const string command = "run";
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
         var output = new DiagnosticOutput(stderr, DiagnosticFormat.Json, command: command);

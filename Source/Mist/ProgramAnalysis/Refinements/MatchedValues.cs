@@ -1,5 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -8,9 +9,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
-/// <see cref="Covered"/> refuses nothing C# would run, so an enum has no domain there: its arms are emitted
-/// as equality guards, which C# never judges. <see cref="Admits"/> asks what values exist, so there an enum
-/// is its variants.
+/// <see cref="Covered"/> refuses nothing C# would run, so an enum other than a flags enum has no domain there: its
+/// arms are emitted as equality guards, which C# never judges. <see cref="Admits"/> asks what values exist, so there
+/// an enum is its variants.
 /// </summary>
 internal static class MatchedValues
 {
@@ -36,9 +37,9 @@ internal static class MatchedValues
         return space.IsSubsetOf(reached, covered);
     }
 
-    public static bool IsEmpty(Pattern pattern, IMistType input)
+    public static bool IsEmpty(Pattern pattern, IMistType input, IEmittedConversions? refusing = null)
     {
-        return MatchedSpaces.Of(input) is { } space && space.Read(pattern) is { } values && space.IsEmpty(values);
+        return MatchedSpaces.Of(input, refusing) is { } space && space.Read(pattern) is { } values && space.IsEmpty(values);
     }
 
     public static Admitted? Domain(IMistType input)

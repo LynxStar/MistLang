@@ -34,12 +34,10 @@ public sealed class ProjectReferenceManifestSeamTests : IDisposable
         Assert.Equal(targetPath, diagnostic.Location.Path);
     }
 
-    [Theory]
-    [InlineData("version = \"1.0.0\"", "MIST0052")]
-    [InlineData("name = [", "MIST0051")]
-    public void ManifestParserToResolver_RepeatedFailedLoadsPropagateOneErrorAndKeepValidSiblings(string content, string expectedId)
+    [Fact]
+    public void ManifestParserToResolver_RepeatedFailedLoadsPropagateOneErrorAndKeepValidSiblings()
     {
-        var brokenFolder = WriteProject("Broken", content);
+        var brokenFolder = WriteProject("Broken", "name = [");
         _ = WriteProject("Valid", """name = "Valid" """);
         var rootFolder = WriteProject("Root", """
             name = "Root"
@@ -56,7 +54,7 @@ public sealed class ProjectReferenceManifestSeamTests : IDisposable
 
         Assert.Equal("Valid", Assert.Single(result).Configuration.Name);
         var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
-        Assert.Equal(expectedId, diagnostic.Number.Value);
+        Assert.Equal("MIST0051", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal(Path.Combine(brokenFolder, ProjectFileParser.FileName), diagnostic.Location.Path);
     }

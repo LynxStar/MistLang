@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -28,13 +29,13 @@ internal sealed partial class HeldValues
 
             if(called is not null)
             {
-                Link(called);
+                Link(Evaluation.Root, called);
             }
 
-            Link(WholeInstance, called is null ? [new Held(Held.This)] : Misused(called) ?? [new Held(Held.This)]);
+            Link(Evaluation.Root, WholeInstance, called is null ? [new Held(Held.This)] : Misused(called) ?? [new Held(Held.This)]);
         }
 
-        if(site is ForEachStatement { GetEnumerator: { } enumerate, Collection: var collection })
+        if(site is ForEachStatement { Collection: var collection } loop && new IterationCalls(loop).Open is { } enumerate)
         {
             LinkEnumerator(CalledMember.Implied(site, enumerate, collection.Type)! with { Receiver = collection });
         }
@@ -42,11 +43,16 @@ internal sealed partial class HeldValues
 
     public IEnumerable<CalledMember> ImpliedCalls(object node)
     {
+        return ImpliedCalls(Evaluation.Root, node);
+    }
+
+    private IEnumerable<CalledMember> ImpliedCalls(Evaluation scope, object node)
+    {
         foreach(var (receiver, member) in ImpliedAt(node))
         {
             if(CalledMember.Implied(node, member, receiver?.Type ?? enclosing) is { } called)
             {
-                yield return InContext(called with { Receiver = receiver }, node);
+                yield return InContext(scope, called with { Receiver = receiver }, node);
             }
         }
     }
@@ -55,11 +61,11 @@ internal sealed partial class HeldValues
     {
         var held = IsOnOwnInstance(called) && signatureOf(called) is { } signature
             ? OwnParts(signature.Results, called)
-            : Resulting(called).Where(value => value.Source is InstancePart || Stored.Contains(value)).ToImmutableHashSet();
+            : Resulting(Evaluation.Root, called).Where(value => value.Source is InstancePart || Stored.Contains(value)).ToImmutableHashSet();
 
         if(HoldsInstance(held) || (held.Any(value => value.Source is InstancePart) && held.Select(value => value.Source).Distinct().Skip(1).Any()))
         {
-            Link(WholeInstance, held);
+            Link(Evaluation.Root, WholeInstance, held);
         }
     }
 
@@ -70,10 +76,9 @@ internal sealed partial class HeldValues
             FunctionReferenceExpression { Method: { Modifiers.IsStatic: false } method } group when method.DeclaringType is not null || method.DeclaringBlock is not null => [(group.Receiver, method)],
             PropertySubpattern subpattern when PatternCalls.GetterOf(subpattern) is { } read => [(ScrutineeOf(site), read)],
             ListPattern list => PatternCalls.Of(list).Select(member => (ScrutineeOf(site), (object?)member)),
-            IndexExpression index => new object?[] { index.FromEnd?.Count, index.Slice?.Count, index.Slice?.Indexer, index.Slice?.Method }
-                .OfType<object>().Select(member => ((Expression?)index.Receiver, (object?)member)),
-            CloneExpression { CopiesOwnedFields: false } clone when PurityJudge.CloneOf(clone.Type) is { IsDerivedClone: false } copy => [(clone.Source, copy)],
-            ForEachStatement loop when loop.GetEnumerator is not null || ClrCallbacks.IsUnrecorded(loop) => [(loop.Collection, loop.GetEnumerator)],
+            IndexExpression index => new IndexCalls(index).Potential().Select(member => ((Expression?)index.Receiver, (object?)member)),
+            CloneExpression { CopiesOwnedFields: false } clone when CopyCalls.Declared(clone.Type) is { IsDerivedClone: false } copy => [(clone.Source, copy)],
+            ForEachStatement loop when new IterationCalls(loop) is var calls && (calls.Open is not null || ClrCallbacks.IsUnrecorded(loop)) => [(loop.Collection, calls.Open)],
             _ => [],
         };
     }

@@ -1,43 +1,62 @@
-using Standard;
-using System;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace CatchTaskExample;
-
 public class Program
 {
-    public static async System.Threading.Tasks.Task<ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_Error> DelaySafely(int milliseconds)
+    public static async System.Threading.Tasks.Task<ResultʹOwnedʹUnrestricted_Of_Int32_And_Error> DelaySafely(int milliseconds)
     {
-        var __e1 = await ((Func<(Func<int, System.Threading.Tasks.Task>, int), System.Threading.Tasks.Task<ResultʹOwnedʹUnrestricted__Standard_Void__System_Exception>>)(async (__e2) =>
-{
-    try
-    {
-        await __e2.Item1(__e2.Item2);
-        return ResultʹOwnedʹUnrestricted__Standard_Void__System_Exception.Success(Standard.Void.Instance);
-    }
-    catch (Exception __e3)
-    {
-        return ResultʹOwnedʹUnrestricted__Standard_Void__System_Exception.Failure(__e3);
-    }
-}
-))((System.Threading.Tasks.Task.Delay, milliseconds));
-        if (!__e1.IsSuccess)
+        System.Func<int, System.Threading.Tasks.Task> t2 = (int milliseconds_1) =>
         {
-            return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_Error.Failure(((Error)(((Exception)__e1.Value))));
+            return System.Threading.Tasks.Task.Delay(milliseconds_1);
+        };
+        int t3 = milliseconds;
+        ResultʹOwnedʹUnrestricted_Of_Void_And_Exception t5 = await new System.Func<System.Threading.Tasks.Task<ResultʹOwnedʹUnrestricted_Of_Void_And_Exception>>(async () =>
+        {
+            try
+            {
+                await t2(t3);
+                return new ResultʹOwnedʹUnrestricted_Of_Void_And_Exception(true, default(string), default(object));
+            }
+            catch (System.Exception error)
+            {
+                return new ResultʹOwnedʹUnrestricted_Of_Void_And_Exception(false, default(string), error);
+            }
+        })();
+        if (t5.Success)
+        {
         }
-        return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_Error.Success(1);
+        else
+        {
+            return new ResultʹOwnedʹUnrestricted_Of_Int32_And_Error(false, "Standard.Error", ((object)((Standard.Error)((System.Exception)t5.Payload))));
+        }
+        return new ResultʹOwnedʹUnrestricted_Of_Int32_And_Error(true, "Standard.Int32", ((object)1));
     }
-
     public static async System.Threading.Tasks.Task Main()
     {
-        Console.WriteLine((await DelaySafely(0)).Value switch { { AsInt32OrNull: int value } => FormattableString.Invariant($"completed={value}"), { AsErrorOrNull: Error error } => error.Message });
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int value = default(int);
+        Standard.Error error = default(Standard.Error);
+        ResultʹOwnedʹUnrestricted_Of_Int32_And_Error t1 = await Program.DelaySafely(0);
+        Union_Error_Int32 t2 = new Union_Error_Int32(t1.Tag, t1.Payload);
+        string t3;
+        bool t4 = (t2.Payload is int);
+        if (t4)
+        {
+            value = ((int)t2.Payload);
+            t3 = ("completed=" + MistText.Format(value));
+        }
+        else
+        {
+            bool t8 = (t2.Payload is Standard.Error);
+            if (t8)
+            {
+                error = ((Standard.Error)t2.Payload);
+                t3 = error.__storage_Message;
+            }
+            else
+            {
+                throw new System.Diagnostics.UnreachableException();
+            }
+        }
+        Console.WriteLine(t3);
     }
 }

@@ -3,6 +3,7 @@ using Mist.Driver;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "3")]
 public sealed class ProjectFileParserGlobalUsingsTests
 {
     private static string CreateTempProjectDir()
@@ -51,15 +52,22 @@ public sealed class ProjectFileParserGlobalUsingsTests
         }
     }
 
-    [Fact]
-    public void AbsentGlobalUsingsSection_ProducesEmptyList()
+    [Theory]
+    [InlineData("""
+        name = "MyApp"
+        """)]
+    [InlineData("""
+        name = "MyApp"
+
+        [global_usings]
+        namespaces = []
+        """)]
+    public void NoGlobalUsings_ProducesEmptyList(string toml)
     {
         var projectDir = CreateTempProjectDir();
         try
         {
-            WriteToml(projectDir, """
-                name = "MyApp"
-                """);
+            WriteToml(projectDir, toml);
 
             var diagnostics = new DiagnosticBag();
             var result = ProjectFileParser.Parse(projectDir, diagnostics);
@@ -74,44 +82,37 @@ public sealed class ProjectFileParserGlobalUsingsTests
         }
     }
 
-    [Fact]
-    public void EmptyNamespacesArray_ProducesEmptyList()
+    [Theory]
+    [InlineData("""
+        name = "MyApp"
+
+        [global_usings]
+        description = "no namespaces field here"
+        """, "MIST0079")]
+    [InlineData("""
+        name = "MyApp"
+
+        [global_usings]
+        namespaces = ["   "]
+        """, "MIST0080")]
+    [InlineData("""
+        name = "MyApp"
+
+        [global_usings]
+        namespaces = ["System::Collections"]
+        """, "MIST0081")]
+    [InlineData("""
+        name = "MyApp"
+
+        [global_usings]
+        namespaces = "System"
+        """, "MIST0077")]
+    public void InvalidGlobalUsings_ReportsError(string toml, string expectedDiagnostic)
     {
         var projectDir = CreateTempProjectDir();
         try
         {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [global_usings]
-                namespaces = []
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            Assert.False(diagnostics.HasErrors);
-            Assert.Empty(result.GlobalUsings);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void MissingNamespacesField_ReportsMissingNamespacesError()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [global_usings]
-                description = "no namespaces field here"
-                """);
+            WriteToml(projectDir, toml);
 
             var diagnostics = new DiagnosticBag();
             var result = ProjectFileParser.Parse(projectDir, diagnostics);
@@ -119,123 +120,7 @@ public sealed class ProjectFileParserGlobalUsingsTests
             Assert.Null(result);
             var diags = diagnostics.ToImmutableArray();
             _ = Assert.Single(diags);
-            Assert.Equal("MIST0079", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-            Assert.Contains(GetTomlPath(projectDir), diags[0].Message);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void EmptyNamespaceEntry_ReportsEmptyNamespaceError()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [global_usings]
-                namespaces = [""]
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.Null(result);
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0080", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-            Assert.Contains(GetTomlPath(projectDir), diags[0].Message);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void WhitespaceOnlyNamespaceEntry_ReportsEmptyNamespaceError()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [global_usings]
-                namespaces = ["   "]
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.Null(result);
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0080", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-            Assert.Contains(GetTomlPath(projectDir), diags[0].Message);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void InvalidCharactersInNamespace_ReportsInvalidNamespaceError()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [global_usings]
-                namespaces = ["System::Collections"]
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.Null(result);
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0081", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-            Assert.Contains(GetTomlPath(projectDir), diags[0].Message);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void NonArrayNamespacesField_ReportsInvalidFormatError()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [global_usings]
-                namespaces = "System"
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.Null(result);
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0077", diags[0].Number.Value);
+            Assert.Equal(expectedDiagnostic, diags[0].Number.Value);
             Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
             Assert.Contains(GetTomlPath(projectDir), diags[0].Message);
         }

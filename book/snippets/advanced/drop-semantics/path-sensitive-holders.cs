@@ -1,113 +1,62 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippets;
-
-public class Lease
-{
-    private int Id;
-
-    public Lease(int id)
-    {
-        this.Id = default(int);
-        this.Id = id;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Lease({this.Id}) released"));
-    }
-}
-
-public class Pair
-{
-    private Lease First;
-    private Lease Second;
-    private bool Early;
-
-    public Pair(bool early)
-    {
-        this.Early = default(bool);
-        this.First = new Lease(1);
-        this.Second = new Lease(2);
-        this.Early = early;
-    }
-
-    public void Drop()
-    {
-        var __e1 = true;
-        try
-        {
-            try
-            {
-                if (this.Early)
-                {
-                    MistOwnership.Handed(this.First, ref __e1).Drop();
-                }
-            }
-            finally
-            {
-                if (__e1)
-                {
-                    this.First.Drop();
-                }
-            }
-        }
-        finally
-        {
-            this.Second.Drop();
-        }
-    }
-}
-
 public class Program
 {
     public static void Settle(Lease lease, bool early)
     {
-        var __e2 = true;
+        bool owns1 = true;
         try
         {
             if (early)
             {
-                MistOwnership.Handed(lease, ref __e2).Drop();
+                owns1 = false;
+                lease.Drop();
             }
         }
         finally
         {
-            if (__e2)
+            if (owns1)
             {
                 lease.Drop();
             }
         }
     }
-
     public static void Main()
     {
-        Settle(new Lease(3), false);
-        Settle(new Lease(4), true);
+        Program.Settle(new Lease(3), false);
+        Program.Settle(new Lease(4), true);
         Pair pair = new Pair(true);
         try
         {
-            Lease @scoped = new Lease(5);
+            Lease scoped = new Lease(5);
             {
-                var __e3 = @scoped;
-                MistContext.Push<Lease>(__e3);
+                Lease installed = scoped;
                 try
                 {
-                    System.Console.WriteLine("inside the with");
+                    Lease t3 = MistContext.slot0.Value;
+                    MistContext.slot0.Value = installed;
+                    try
+                    {
+                        Console.WriteLine("inside the with");
+                    }
+                    finally
+                    {
+                        MistContext.slot0.Value = t3;
+                    }
                 }
                 finally
                 {
-                    MistContext.Pop<Lease>();
-                    __e3.Drop();
+                    installed.Drop();
                 }
             }
             {
                 Lease counter = new Lease(6);
                 try
                 {
-                    for (; true; )
+                    while (true)
                     {
-                        System.Console.WriteLine("loop body");
+                        Console.WriteLine("loop body");
                         break;
                     }
                 }
@@ -122,13 +71,94 @@ public class Program
             pair.Drop();
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class Lease
+{
+    private int Id;
+    public Lease(int id)
     {
+        this.Id = id;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine((("Lease(" + MistText.Format(this.Id)) + ") released"));
+    }
+}
+
+#nullable enable annotations
+namespace Snippets;
+public class Pair
+{
+    private Lease First;
+    private Lease Second;
+    private bool Early;
+    public Pair(bool early)
+    {
+        bool owns1 = false;
+        try
+        {
+            bool owns3 = false;
+            try
+            {
+                Lease t5 = new Lease(1);
+                this.First = t5;
+                owns3 = true;
+                Lease t6 = new Lease(2);
+                this.Second = t6;
+                owns1 = true;
+                this.Early = early;
+                owns1 = false;
+                owns3 = false;
+            }
+            finally
+            {
+                if (owns3)
+                {
+                    Lease t4 = this.First;
+                    t4.Drop();
+                }
+            }
+        }
+        finally
+        {
+            if (owns1)
+            {
+                Lease t2 = this.Second;
+                t2.Drop();
+            }
+        }
+    }
+    public void Drop()
+    {
+        try
+        {
+            bool owns2 = true;
+            try
+            {
+                if (this.Early)
+                {
+                    Lease t5 = this.First;
+                    owns2 = false;
+                    t5.Drop();
+                }
+            }
+            finally
+            {
+                if (owns2)
+                {
+                    Lease t3 = this.First;
+                    t3.Drop();
+                }
+            }
+        }
+        finally
+        {
+            Lease t1 = this.Second;
+            t1.Drop();
+        }
     }
 }

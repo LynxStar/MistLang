@@ -21,7 +21,7 @@ public sealed class TupleLiteralLifetimeTransferTests
         var statement = new TupleDeconstructionStatement(
             [f.Local("a", f.Shared), f.Local("b", later.Type)], f.Tuple(fresh, later));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(statement));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(statement));
 
         Assert.True(plan.HoldsOperand(fresh));
         Assert.Equal([new LifetimeMark(fresh, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
@@ -40,8 +40,8 @@ public sealed class TupleLiteralLifetimeTransferTests
         var inner = HandBuiltModel.Block(statement);
         var outer = HandBuiltModel.Block(inner);
 
-        Assert.True(LifetimeOwners.Of(outer, null, null).IsHome(target, inner));
-        Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(outer).ReleaseOf(target));
+        Assert.True(LifetimeOwners.Of(new FlowGraphs(), outer, null, null).IsHome(target, inner));
+        Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(new FlowGraphs(), outer).ReleaseOf(target));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class TupleLiteralLifetimeTransferTests
         var target = f.Local("alias", f.Shared);
         var statement = new TupleDeconstructionStatement([target, f.Local("other", f.Shared)], f.Tuple(read, f.New(2, f.Shared)));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, HandBuiltModel.Block(statement)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(declaration, HandBuiltModel.Block(statement)));
 
         Assert.False(plan.HoldsOperand(read));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(target));
@@ -77,7 +77,7 @@ public sealed class TupleLiteralLifetimeTransferTests
         var statement = new TupleDeconstructionStatement([target, f.Local("b", later.Type)], f.Tuple(element, later));
         var body = named ? HandBuiltModel.Block(Declare(original, created), statement) : HandBuiltModel.Block(statement);
 
-        var plan = LocalLifetimes.Plan(body);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body);
 
         Assert.Equal(!named, plan.HoldsOperand(element));
         Assert.Equal(named ? LifetimeRelease.None : LifetimeRelease.AtExit, plan.ReleaseOf(target));
@@ -102,7 +102,7 @@ public sealed class TupleLiteralLifetimeTransferTests
         var later = Propagation(f);
         var statement = new TupleDeconstructionStatement([target, f.Local("b", later.Type)], f.Tuple(selection, later));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, HandBuiltModel.Block(statement)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(declaration, HandBuiltModel.Block(statement)));
 
         Assert.Equal(!mixed, plan.HoldsOperand(first));
         Assert.True(plan.HoldsOperand(second));
@@ -139,7 +139,7 @@ public sealed class TupleLiteralLifetimeTransferTests
         var rightDeclaration = Declare(rightSource, Ref(rightParameter));
         var declarations = HandBuiltModel.Block(leftDeclaration, rightDeclaration);
         var declarationMethod = fragments.Function("DeclareLocals", declarations, leftParameter, rightParameter);
-        var withoutDeconstruction = LocalLifetimes.Plan(declarations, declarationMethod);
+        var withoutDeconstruction = LocalLifetimes.Plan(new FlowGraphs(), declarations, declarationMethod);
 
         Assert.Equal(LifetimeRelease.AtExit, withoutDeconstruction.ReleaseOf(leftDeclaration));
         Assert.Equal(LifetimeRelease.AtExit, withoutDeconstruction.ReleaseOf(rightDeclaration));
@@ -151,8 +151,8 @@ public sealed class TupleLiteralLifetimeTransferTests
         var outer = HandBuiltModel.Block(leftDeclaration, rightDeclaration, inner);
         var method = fragments.Function("TransferLocals", outer, leftParameter, rightParameter);
 
-        var owners = LifetimeOwners.Of(outer, method, holder: null);
-        var plan = LocalLifetimes.Plan(outer, method);
+        var owners = LifetimeOwners.Of(new FlowGraphs(), outer, method, holder: null);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), outer, method);
 
         Assert.Same(fromRight, owners.ElementOf(leftTarget));
         Assert.Same(fromLeft, owners.ElementOf(rightTarget));

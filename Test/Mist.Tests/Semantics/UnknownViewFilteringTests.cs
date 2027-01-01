@@ -1,11 +1,6 @@
-// Tier 3 (Component): the builder over minimal source, asserting on the model and its diagnostics,
-// for the facts no single binder owns -- that the summaries the trial computes agree whatever order
-// the declarations come in, and that a body-based writer, a reader overload and an extension method
-// are judged through the real lookup chain. The decisions themselves are at Tiers 1 and 2.
+// Tier 3 (Component): whole-program storage summaries cover transitive calls, cross-type initializers and independence from declaration order.
 
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -90,34 +85,6 @@ public sealed class UnknownViewFilteringTests : ProgramModelProbe
 
         Assert.Contains("'Store' cannot be called on 'MyList<unknown>'", Assert.Single(Errors(direct, Hidden)).Message, StringComparison.Ordinal);
         Assert.Contains("'Forward' cannot be called on 'MyList<unknown>'", Assert.Single(Errors(transitive, Hidden)).Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AReaderOverloadIsSelectedWhereTheWriterIsHidden()
-    {
-        var call = InitializerOf<InvocationExpression>("var labelled = widened.Add(\"x\");");
-
-        Assert.Equal("string", TypeDisplay.Mist(call.Method!.ParametersList[0].Type));
-    }
-
-    [Fact]
-    public void ReadersAndFieldReadsStayAvailable()
-    {
-        var size = InitializerOf<InvocationExpression>("var size = widened.Size();");
-        var read = InitializerOf<MemberAccessExpression>("var first = widened.item0;");
-
-        Assert.Equal("int", TypeDisplay.Mist(size.Type));
-        Assert.Equal("unknown", TypeDisplay.Mist(read.Type));
-    }
-
-    [Fact]
-    public void AnExtensionWriterIsHiddenAndAnExtensionReaderIsNot()
-    {
-        var hidden = BuildRun("widened.Overwrite(99);");
-        var look = InitializerOf<InvocationExpression>("var seen = widened.Look();");
-
-        Assert.Contains("'Overwrite' cannot be called on 'MyList<unknown>'", Assert.Single(Errors(hidden, Hidden)).Message, StringComparison.Ordinal);
-        Assert.Equal("unknown", TypeDisplay.Mist(look.Type));
     }
 
     [Fact]

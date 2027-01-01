@@ -1,5 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -158,25 +156,25 @@ public sealed class ResultProjectionTests
     [InlineData(new[] { "Result", "Token" }, false)]
     public void OnlyATypeSpelledAsAResultIsAskedWhetherItIsTheWholeResult(string[] parts, bool names)
     {
-        var name = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token(parts[0]), IDENTIFIERs = [.. parts.Skip(1).Select(BindingFragments.Token)] };
-        var single = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = name } };
-        var union = new TypeReferenceNode { First = single.First, SingleTypeRefs = [new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Token") }] };
+        var written = string.Join(".", parts);
+        var single = ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeReference);
+        var union = ParsedSyntax.Parse($"{written} | Token", MistParser.WithPositions.ParseTypeReference);
 
         Assert.Equal(names, ResultPatterns.NamesResult(single));
         Assert.False(ResultPatterns.NamesResult(union));
     }
 
     [Theory]
-    [InlineData("Answer", 0, true)]
-    [InlineData("Risky", 1, true)]
-    [InlineData("Risky", 0, false)]
-    [InlineData("Token", 0, false)]
-    [InlineData("Missing", 0, false)]
-    [InlineData("Other.Outcome", 0, true)]
-    [InlineData("Outcome", 0, false)]
-    [InlineData("Other.Token", 0, false)]
-    [InlineData("Holder.Outcome", 0, true)]
-    public void ANameAnAliasMayAnswerIsAskedWhetherItIsTheWholeResult(string written, int arity, bool alias)
+    [InlineData("Answer", true)]
+    [InlineData("Risky<Token>", true)]
+    [InlineData("Risky", false)]
+    [InlineData("Token", false)]
+    [InlineData("Missing", false)]
+    [InlineData("Other.Outcome", true)]
+    [InlineData("Outcome", false)]
+    [InlineData("Other.Token", false)]
+    [InlineData("Holder.Outcome", true)]
+    public void ANameAnAliasMayAnswerIsAskedWhetherItIsTheWholeResult(string written, bool alias)
     {
         var aliases = new Dictionary<(string, int), IMistType>
         {
@@ -186,10 +184,9 @@ public sealed class ResultProjectionTests
             [("Other.Outcome", 0)] = Alias("Outcome"),
             [("Other.Token", 0)] = Class("Token"),
         };
-        var arguments = arity == 0 ? null : new TypeArgumentListNode { TypeArguments = [] };
-        var named = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(written), TypeArgs = arguments };
-        var single = new TypeReferenceNode { First = named };
-        var union = new TypeReferenceNode { First = named, SingleTypeRefs = [new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Token") }] };
+        var single = ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeReference);
+        var union = ParsedSyntax.Parse($"{written} | Token", MistParser.WithPositions.ParseTypeReference);
+
         IMistType? definition(string stem, int count)
         {
             return aliases.GetValueOrDefault((stem, count));
@@ -206,7 +203,7 @@ public sealed class ResultProjectionTests
     [InlineData("String", false)]
     public void AQualifiedAliasSeesTheWholeResultOnlyWhenItResolvesToTheScrutineesResult(string written, bool whole)
     {
-        Assert.Equal(whole, QualifiedAliases()(Single(written)));
+        Assert.Equal(whole, QualifiedAliases()(ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeReference)));
     }
 
     [Theory]
@@ -292,34 +289,6 @@ public sealed class ResultProjectionTests
         Assert.Null(ResultPatterns.Matched(new MemberAccessExpression(Node(), Literal(shapes.Text, "x"), "Value", shapes.Text)));
     }
 
-    [Theory]
-    [InlineData("Int32", true, "r.Value.AsInt32")]
-    [InlineData("Int32", false, "r.Value.AsString")]
-    [InlineData("Void", true, "default(Void)")]
-    [InlineData("Void", false, "((string)r.Value)")]
-    public void APayloadIsReadFromTheValueCarrierAsItsSelectedSlot(string success, bool succeeded, string read)
-    {
-        var result = ResultTypes.Of(shapes.Result(shapes.Built.Type(success), shapes.Text))!;
-
-        Assert.Equal(read, ResultPayloads.Read("r", result, succeeded ? ResultCase.Success : ResultCase.Failure));
-    }
-
-    [Fact]
-    public void TheExceptionKeyTableIsEmittedOnlyOnDemand()
-    {
-        ClrExceptionKeys.Reset();
-        Assert.False(ClrExceptionKeys.Used());
-
-        Assert.Equal("MistClrExceptions.Associate(key, exception)", ClrExceptionKeys.Rewrite("Associate", ["key", "exception"]));
-        Assert.True(ClrExceptionKeys.Used());
-
-        var writer = new CSharpWriter();
-        ClrExceptionKeys.Emit(writer);
-        Assert.StartsWith("#nullable enable", writer.ToString());
-        Assert.Contains("ConditionalWeakTable<object, System.Exception>", writer.ToString());
-        ClrExceptionKeys.Reset();
-    }
-
     private Func<TypeReferenceNode, bool> QualifiedAliases()
     {
         var scrutinee = shapes.Result(shapes.Integer, shapes.Text);
@@ -345,24 +314,9 @@ public sealed class ResultProjectionTests
         return new TypeAlias(name, "Probe", new Scope(null), null, new TypeAliasDeclarationNode());
     }
 
-    private static QualifiedIdentifierNode Qualified(string written)
-    {
-        var parts = written.Split('.');
-        return new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token(parts[0]), IDENTIFIERs = [.. parts.Skip(1).Select(BindingFragments.Token)] };
-    }
-
-    private static TypeReferenceNode Single(string written)
-    {
-        return new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(written) } };
-    }
-
     private static PatternNode TypePattern(string written)
     {
-        var primary = new TypePatternPrimaryPatternNode { Type = Single(written), Name = BindingFragments.Token("bound") };
-        return new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
+        return ParsedSyntax.Parse($"{written} bound", MistParser.WithPositions.ParsePattern);
     }
 
     private static (ClassType Result, ClassType Ordinary, ClassType Owner) Projected(string space = "Standard", string name = "Result", int arity = 2)

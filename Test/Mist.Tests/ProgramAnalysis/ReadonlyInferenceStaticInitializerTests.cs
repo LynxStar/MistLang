@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -42,7 +43,7 @@ public sealed class ReadonlyInferenceStaticInitializerTests
             ? new FieldReferenceExpression(HandBuiltModel.Node(), seed)
             : new MemberAccessExpression(HandBuiltModel.Node(), Named(noisy), seed.Name, integer, member: new FieldResult(seed, noisy, []));
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Look(caller == "own-type" ? noisy : reader, read)));
+        Assert.Equal(expected, new ReadonlyInference(new FlowGraphs()).IsReadonly(Look(caller == "own-type" ? noisy : reader, read)));
     }
 
     [Theory]
@@ -78,7 +79,7 @@ public sealed class ReadonlyInferenceStaticInitializerTests
         noisy.MethodsList.Add(peek);
         var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), Named(named), peek.Name, integer), [], integer, peek, []);
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Look(caller == "own-type" ? noisy : reader, call)));
+        Assert.Equal(expected, new ReadonlyInference(new FlowGraphs()).IsReadonly(Look(caller == "own-type" ? noisy : reader, call)));
     }
 
     private Field Seeded(bool writingInitializer)

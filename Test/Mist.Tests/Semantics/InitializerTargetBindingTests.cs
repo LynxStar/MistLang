@@ -17,8 +17,6 @@ public sealed class InitializerTargetBindingTests
 {
     private const string BlockPath = "Probe/Initializer.mist";
 
-    private static readonly LinePositionSpan TargetSpan = new(new LinePosition(1, 25), new LinePosition(1, 26));
-
     [Theory]
     [InlineData("Size", typeof(FieldResult))]
     [InlineData("Count", typeof(PropertyResult))]
@@ -28,7 +26,7 @@ public sealed class InitializerTargetBindingTests
     {
         var f = new BindingFragments();
 
-        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block(Named(name)), Widget(f), f.Binding, f.Builder));
+        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block($"{name} = 1"), Widget(f), f.Binding, f.Builder));
 
         Assert.Equal(name, bound.MemberName);
         Assert.IsType(member, bound.Member);
@@ -44,9 +42,10 @@ public sealed class InitializerTargetBindingTests
     public void AMethodOrNestedTypeIsRefusedOnceAtItsOwnAssignment(string name, Type found)
     {
         var f = new BindingFragments();
-        var refused = Named(name, 24, BlockPath);
+        var block = Block($"Size = 1, {new string(' ', 12)}{name} = 1");
+        var refused = block.Assignments!.PropertyAssignments[0];
 
-        var bound = ObjectInitializerBinder.Bind(Block(Named("Size", 10), refused), Widget(f), f.Binding, f.Builder);
+        var bound = ObjectInitializerBinder.Bind(block, Widget(f), f.Binding, f.Builder);
 
         Assert.Equal(2, bound.Count);
         Assert.Same(f.Built.Type("Int32"), bound[0].TargetType);
@@ -59,7 +58,7 @@ public sealed class InitializerTargetBindingTests
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal($"'{name}' on 'Widget' is not a field or a property, so an initializer block cannot assign to it.", diagnostic.Message);
         Assert.Equal(BlockPath, diagnostic.Location.Path);
-        Assert.Equal(TargetSpan, diagnostic.Position());
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 25), new LinePosition(1, 25 + name.Length + 4)), diagnostic.Position());
     }
 
     [Theory]
@@ -69,13 +68,13 @@ public sealed class InitializerTargetBindingTests
     {
         var f = new BindingFragments();
 
-        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block(Named(name, 24, BlockPath)), Widget(f), f.Binding, f.Builder));
+        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block($"{new string(' ', 22)}{name} = 1"), Widget(f), f.Binding, f.Builder));
 
         Assert.Null(bound.TargetType);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
         Assert.Equal(BlockPath, diagnostic.Location.Path);
-        Assert.Equal(TargetSpan, diagnostic.Position());
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 25), new LinePosition(1, 25 + name.Length + 4)), diagnostic.Position());
     }
 
     [Fact]
@@ -83,7 +82,7 @@ public sealed class InitializerTargetBindingTests
     {
         var f = new BindingFragments();
 
-        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block(Named("Resize")), ErrorType.Instance, f.Binding, f.Builder));
+        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block("Resize = 1"), ErrorType.Instance, f.Binding, f.Builder));
 
         Assert.Null(bound.TargetType);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -113,10 +112,9 @@ public sealed class InitializerTargetBindingTests
             });
         }
 
-        var entry = Named("Target");
-        entry.Value = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+        var block = Block("Target = x => x");
 
-        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block(entry), owner, f.Binding, f.Builder));
+        var bound = Assert.Single(ObjectInitializerBinder.Bind(block, owner, f.Binding, f.Builder));
 
         Assert.Same(ErrorType.Instance, bound.TargetType);
         _ = Assert.IsType<ErrorExpression>(bound.Value);
@@ -131,9 +129,9 @@ public sealed class InitializerTargetBindingTests
     public void ADeclaredStaticMemberIsRetainedAndRefusedAtItsEntry(string name, Type member, string diagnosticId)
     {
         var f = new BindingFragments();
-        var entry = Named(name, 24, BlockPath);
+        var block = Block($"{new string(' ', 22)}{name} = 1");
 
-        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block(entry), Widget(f), f.Binding, f.Builder));
+        var bound = Assert.Single(ObjectInitializerBinder.Bind(block, Widget(f), f.Binding, f.Builder));
 
         Assert.IsType(member, bound.Member);
         Assert.Null(bound.TargetType);
@@ -141,7 +139,7 @@ public sealed class InitializerTargetBindingTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
         Assert.Equal(BlockPath, diagnostic.Location.Path);
-        Assert.Equal(TargetSpan, diagnostic.Position());
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 25), new LinePosition(1, 25 + name.Length + 4)), diagnostic.Position());
     }
 
     [Fact]
@@ -151,14 +149,14 @@ public sealed class InitializerTargetBindingTests
         var colour = HandBuiltModel.Enum("Colour", f.Built.Type("Int32"));
         colour.MembersList.Add(new EnumMember("Red", false, null));
 
-        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block(Named("Red", 24, BlockPath)), colour, f.Binding, f.Builder));
+        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block($"{new string(' ', 22)}Red = 1"), colour, f.Binding, f.Builder));
 
         _ = Assert.IsType<EnumMemberResult>(bound.Member);
         Assert.Null(bound.TargetType);
         Assert.True(bound.IsTargetFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0381", diagnostic.Number.Value);
-        Assert.Equal(TargetSpan, diagnostic.Position());
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 25), new LinePosition(1, 32)), diagnostic.Position());
     }
 
     [Fact]
@@ -171,7 +169,7 @@ public sealed class InitializerTargetBindingTests
         var add = BindingFragments.Member(bag, "Add", f.Built.Type("Void"), item);
         var closed = f.Built.Interner.GetOrCreateConstructedType(bag, [f.Built.Type("Int32")]);
 
-        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block(Element()), closed, f.Binding, f.Builder));
+        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block("1"), closed, f.Binding, f.Builder));
 
         Assert.Same(add, bound.Add);
         Assert.Same(f.Built.Type("Int32"), Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<IMistType>>(bound.AddParameterTypes)));
@@ -192,9 +190,10 @@ public sealed class InitializerTargetBindingTests
             bag.FieldsList.Add(new Field("Add", f.Built.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = bag });
         }
 
-        var element = Element(24, BlockPath);
+        var block = Block($"{new string(' ', 22)}1");
+        var element = block.Assignments!.PropertyAssignment;
 
-        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block(element), bag, f.Binding, f.Builder));
+        var bound = Assert.Single(ObjectInitializerBinder.Bind(block, bag, f.Binding, f.Builder));
 
         Assert.Same(element, bound.Node);
         Assert.True(bound.IsTargetFailed);
@@ -202,7 +201,7 @@ public sealed class InitializerTargetBindingTests
         Assert.Same(f.Built.Type("Int32"), bound.Value.Type);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
-        Assert.Equal(TargetSpan, diagnostic.Position());
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 25), new LinePosition(1, 26)), diagnostic.Position());
     }
 
     private static ClassType Widget(BindingFragments f)
@@ -231,38 +230,8 @@ public sealed class InitializerTargetBindingTests
         return widget;
     }
 
-    private static NamedPropertyAssignmentPropertyAssignmentNode Named(string name, int offset = 10, string path = "hand-built.mist")
+    private static PropertyInitializerBlockNode Block(string entries)
     {
-        var location = HandBuiltModel.Node(offset, path);
-        var value = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        value.IntegerLiteral = BindingFragments.Token("1");
-        return new NamedPropertyAssignmentPropertyAssignmentNode
-        {
-            Span = location.Span,
-            Origin = location.Origin,
-            Name = BindingFragments.Token(name),
-            Value = BindingFragments.Expression(value),
-        };
-    }
-
-    private static CollectionElementAssignmentPropertyAssignmentNode Element(int offset = 10, string path = "hand-built.mist")
-    {
-        var location = HandBuiltModel.Node(offset, path);
-        var value = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        value.IntegerLiteral = BindingFragments.Token("1");
-        return new CollectionElementAssignmentPropertyAssignmentNode
-        {
-            Span = location.Span,
-            Origin = location.Origin,
-            Value = BindingFragments.Expression(value),
-        };
-    }
-
-    private static PropertyInitializerBlockNode Block(params PropertyAssignmentNode[] assignments)
-    {
-        return new PropertyInitializerBlockNode
-        {
-            Assignments = new PropertyAssignmentListNode { PropertyAssignment = assignments[0], PropertyAssignments = [.. assignments.Skip(1)] },
-        };
+        return ParsedSyntax.Parse($"{{ {entries} }}", MistParser.WithPositions.ParsePropertyInitializerBlock, BlockPath);
     }
 }

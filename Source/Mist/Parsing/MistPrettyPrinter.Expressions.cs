@@ -320,6 +320,11 @@ public sealed partial class MistPrettyPrinter
             case IndexSuffixPostfixSuffixNode indexSuffix:
                 {
                     var index = EmitExpression(indexSuffix.Index);
+                    if(!indexSuffix.More.IsDefaultOrEmpty)
+                    {
+                        index += ", " + string.Join(", ", indexSuffix.More.Select(argument => EmitExpression(argument.Expression)));
+                    }
+
                     return $"{target}[{index}]";
                 }
             case InvocationSuffixPostfixSuffixNode invocation:
@@ -410,10 +415,16 @@ public sealed partial class MistPrettyPrinter
                     var size = EmitExpression(stackallocExpr.Size);
                     return $"stackalloc {type}[{size}]";
                 }
+            case PrimitiveObjectCreationExpressionPrimaryNode primitiveCreation:
+                {
+                    var initializer = primitiveCreation.Initializer is { } block ? $" {{ {EmitPropertyAssignmentList(block)} }}" : "";
+                    return $"new {EmitPrimitiveType(primitiveCreation.Type)}({EmitArgumentList(primitiveCreation.Arguments)}){initializer}";
+                }
             case ObjectCreationExpressionPrimaryNode objCreation:
                 {
                     var type = ExtractQualifiedName(objCreation.Type);
-                    var typeArgs = EmitTypeArgumentList(objCreation.TypeArgs);
+                    var typeArgs = EmitTypeArgumentList(objCreation.TypeArgs) + EmitNestedTypeSuffix(objCreation.Nested);
+
                     var args = EmitArgumentList(objCreation.Arguments);
                     if(objCreation.Initializer is not null)
                     {
@@ -426,7 +437,8 @@ public sealed partial class MistPrettyPrinter
             case ObjectCreationExpressionNoArgsPrimaryNode objCreationNoArgs:
                 {
                     var type = ExtractQualifiedName(objCreationNoArgs.Type);
-                    var typeArgs = EmitTypeArgumentList(objCreationNoArgs.TypeArgs);
+                    var typeArgs = EmitTypeArgumentList(objCreationNoArgs.TypeArgs) + EmitNestedTypeSuffix(objCreationNoArgs.Nested);
+
                     var assignments = EmitPropertyAssignmentList(objCreationNoArgs.Initializer);
                     return $"new {type}{typeArgs} {{ {assignments} }}";
                 }
@@ -505,10 +517,11 @@ public sealed partial class MistPrettyPrinter
                     return $"{name}{typeArgs}({args})";
                 }
             case GenericTypeMethodCallExpressionPrimaryNode constructedCall:
-                return $"{ExtractQualifiedName(constructedCall.Type)}{EmitTypeArgumentList(constructedCall.TypeArgs)}"
+                return EmitConstructedReceiver(constructedCall.Type, constructedCall.TypeArgs, constructedCall.Nested)
                     + $".{constructedCall.Member.Lexeme}{EmitTypeArgumentList(constructedCall.MethodTypeArgs)}({EmitArgumentList(constructedCall.Arguments)})";
             case GenericTypeMemberAccessExpressionPrimaryNode constructedAccess:
-                return $"{ExtractQualifiedName(constructedAccess.Type)}{EmitTypeArgumentList(constructedAccess.TypeArgs)}.{constructedAccess.Member.Lexeme}";
+                return EmitConstructedReceiver(constructedAccess.Type, constructedAccess.TypeArgs, constructedAccess.Nested)
+                    + $".{constructedAccess.Member.Lexeme}";
             case GenericNameExpressionPrimaryNode genericName:
                 return $"{genericName.Name.Lexeme}{EmitTypeArgumentList(genericName.TypeArgs)}";
             case IdentifierExpressionPrimaryNode ident:
@@ -534,6 +547,12 @@ public sealed partial class MistPrettyPrinter
             default:
                 return "";
         }
+    }
+
+    private string EmitConstructedReceiver(QualifiedIdentifierNode outer, TypeArgumentListNode arguments, ImmutableArray<ConstructedTypeQualifierNode> nested)
+    {
+        return $"{ExtractQualifiedName(outer)}{EmitTypeArgumentList(arguments)}"
+            + string.Concat(nested.Select(part => $".{ExtractQualifiedName(part.Name)}{EmitTypeArgumentList(part.TypeArgs)}"));
     }
 
     private string EmitInterpolatedString(InterpolatedStringNode interpolated)

@@ -2,48 +2,28 @@
 //
 // Validates: Requirement 14.4
 //
-// Printed-text equality stands in for structural AST equality because the printer is deterministic
-// and one-to-one on structure. The node-type assertions catch `unknown` collapsing into another node type.
+// AsyncAwaitRoundTripPropertyTests says why printed text stands in for the AST. That text cannot show
+// `unknown` parsed as an ordinary type name, so the facts also assert the node type.
 
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
 using Mist.Parsing;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class UnknownTypeRoundTripPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0,
-            $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-
-        var cu = Assert.IsType<CompilationUnitNode>(result.Root);
-        return cu;
-    }
-
     private static CompilationUnitNode AssertRoundTripPreserved(string source)
     {
-        var ast1 = ParseOrFail(source);
+        var ast1 = ParsedSyntax.ParseFileOrFail(source, "test.mist");
         var printed1 = MistPrettyPrinter.Print(ast1, source);
 
-        var ast2 = ParseOrFail(printed1);
+        var ast2 = ParsedSyntax.ParseFileOrFail(printed1, "test.mist");
         var printed2 = MistPrettyPrinter.Print(ast2, printed1);
 
         Assert.Equal(printed1, printed2);
@@ -241,9 +221,7 @@ public class UnknownTypeRoundTripPropertyTests
 
     public static Gen<UnknownPositionScenario> GenScenario()
     {
-        // Pick a 3-bit mask (1..7) indicating which of the three positions
-        // carry an `unknown`-bearing type. The all-zero mask is excluded so
-        // every generated scenario exercises the feature at ≥ 1 position.
+        // Zero is excluded so every scenario carries `unknown` in at least one position.
         var genMask = Gen.Choose(1, 7);
         var genUnknown = Gen.Elements(UnknownBearingTypes);
         var genNonUnknown = Gen.Elements(NonUnknownTypes);
@@ -265,10 +243,7 @@ public class UnknownTypeRoundTripPropertyTests
         Arbitrary = new[] { typeof(UnknownTypeRoundTripPropertyTests) })]
     public Property RoundTrip_PrintParsePrintPreservesUnknownInAllPositions(UnknownPositionScenario scenario)
     {
-        // Precondition: the scenario mentions `unknown` somewhere. (Guaranteed
-        // by GenScenario's mask >= 1 choice, but asserted explicitly so a
-        // future change to the generator can't silently make the property
-        // vacuous.)
+        // GenScenario guarantees this; checked so that a change to it cannot make the property vacuous.
         if(!scenario.MentionsUnknown)
         {
             return false.ToProperty().Label($"scenario did not mention unknown: {scenario}");
@@ -276,10 +251,7 @@ public class UnknownTypeRoundTripPropertyTests
 
         var source = scenario.ToSource();
 
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag1 = new DiagnosticBag();
-        var tokens1 = Lexer.Lex(sourceText, bag1);
-        var result1 = Parser.Parse(tokens1, bag1);
+        var (result1, bag1) = ParsedSyntax.ParseFile(source, "test.mist");
         var errors1 = bag1.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .ToList();
@@ -306,10 +278,7 @@ public class UnknownTypeRoundTripPropertyTests
                 .Label($"printed1 lost the `unknown` keyword for {scenario}\nSource:\n{source}\nPrinted:\n{printed1}");
         }
 
-        var sourceText2 = new Mist.Common.Source.SourceText("test.mist", printed1);
-        var bag2 = new DiagnosticBag();
-        var tokens2 = Lexer.Lex(sourceText2, bag2);
-        var result2 = Parser.Parse(tokens2, bag2);
+        var (result2, bag2) = ParsedSyntax.ParseFile(printed1, "test.mist");
         var errors2 = bag2.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .ToList();

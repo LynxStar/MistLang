@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -52,7 +53,7 @@ public sealed class TaskWaitEffectTests
             Assert.Empty(findings);
         }
 
-        Assert.Equal(!impureProducer, new ReadonlyInference().IsReadonly(twice));
+        Assert.Equal(!impureProducer, new ReadonlyInference(new FlowGraphs()).IsReadonly(twice));
     }
 
     [Theory]

@@ -92,7 +92,7 @@ public sealed class ClrCallableNameResolutionTests
     [Fact]
     public void ReservedFuncKeepsTheSameStructuralType()
     {
-        var type = new FuncSingleTypeRefSingleTypeRefNode { TypeArgs = BindingFragments.TypeArguments("Int32", "Boolean") };
+        var type = ParsedSyntax.Parse("func<Int32, Boolean>", MistParser.WithPositions.ParseSingleTypeRef);
 
         Assert.Same(Resolve("System.Func", "Int32", "Boolean"), fragments.Builder.Resolver.Resolve(type, fragments.Scope));
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
@@ -123,8 +123,10 @@ public sealed class ClrCallableNameResolutionTests
 
     private ProgramModel.Contracts.Types.IMistType Resolve(string name, params string[] arguments)
     {
-        return fragments.Builder.Resolver.ResolveNamed(
-            BindingFragments.Name(name), arguments.Length == 0 ? null : BindingFragments.TypeArguments(arguments),
-            fragments.Scope, HandBuiltModel.Node());
+        // A dotted name in one token exercises the CLR callable lookup without entering dotted-type resolution.
+        var qualifiedName = BindingFragments.Name(name);
+        var typeArguments = arguments.Length == 0 ? null
+            : ParsedSyntax.Parse($"<{string.Join(", ", arguments)}>", MistParser.WithPositions.ParseTypeArgumentList);
+        return fragments.Builder.Resolver.ResolveNamed(qualifiedName, typeArguments, fragments.Scope, HandBuiltModel.Node());
     }
 }

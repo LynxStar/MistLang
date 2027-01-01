@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -67,7 +68,7 @@ public sealed class ArgumentGrantDecisionTests
         var parameter = UsesFragments.Taking(required, lender.Type);
         var member = OwnedSlotFragments.Static("Lend", f.Void, parameter);
         var tiers = new BodyTiers(new CheckedBody(member, [], Holder.Owner));
-        var view = new BodyView(tiers.Of, Holder.Owner, _ => null, Signatures.Empty, new([f.Token]));
+        var view = new BodyView(new FlowGraphs(), tiers.Of, Holder.Owner, _ => null, Signatures.Empty, new([f.Token]));
         var calls = UsesTable.CallOf(member, MemberSignature.Nothing, null, [new UsesTable.CallArgument(value, parameter)], member, view);
         var uses = calls.SelectMany(call => call.Uses).ToArray();
 

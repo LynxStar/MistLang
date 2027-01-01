@@ -359,6 +359,8 @@ public class Program
             string => "string",
         };
         Console.WriteLine($"absent: {none is void} {word is not void} | {new Keep<int>(none).IsEmpty()} {new Keep<string>(word).IsEmpty()} | {nothing is void} {which}");
+
+        UnionPaths.RunDemo();
     }
 
     public static void Main(string[] args)

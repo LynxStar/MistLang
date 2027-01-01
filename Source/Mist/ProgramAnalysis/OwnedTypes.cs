@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -121,7 +122,7 @@ internal static class OwnedTypes
 
     public static bool IsCopyable(IMistType type, CloneDerivation clones)
     {
-        return clones.Judge(type).Kind == CloneKind.Unchangeable && !Restricted(type);
+        return clones.Judge(type).Kind == CloneKind.Unchangeable && !Restricted(clones, type);
     }
 
     public static bool IsOwnedValue(IMistType type, CloneDerivation clones)
@@ -144,15 +145,15 @@ internal static class OwnedTypes
         };
     }
 
-    private static bool Restricted(IMistType type)
+    private static bool Restricted(CloneDerivation clones, IMistType type)
     {
-        return Restricted(type, [], new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
+        return Restricted(clones, type, [], new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
     }
 
     // A type already seen is told by its structure, because closing a field's type builds a new type each time. A
     // definition met again inside its own expansion answers by its arguments, or a field that closes it over an ever
     // larger argument would never repeat a type; met beside its first closing, not inside it, it is expanded afresh.
-    private static bool Restricted(IMistType type, List<IMistType> seen, HashSet<ConcreteType> open)
+    private static bool Restricted(CloneDerivation clones, IMistType type, List<IMistType> seen, HashSet<ConcreteType> open)
     {
         type = Unwrapped(type);
 
@@ -165,20 +166,20 @@ internal static class OwnedTypes
 
         if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
         {
-            return payloads.Any(payload => Restricted(payload, seen, open));
+            return payloads.Any(payload => Restricted(clones, payload, seen, open));
         }
 
         return type switch
         {
-            UnionType union => union.Constituents.Any(constituent => Restricted(constituent, seen, open)),
-            ITupleType tuple => tuple.ElementTypes.Any(element => Restricted(element, seen, open)),
+            UnionType union => union.Constituents.Any(constituent => Restricted(clones, constituent, seen, open)),
+            ITupleType tuple => tuple.ElementTypes.Any(element => Restricted(clones, element, seen, open)),
             TypeParameter parameter => ConstrainedOwned(parameter),
             _ => Declarations(type).Any(declaration => Substructural(declaration) || DeclaresDrop(declaration))
-                || PurityJudge.Drops(type, awaitable: false).Any() || HoldsDroppable(type, seen, open),
+                || ReleaseCalls.Drops(clones, type, awaitable: false).Any() || HoldsDroppable(clones, type, seen, open),
         };
     }
 
-    private static bool HoldsDroppable(IMistType type, List<IMistType> seen, HashSet<ConcreteType> open)
+    private static bool HoldsDroppable(CloneDerivation clones, IMistType type, List<IMistType> seen, HashSet<ConcreteType> open)
     {
         if(DefinitionOf(type) is not ConcreteType definition)
         {
@@ -187,13 +188,13 @@ internal static class OwnedTypes
 
         if(!open.Add(definition))
         {
-            return Closing(type as ConstructedType).Any(argument => Restricted(argument, seen, open));
+            return Closing(type as ConstructedType).Any(argument => Restricted(clones, argument, seen, open));
         }
 
         try
         {
             return Declarations(type).Any(declaration => declaration.FieldsList.Exists(field => !field.Modifiers.IsStatic
-                && Restricted(type is not ConstructedType closing ? field.Type : TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null), seen, open)));
+                && Restricted(clones, type is not ConstructedType closing ? field.Type : TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null), seen, open)));
         }
         finally
         {
@@ -304,18 +305,7 @@ internal static class OwnedTypes
 
     internal static IMistType Unwrapped(IMistType type)
     {
-        return type switch
-        {
-            TypeAlias { AliasedType: { } aliased } => Unwrapped(aliased),
-            ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } } alias
-                => Unwrapped(TypeSubstitution.ForReceiver(alias).Apply(aliased, interner: null)),
-            RefinedType refined => Unwrapped(refined.BaseType),
-            LiftedType lifted => Unwrapped(lifted.Type),
-            Newtype { SourceType: { } source } => Unwrapped(source),
-            ConstructedType { Definition: Newtype { SourceType: { } source } } newtype
-                => Unwrapped(TypeSubstitution.ForReceiver(newtype).Apply(source, interner: null)),
-            _ => type,
-        };
+        return ConvertedValue.Unwrapped(type);
     }
 
     internal static TypeParameter? ProjectionOrigin(IMistType type)

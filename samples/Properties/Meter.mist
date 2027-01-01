@@ -1,0 +1,74 @@
+using Standard;
+
+namespace Properties;
+
+public abstract IReading
+{
+    int Value { get; set; }
+}
+
+public class Meter : IReading
+{
+    public static int Created { get; set; }
+    public int Id { get; }
+    public int Total { get; set; } = 4;
+
+    public Meter()
+    {
+        Created++;
+        Id = Created;
+    }
+
+    public int Value
+    {
+        get
+        {
+            Console.Write("get ");
+            return field;
+        }
+        set
+        {
+            Console.Write($"set({value}) ");
+            field = value;
+        }
+    }
+
+    public int Level
+    {
+        get;
+        set
+        {
+            if (value >= 0)
+            {
+                field = value;
+            }
+        }
+    }
+
+    private static int Next()
+    {
+        Console.Write("next ");
+        return 7;
+    }
+
+    public static void Run()
+    {
+        var meter = new Meter();
+        IReading reading = meter;
+        Console.Write("abstract update: ");
+        reading.Value = 10;
+        reading.Value += Next();
+        Console.WriteLine(reading.Value);
+
+        meter.Level = 8;
+        meter.Level = -1;
+        var before = meter.Total++;
+        meter.Total += meter.Level;
+        Console.WriteLine($"meter {meter.Id}: initial {before}, level {meter.Level}, total {meter.Total}");
+
+        var other = new Meter();
+        other.Total = meter.Total;
+        var old = other.Total =: 99;
+        Console.WriteLine($"meters {Created}: first {meter.Total}, second {old} -> {other.Total}");
+    }
+}

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -94,7 +95,7 @@ public sealed class CloneReturnReportsTests
         var choose = new IfStatement(condition, Block(new ReturnStatement(fresh, type)), Block(new ReturnStatement(unfresh, type)));
         var method = s.Method(type, "Clone", type, Block(choose));
 
-        var checkedBody = BodyCheck.Check(SignaturePass.BodyOf(method, null, MemberSignature.Nothing), Signatures.Empty, s.Clones());
+        var checkedBody = BodyCheck.Check(new FlowGraphs(), SignaturePass.BodyOf(method, null, MemberSignature.Nothing), Signatures.Empty, s.Clones());
         var finding = Assert.Single(OwnershipReports.CloneReturns(method, checkedBody.UnfreshReturns, checkedBody.View));
 
         Assert.False(checkedBody.Proved.ReturnsFresh);

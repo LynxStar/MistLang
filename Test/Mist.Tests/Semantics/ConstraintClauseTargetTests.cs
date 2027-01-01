@@ -20,10 +20,10 @@ public sealed class ConstraintClauseTargetTests
         var f = new BindingFragments();
         var declared = new TypeParameter("T", 0, f.Scope, null);
         var value = new Parameter("x", f.Built.Type("Int32"));
-        var stray = Generic(undeclared, 12, new ClassConstraintConstraintNode());
+        var stray = Generic(undeclared, 12, "class");
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
-        resolver.Resolve([stray, Generic("T", 40, new StructConstraintConstraintNode())], [declared], [value], f.Scope);
+        resolver.Resolve([stray, Generic("T", 40, "struct")], [declared], [value], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
         Assert.Equal("MIST0338", finding.Number.Value);
@@ -199,7 +199,7 @@ public sealed class ConstraintClauseTargetTests
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
         resolver.ResolveRenamed(
-            [Generic("T", 12, new ClassConstraintConstraintNode()), Generic("V", 40, new StructConstraintConstraintNode())], targets, f.Scope);
+            [Generic("T", 12, "class"), Generic("V", 40, "struct")], targets, f.Scope);
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.Equal(TypeParameterConstraintKind.Class, Assert.Single(second.ConstraintsList).Kind);
@@ -214,7 +214,7 @@ public sealed class ConstraintClauseTargetTests
         var targets = new Dictionary<string, TypeParameter> { ["T"] = kept };
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
-        resolver.ResolveRenamed([Generic("V", 12, new StructConstraintConstraintNode()), Adhoc("N", 40)], targets, f.Scope);
+        resolver.ResolveRenamed([Generic("V", 12, "struct"), Adhoc("N", 40)], targets, f.Scope);
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.Empty(kept.ConstraintsList);
@@ -242,7 +242,7 @@ public sealed class ConstraintClauseTargetTests
         var f = new BindingFragments();
         var kept = new TypeParameter("K", 0, f.Scope, null);
         var targets = new Dictionary<string, TypeParameter> { ["A"] = kept, ["B"] = kept };
-        var clause = Generic("A", 12, new ClassConstraintConstraintNode(), new ClassConstraintConstraintNode());
+        var clause = Generic("A", 12, "class", "class");
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
         resolver.ResolveRenamed([clause], targets, f.Scope);
@@ -260,10 +260,10 @@ public sealed class ConstraintClauseTargetTests
         var first = new TypeParameter("K", 0, f.Scope, null);
         var second = new TypeParameter("L", 1, f.Scope, null);
         var targets = new Dictionary<string, TypeParameter> { ["T"] = first, ["V"] = second };
-        var repeated = Generic("V", 40, new StructConstraintConstraintNode(), new StructConstraintConstraintNode());
+        var repeated = Generic("V", 40, "struct", "struct");
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
-        resolver.ResolveRenamed([Generic("T", 12, new ClassConstraintConstraintNode()), repeated], targets, f.Scope);
+        resolver.ResolveRenamed([Generic("T", 12, "class"), repeated], targets, f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
         Assert.Equal("MIST0340", finding.Number.Value);
@@ -280,11 +280,11 @@ public sealed class ConstraintClauseTargetTests
         f.Register(animal);
         var target = new TypeParameter("T", 0, f.Scope, null);
         var other = new TypeParameter("U", 1, f.Scope, null);
-        var second = Generic("T", 48, new TypeConstraintConstraintNode { Type = BindingFragments.TypeName("Animal") });
+        var second = Generic("T", 48, "Animal");
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
         resolver.Resolve(
-            [Generic("T", 12, new StructConstraintConstraintNode()), Generic("U", 30, new ClassConstraintConstraintNode()), second],
+            [Generic("T", 12, "struct"), Generic("U", 30, "class"), second],
             [target, other], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
@@ -307,8 +307,8 @@ public sealed class ConstraintClauseTargetTests
         f.Register(animal);
         var target = new TypeParameter("M", 0, f.Scope, null);
         var targets = new Dictionary<string, TypeParameter> { ["T"] = target };
-        var first = Generic("T", 12, new ConstructorConstraintConstraintNode());
-        var second = Generic("T", 48, new TypeConstraintConstraintNode { Type = BindingFragments.TypeName("Animal") });
+        var first = Generic("T", 12, "new()");
+        var second = Generic("T", 48, "Animal");
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
         resolver.ResolveRenamed([first, second], targets, f.Scope);
@@ -329,7 +329,7 @@ public sealed class ConstraintClauseTargetTests
         var clause = Adhoc("T", 12);
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
-        resolver.Resolve([clause, Generic("T", 48, new ClassConstraintConstraintNode())], [target], f.Scope);
+        resolver.Resolve([clause, Generic("T", 48, "class")], [target], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
         Assert.Equal("MIST0674", finding.Number.Value);
@@ -353,12 +353,10 @@ public sealed class ConstraintClauseTargetTests
         Assert.Null(target.RefinementNode);
     }
 
-    private static GenericConstraintClauseWhereClauseNode Generic(string name, int offset, params ConstraintNode[] constraints)
+    private static WhereClauseNode Generic(string name, int offset, params string[] constraints)
     {
-        var clause = BindingFragments.At<GenericConstraintClauseWhereClauseNode>(offset);
-        clause.Name = BindingFragments.Token(name);
-        clause.Constraints = new ConstraintListNode { Constraint = constraints[0], Constraints = [.. constraints.Skip(1)] };
-        return clause;
+        return ParsedSyntax.Parse(new string(' ', offset) + $"where {name} : {string.Join(", ", constraints)}",
+            MistParser.WithPositions.ParseWhereClause);
     }
 
     private static AdhocRefinementConstraintWhereClauseNode Adhoc(string name, int offset)

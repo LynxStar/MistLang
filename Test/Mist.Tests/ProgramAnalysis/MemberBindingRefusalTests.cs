@@ -1,7 +1,7 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -11,22 +11,22 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Bind hand-built syntax; the struct-local case also checks the resulting value at the analysis boundary.
+// The struct-local case also checks the resulting value at the analysis boundary.
 public sealed class MemberBindingRefusalTests
 {
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("unresolved-identifier", "MIST0296")]
-    [InlineData("unresolved-receiver-called-as-argument", "MIST0296")]
-    [InlineData("refused-member-access-as-an-argument", "MIST0301")]
-    [InlineData("refused-conditional-member-access-as-an-argument", "MIST0301")]
-    [InlineData("refused-static-member-as-an-argument", "MIST0301")]
-    [InlineData("refused-member-call-as-an-argument", "MIST0301")]
-    [InlineData("local-from-a-refused-member-access-passed-on", "MIST0301")]
-    [InlineData("local-from-an-ambiguous-call-passed-on", "MIST0386")]
-    [InlineData("local-from-an-ambiguous-index-passed-on", "MIST0386")]
-    [InlineData("unknown-receiver-member-reaches-its-call", "MIST0390")]
-    public void RefusalSurvivesBindingWithoutDownstreamCascades(string refusal, string diagnosticId)
+    [InlineData("unresolved-identifier", "MIST0296", 19)]
+    [InlineData("unresolved-receiver-called-as-argument", "MIST0296", 19)]
+    [InlineData("refused-member-access-as-an-argument", "MIST0301", 20)]
+    [InlineData("refused-conditional-member-access-as-an-argument", "MIST0301", 20)]
+    [InlineData("refused-static-member-as-an-argument", "MIST0301", 23)]
+    [InlineData("refused-member-call-as-an-argument", "MIST0301", 20)]
+    [InlineData("local-from-a-refused-member-access-passed-on", "MIST0301", 12)]
+    [InlineData("local-from-an-ambiguous-call-passed-on", "MIST0386", 14)]
+    [InlineData("local-from-an-ambiguous-index-passed-on", "MIST0386", 16)]
+    [InlineData("unknown-receiver-member-reaches-its-call", "MIST0390", 8)]
+    public void RefusalSurvivesBindingWithoutDownstreamCascades(string refusal, string diagnosticId, int column)
     {
         var f = new BindingFragments();
         var intType = f.Built.Type("Int32");
@@ -34,11 +34,10 @@ public sealed class MemberBindingRefusalTests
         _ = BindingFragments.Member(sink, "WriteLine", f.Built.Type("Void"), intType);
         _ = BindingFragments.Member(sink, "WriteLine", f.Built.Type("Void"), f.Built.Type("String"));
         _ = f.Local("console", sink);
-        ExpressionNode value;
+        string value;
         if(refusal.StartsWith("unresolved", StringComparison.Ordinal))
         {
-            value = BindingFragments.Expression(BindingFragments.Identifier("missing"),
-                refusal == "unresolved-identifier" ? [] : [Call("Describe")]);
+            value = refusal == "unresolved-identifier" ? "missing" : "missing.Describe()";
         }
         else if(refusal == "local-from-an-ambiguous-call-passed-on")
         {
@@ -47,7 +46,7 @@ public sealed class MemberBindingRefusalTests
             _ = BindingFragments.Member(owner, "Pick", intType, f.Built.Type("Int16"));
             _ = f.Local("api", owner);
             _ = f.Local("b", f.Built.Type("Byte"));
-            value = BindingFragments.Expression(BindingFragments.Identifier("api"), Call("Pick", BindingFragments.Expression(BindingFragments.Identifier("b"))));
+            value = "api.Pick(b)";
         }
         else if(refusal == "local-from-an-ambiguous-index-passed-on")
         {
@@ -56,14 +55,12 @@ public sealed class MemberBindingRefusalTests
             owner.IndexersList.Add(new Indexer(intType, [new Parameter("slot", f.Built.Type("Int16"))], DeclarationFragments.Public) { DeclaringType = owner });
             _ = f.Local("shelf", owner);
             _ = f.Local("b", f.Built.Type("Byte"));
-            var index = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-            index.Index = BindingFragments.Expression(BindingFragments.Identifier("b"));
-            value = BindingFragments.Expression(BindingFragments.Identifier("shelf"), index);
+            value = "shelf[b]";
         }
         else if(refusal == "refused-static-member-as-an-argument")
         {
             f.Register(HandBuiltModel.Class("Math"));
-            value = BindingFragments.Expression(BindingFragments.Identifier("Math"), Call("Rond"));
+            value = "Math.Rond()";
         }
         else
         {
@@ -71,30 +68,24 @@ public sealed class MemberBindingRefusalTests
                 ? f.Built.Interner.GetOrCreateUnionType([f.Built.Type("String"), f.Built.Type("Void")])
                 : refusal == "unknown-receiver-member-reaches-its-call" ? UnknownType.Instance : intType;
             _ = f.Local("k", type);
-            PostfixSuffixNode suffix;
-            if(refusal == "refused-conditional-member-access-as-an-argument")
+            value = refusal switch
             {
-                var optional = BindingFragments.At<OptionalMemberAccessSuffixPostfixSuffixNode>();
-                optional.Name = BindingFragments.Token("Lenght");
-                suffix = optional;
-            }
-            else
-            {
-                suffix = refusal == "refused-member-call-as-an-argument" ? Call("Nope") : Access(refusal == "unknown-receiver-member-reaches-its-call" ? "Length" : "Lenght");
-            }
-
-            value = BindingFragments.Expression(BindingFragments.Identifier("k"), suffix);
+                "refused-conditional-member-access-as-an-argument" => "k?.Lenght",
+                "refused-member-call-as-an-argument" => "k.Nope()",
+                "unknown-receiver-member-reaches-its-call" => "k.Length",
+                _ => "k.Lenght",
+            };
         }
 
         if(refusal.StartsWith("local-from-", StringComparison.Ordinal))
         {
-            var declaration = Declare("bad", value);
+            var declaration = ParsedSyntax.Statement($"var bad = {value};");
             var bound = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(declaration, f.Binding, f.Builder));
             Assert.True(bound.Local.IsFailed);
-            value = BindingFragments.Expression(BindingFragments.Identifier("bad"));
+            value = "bad";
         }
 
-        var expression = f.Bind(BindingFragments.Identifier("console"), Call("WriteLine", value));
+        var expression = PostfixBinder.BindPostfix(ParsedSyntax.Postfix($"console.WriteLine({value})"), f.Binding, f.Builder);
         Diagnostic diagnostic;
         if(refusal == "unknown-receiver-member-reaches-its-call")
         {
@@ -108,9 +99,8 @@ public sealed class MemberBindingRefusalTests
             diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         }
 
-
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal(column, diagnostic.Position().Start.Column);
     }
 
     [Theory]
@@ -123,41 +113,14 @@ public sealed class MemberBindingRefusalTests
         point.FieldsList.Add(new Field("x", f.Built.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = point });
         point.FieldsList.Add(new Field("y", f.Built.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = point });
         f.Register(point);
-        var uninitialized = new UninitializedVariableStatementStatementNode
-        {
-            UninitializedVariable = new UninitializedVariableDeclarationNode { Type = BindingFragments.TypeName("Point"), Name = BindingFragments.Token("p") },
-        };
-        var declared = StatementBinder.BindStatement(uninitialized, f.Binding, f.Builder);
-        var target = f.Bind(BindingFragments.Identifier("p"), Access("x"));
+        var declared = StatementBinder.BindStatement(ParsedSyntax.Statement("Point p;"), f.Binding, f.Builder);
+        var target = PostfixBinder.BindPostfix(ParsedSyntax.Postfix("p.x"), f.Binding, f.Builder);
         var assignment = new AssignmentExpression(HandBuiltModel.Node(20), target, HandBuiltModel.Literal(f.Built.Type("Int32"), 1L), f.Built.Type("Int32"));
-        var bad = StatementBinder.BindStatement(Declare("bad", BindingFragments.Expression(BindingFragments.Identifier("p"), Access("missing"))), f.Binding, f.Builder);
+        var bad = StatementBinder.BindStatement(ParsedSyntax.Statement("var bad = p.missing;"), f.Binding, f.Builder);
         var root = HandBuiltModel.Block(declared, new ExpressionStatement(assignment), bad);
         Assert.Empty(f.Built.Analyze(new DefiniteAssignmentAnalyzer(), root));
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.True(diagnostic.Number.Value == "MIST0301", refusal);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
-    }
-
-    private static VariableDeclarationStatementStatementNode Declare(string name, ExpressionNode initializer)
-    {
-        return new()
-        {
-            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode { Name = BindingFragments.Token(name), Initializer = initializer },
-        };
-    }
-
-    private static MemberAccessSuffixPostfixSuffixNode Access(string name)
-    {
-        var node = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        node.Name = BindingFragments.Token(name);
-        return node;
-    }
-
-    private static MethodCallSuffixPostfixSuffixNode Call(string name, params ExpressionNode[] arguments)
-    {
-        var node = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        node.Name = BindingFragments.Token(name);
-        node.Arguments = BindingFragments.Arguments(arguments);
-        return node;
+        Assert.Equal(12, diagnostic.Position().Start.Column);
     }
 }

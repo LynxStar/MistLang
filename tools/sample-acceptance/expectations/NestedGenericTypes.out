@@ -4,4 +4,6 @@ target-typed-new=boxed
 Info=wrapper Echo=3
 Derived<int>.Inner.Pick=9
 optional-present=7
+panel sides: Left, Right, left again=True, same type=False
+child panel: parent=23, label=#7
 === Nested Generic Types Done ===

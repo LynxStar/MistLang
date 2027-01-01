@@ -4,7 +4,6 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 
@@ -17,16 +16,8 @@ public sealed class QualifiedUsingTriviaTests
     public void SpacedSeparatorsRegisterTheFullDottedNameForLookupAndValidation()
     {
         var source = new SourceText("", "using A . B . C;");
-        var directive = new UsingDeclarationNode
-        {
-            Name = new QualifiedIdentifierNode
-            {
-                IDENTIFIER = MistTypeGenerator.MakeToken("A", 6),
-                IDENTIFIERs = [MistTypeGenerator.MakeToken("B", 10), MistTypeGenerator.MakeToken("C", 14)],
-                Span = new Storm.Runtime.SourceSpan(6, 9),
-            },
-        };
-        var ast = new CompilationUnitNode { Usings = [directive] };
+        var ast = ParsedSyntax.Parse(source, MistParser.WithPositions.ParseCompilationUnit);
+        var directive = ast.Usings[0];
         var model = new Model();
         var diagnostics = new DiagnosticBag();
         var context = new BuilderContext(model, diagnostics, NullAmbientTypeProvider.Instance);

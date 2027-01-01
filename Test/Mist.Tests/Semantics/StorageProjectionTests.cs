@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -16,6 +17,25 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class StorageProjectionTests
 {
+    [Fact]
+    public void OnlyTheNumberedReadCountsThroughTheOpenPack()
+    {
+        var (_, pack, _) = Bundle();
+        var flag = HandBuiltModel.Struct("Flag");
+        var tuple = new TupleType([flag, new SpreadType(pack), flag]);
+        var named = new NamedTupleType(tuple, [null, null, "last"]);
+
+        Assert.Null(find("Item1").TuplePosition);
+        Assert.Null(find("last").TuplePosition);
+        Assert.Equal((tuple, 2), find("Item3").TuplePosition);
+        Assert.Same(flag, find("Item3").Field.Type);
+
+        FieldResult find(string name)
+        {
+            return Assert.IsType<FieldResult>(TypeMemberLookup.Find(named, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null)));
+        }
+    }
+
     [Theory]
     [InlineData("Item1")]
     [InlineData("Slot1")]
@@ -27,7 +47,7 @@ public sealed class StorageProjectionTests
         var context = new BuilderContext(model.Model, new DiagnosticBag(), NullAmbientTypeProvider.Instance);
         var body = new BindingContext(new BodyScope(new MethodScope(bundle.Scope)), null);
 
-        var bound = IdentifierBinder.BindIdentifier(BindingFragments.Identifier(name), body, context);
+        var bound = IdentifierBinder.BindIdentifier(Assert.IsType<IdentifierExpressionPrimaryNode>(ParsedSyntax.Postfix(name).Target), body, context);
 
         var access = Assert.IsType<MemberAccessExpression>(bound);
         _ = Assert.IsType<ThisExpression>(access.Receiver);

@@ -1,45 +1,31 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace StampableInference;
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Box<T>
-{
-    public T Item;
-
-    public Box(T item)
-    {
-        this.Item = default(Box<T>).Item!;
-        MistǀReceiver<T>.Rebind(ref this.Item, item);
-    }
-
-    private Box(T p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.Item = p0;
-    }
-
-    internal static Box<T> __FromParts(T p0, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Box<T>(p0, default(Mist.Emission.CSharp.__StructInit));
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        Box<int>[] numbers = new Box<int>[2];
-        System.Console.WriteLine(System.FormattableString.Invariant($"numbers[0].Item={numbers[0].Item}"));
-        Box<string> text = new Box<string>("ready");
-        System.Console.WriteLine($"text.Item={text.Item}");
+        Box_Of_Int32[] numbers = new Box_Of_Int32[2];
+        Console.WriteLine(("numbers[0].Item=" + MistText.Format(numbers[0].Item)));
+        Box_Of_String text = new Box_Of_String("ready");
+        Console.WriteLine(("text.Item=" + text.Item));
     }
+}
 
-    public Program()
-    {
-    }
+#nullable enable annotations
+namespace StampableInference;
+public struct Box_Of_Int32
+{
+    public int Item;
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace StampableInference;
+public struct Box_Of_String
+{
+    public string Item;
+    public Box_Of_String(string item)
     {
-        return new Program();
+        this.Item = item;
     }
 }

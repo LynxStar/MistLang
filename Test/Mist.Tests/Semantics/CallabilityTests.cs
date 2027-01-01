@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
@@ -220,32 +219,7 @@ public sealed class CallabilityTests
 
         public Expression Bind(string call)
         {
-            var one = Reference("one");
-            return call switch
-            {
-                "holder.Number(one)" => Fragments.Bind(BindingFragments.Identifier("holder"), MethodCall("Number", one)),
-                "Holder.Shared(one)" => Fragments.Bind(BindingFragments.Identifier("Holder"), MethodCall("Shared", one)),
-                "count(one)" => Fragments.Bind(BindingFragments.Identifier("count"), Invocation(one)),
-                "U(one)" => Fragments.Bind(BindingFragments.Identifier("U"), Invocation(one)),
-                "Holder(one)" => Fragments.Bind(BindingFragments.Identifier("Holder"), Invocation(one)),
-                "Callback(one)" => Fragments.Bind(BindingFragments.Identifier("Callback"), Invocation(one)),
-                "holder.GetNumber()(one)" => Fragments.Bind(BindingFragments.Identifier("holder"), MethodCall("GetNumber"), Invocation(one)),
-                "maybe?.Number(one)" => Fragments.Bind(BindingFragments.Identifier("maybe"), OptionalMethodCall("Number", one)),
-                "holder.Handler(one)" => Fragments.Bind(BindingFragments.Identifier("holder"), MethodCall("Handler", one)),
-                "holder.Transform(one)" => Fragments.Bind(BindingFragments.Identifier("holder"), MethodCall("Transform", one)),
-                "Holder.SharedHandler(one)" => Fragments.Bind(BindingFragments.Identifier("Holder"), MethodCall("SharedHandler", one)),
-                "handler(one)" => Fragments.Bind(BindingFragments.Identifier("handler"), Invocation(one)),
-                "Holder.CallsItsParameter(one, x => x)" => Fragments.Bind(BindingFragments.Identifier("Holder"), MethodCall("CallsItsParameter", one, Lambda())),
-                "holder.CallsItsOwnHandlers()" => Fragments.Bind(BindingFragments.Identifier("holder"), MethodCall("CallsItsOwnHandlers")),
-                "optional(one)" => Fragments.Bind(BindingFragments.Identifier("optional"), Invocation(one)),
-                "maybe?.Handler(one)" => Fragments.Bind(BindingFragments.Identifier("maybe"), OptionalMethodCall("Handler", one)),
-                "holder.Label(one)" => Fragments.Bind(BindingFragments.Identifier("holder"), MethodCall("Label", one)),
-                "numbers.Count()" => Fragments.Bind(BindingFragments.Identifier("numbers"), MethodCall("Count")),
-                "builder.Length(one)" => Fragments.Bind(BindingFragments.Identifier("builder"), MethodCall("Length", one)),
-                "positive(one)" => Fragments.Bind(BindingFragments.Identifier("positive"), Invocation(one)),
-                "clrHolder.Callback(one)" => Fragments.Bind(BindingFragments.Identifier("clrHolder"), MethodCall("Callback", one)),
-                _ => throw new ArgumentOutOfRangeException(nameof(call), call, "Not a call this fixture spells."),
-            };
+            return PostfixBinder.BindPostfix(ParsedSyntax.Postfix(call), Fragments.Binding, Fragments.Builder);
         }
 
         public Expression BindBare(string kind, string name, IMistType type)
@@ -268,7 +242,7 @@ public sealed class CallabilityTests
             }
 
             return PostfixBinder.BindPostfix(
-                new PostfixNode { Target = BindingFragments.Identifier(name), Suffix = [Invocation(Reference("one"))] },
+                ParsedSyntax.Postfix($"{name}(one)"),
                 new BindingContext(scope, null),
                 Fragments.Builder);
         }
@@ -376,39 +350,6 @@ public sealed class CallabilityTests
                 Getter = new PropertyAccessor { IsAuto = true },
                 Setter = new PropertyAccessor { IsAuto = true },
             });
-        }
-
-        private static ExpressionNode Reference(string local)
-        {
-            return BindingFragments.Expression(BindingFragments.Identifier(local));
-        }
-
-        private static ExpressionNode Lambda()
-        {
-            return new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Reference("x")) };
-        }
-
-        private static MethodCallSuffixPostfixSuffixNode MethodCall(string name, params ExpressionNode[] arguments)
-        {
-            var suffix = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-            suffix.Name = BindingFragments.Token(name);
-            suffix.Arguments = BindingFragments.Arguments(arguments);
-            return suffix;
-        }
-
-        private static OptionalMethodCallSuffixPostfixSuffixNode OptionalMethodCall(string name, params ExpressionNode[] arguments)
-        {
-            var suffix = BindingFragments.At<OptionalMethodCallSuffixPostfixSuffixNode>();
-            suffix.Name = BindingFragments.Token(name);
-            suffix.Arguments = BindingFragments.Arguments(arguments);
-            return suffix;
-        }
-
-        private static InvocationSuffixPostfixSuffixNode Invocation(params ExpressionNode[] arguments)
-        {
-            var suffix = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-            suffix.Arguments = BindingFragments.Arguments(arguments);
-            return suffix;
         }
     }
 }

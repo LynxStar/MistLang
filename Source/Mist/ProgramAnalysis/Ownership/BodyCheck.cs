@@ -64,25 +64,25 @@ internal static class BodyCheck
     private static readonly ThisTier[] LeastFirst = [ThisTier.ReadonlyRef, ThisTier.Frozen, ThisTier.Borrowed, ThisTier.Owned];
     private static readonly Holder[] WeakestFirst = [Holder.ReadonlyRef, Holder.Frozen, Holder.Borrowed, Holder.BorrowedRef, Holder.Owner];
 
-    public static BodyFindings Check(
+    public static BodyFindings Check(FlowGraphs flowGraphs,
         CheckedBody body, Signatures signatures, CloneDerivation clones,
         Func<FlowStep, BodyView, ImmutableArray<Call>>? uses = null, Func<object, FlowGraph>? graphs = null)
     {
         var made = uses ?? Made;
-        var graphOf = graphs ?? FlowGraphs.Shared.GraphOf;
+        var graphOf = graphs ?? flowGraphs.GraphOf;
         var flows = body.Roots.Select(root => (Root: root, Graph: graphOf(root))).ToList();
         FlowStep? chain = body.Member is Constructor { ChainKind: not ConstructorChainKind.None } chaining && body.Body is not null
             ? new FlowStep(FlowStepKind.Run, chaining)
             : null;
         var steps = flows.SelectMany(flow => flow.Graph.Blocks).SelectMany(block => block.Steps).Concat(chain is { } call ? [call] : []).Distinct().ToList();
         var tiers = new BodyTiers(body);
-        var shape = BodyView.Over(body.Roots, tiers.Of, body.This, signatures, clones) with
+        var shape = BodyView.Over(flowGraphs, body.Roots, tiers.Of, body.This, signatures, clones) with
         {
             Body = body.Body,
             ReadCondition = (body.Member as Indexer)?.ReadCondition,
-            SlotIndex = SlotIndices.Resolve(flows, steps),
+            Slots = SlotIndices.For(flowGraphs, flows),
             Parameters = body.Parameters,
-            Receiver = body is { This: Holder.Owner, Nesting: Nesting.None, Member: Method taking } ? OwnedReceivers.Declared(taking) : null,
+            Receiver = body is { This: Holder.Owner, Nesting: Nesting.None, Member: Method taking } ? OwnedReceivers.Declared(flowGraphs, taking) : null,
             InConstructor = body.Member is Constructor,
             ReturnsWholeLoan = body.Member is Method { ReturnsWholeLoan: true },
             ReturnedLoan = body.Member is Method { ReturnedLoanParameter: { } source } ? body.Parameters[source] : null,
@@ -92,10 +92,12 @@ internal static class BodyCheck
         };
 
         var entry = OwnershipState.Empty;
-        if(body.Member is Method method && method.EmptyStorageConditions.Count > 0)
+        if(body.Member is Method method)
         {
-            entry = entry.WithSlotFacts([.. method.EmptyStorageConditions.Select(condition =>
-                new SlotFact(BodyView.ThisPlace.Field(condition.Field), body.Parameters[condition.IndexParameter])).SelectMany(slot => new[] { slot, slot with { RequiresVoid = false } })]);
+            foreach(var condition in method.EmptyStorageConditions)
+            {
+                entry = entry.Prove(new SlotProof(BodyView.ThisPlace.Field(condition.Field), body.Parameters[condition.IndexParameter], null, SlotProofKind.Absent));
+            }
         }
 
         if(body.This == Holder.Dropping && body.Member is Method { DeclaringType: { } owner } drop)
@@ -178,7 +180,7 @@ internal static class BodyCheck
                 state = walk.Transfer(state, chained);
             }
 
-            var solution = FlowSolution<OwnershipState>.Solve(graph, walk, state);
+            var solution = FlowSolution<OwnershipState>.Check(graph, walk, state);
             solution.Replay(judge);
             state = solution.ReachesExit ? solution.AtExit : state;
         }

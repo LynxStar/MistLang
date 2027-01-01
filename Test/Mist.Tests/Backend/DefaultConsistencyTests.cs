@@ -1,6 +1,7 @@
 // Purity Requirement 12.1 and defaultability Requirement 6. A type with no default (an argument-taking
 // constructor and no block) leaves its initializers as ordinary construction-time code.
 
+using Mist.ProgramModel.Model.Expressions;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -8,46 +9,145 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class DefaultConsistencyTests
 {
+    private readonly PuritySpecFragments fixture = new();
+
     private const string NotConsistent = "MIST0143";
 
-    [Theory]
-    [InlineData("initializer-allocating-through-a-pure-constructor-of-a-pure-type")]
-    [InlineData("initializer-allocating-through-a-pure-constructor")]
-    [InlineData("initializer-allocating-through-an-inferred-pure-constructor")]
-    [InlineData("initializer-reading-a-readonly-static")]
-    [InlineData("initializer-adding-two-literals")]
-    [InlineData("initializer-of-an-array-literal")]
-    [InlineData("struct-initializer-reading-a-readonly-static")]
-    [InlineData("default-entry-reading-a-readonly-static")]
-    [InlineData("default-entry-allocating-through-a-pure-constructor")]
-    public void AConsistentInitializerOrEntry_IsAdmitted(string declaration)
+    [Fact]
+    public void InitializerAllocatingThroughAPureConstructorOfAPureType()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze(declaration));
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(), "V", fixture.Vec()));
     }
 
-    [Theory]
-    [InlineData("initializer-reading-a-mutable-static", "N")]
-    [InlineData("initializer-allocating-through-an-impure-constructor", "L")]
-    [InlineData("struct-initializer-reading-a-mutable-static", "N")]
-    [InlineData("property-initializer-reading-a-mutable-static", "N")]
-    [InlineData("default-entry-reading-a-mutable-static", "N")]
-    [InlineData("default-entry-allocating-through-an-impure-constructor", "L")]
-    public void AnInconsistentInitializerOrEntry_IsRefusedNamingTheFieldAndTheType(string declaration, string field)
+    [Fact]
+    public void InitializerAllocatingThroughAPureConstructor()
     {
-        var finding = Assert.Single(new PuritySpecFragments().Analyze(declaration));
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(), "B", fixture.Bag()));
+    }
+
+    [Fact]
+    public void InitializerAllocatingThroughAnInferredPureConstructor()
+    {
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(), "Q", fixture.Quiet()));
+    }
+
+    [Fact]
+    public void InitializerReadingAReadonlyStatic()
+    {
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(), "N", PuritySpecFragments.StaticRead(fixture.Limit, 37)));
+    }
+
+    [Fact]
+    public void InitializerAddingTwoLiterals()
+    {
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(), "N", fixture.Arithmetic(fixture.Number(1), BinaryOperatorKind.Add, fixture.Number(2))));
+    }
+
+    [Fact]
+    public void InitializerOfAnArrayLiteral()
+    {
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(), "Xs", new ArrayLiteralExpression(PuritySpecFragments.Node(37), fixture.Integer, [fixture.Number(1), fixture.Number(2)], fixture.ArrayOfInt())));
+    }
+
+    [Fact]
+    public void StructInitializerReadingAReadonlyStatic()
+    {
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(isStruct: true), "N", PuritySpecFragments.StaticRead(fixture.Limit, 37)));
+    }
+
+    [Fact]
+    public void DefaultEntryReadingAReadonlyStatic()
+    {
+        Assert.Empty(fixture.Defaulted("N", PuritySpecFragments.StaticRead(fixture.Limit, 37)));
+    }
+
+    [Fact]
+    public void DefaultEntryAllocatingThroughAPureConstructor()
+    {
+        Assert.Empty(fixture.Defaulted("V", fixture.Vec()));
+    }
+
+    [Fact]
+    public void InitializerReadingAMutableStatic()
+    {
+        var finding = Assert.Single(fixture.Initialized(PuritySpecFragments.Box(), "N", PuritySpecFragments.StaticRead(fixture.Counter, 37)));
 
         Assert.Equal(NotConsistent, finding.Number.Value);
-        Assert.Contains($"'{field}'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("\'N\'", finding.Message, StringComparison.Ordinal);
         Assert.Contains("Box", finding.Message, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("initializer-of-a-type-with-only-an-argument-taking-constructor")]
-    [InlineData("impure-allocation-in-an-initializer-of-a-type-with-only-an-argument-taking-constructor")]
-    [InlineData("struct-initializer-of-a-type-with-only-an-argument-taking-constructor")]
-    [InlineData("static-initializer-reading-a-mutable-static")]
-    public void ATypeWithNoDefault_LeavesItsInitializersUnconstrained(string declaration)
+    [Fact]
+    public void InitializerAllocatingThroughAnImpureConstructor()
     {
-        Assert.Empty(new PuritySpecFragments().Analyze(declaration));
+        var finding = Assert.Single(fixture.Initialized(PuritySpecFragments.Box(), "L", fixture.Loud()));
+
+        Assert.Equal(NotConsistent, finding.Number.Value);
+        Assert.Contains("\'L\'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Box", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StructInitializerReadingAMutableStatic()
+    {
+        var finding = Assert.Single(fixture.Initialized(PuritySpecFragments.Box(isStruct: true), "N", PuritySpecFragments.StaticRead(fixture.Counter, 37)));
+
+        Assert.Equal(NotConsistent, finding.Number.Value);
+        Assert.Contains("\'N\'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Box", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PropertyInitializerReadingAMutableStatic()
+    {
+        var finding = Assert.Single(fixture.PropertyInitialized(PuritySpecFragments.StaticRead(fixture.Counter, 37)));
+
+        Assert.Equal(NotConsistent, finding.Number.Value);
+        Assert.Contains("\'N\'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Box", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DefaultEntryReadingAMutableStatic()
+    {
+        var finding = Assert.Single(fixture.Defaulted("N", PuritySpecFragments.StaticRead(fixture.Counter, 37)));
+
+        Assert.Equal(NotConsistent, finding.Number.Value);
+        Assert.Contains("\'N\'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Box", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DefaultEntryAllocatingThroughAnImpureConstructor()
+    {
+        var finding = Assert.Single(fixture.Defaulted("L", fixture.Loud()));
+
+        Assert.Equal(NotConsistent, finding.Number.Value);
+        Assert.Contains("\'L\'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Box", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InitializerOfATypeWithOnlyAnArgumentTakingConstructor()
+    {
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(), "N", PuritySpecFragments.StaticRead(fixture.Counter, 37), constructed: true));
+    }
+
+    [Fact]
+    public void ImpureAllocationInAnInitializerOfATypeWithOnlyAnArgumentTakingConstructor()
+    {
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(), "L", fixture.Loud(), constructed: true));
+    }
+
+    [Fact]
+    public void StructInitializerOfATypeWithOnlyAnArgumentTakingConstructor()
+    {
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(isStruct: true), "N", PuritySpecFragments.StaticRead(fixture.Counter, 37), constructed: true));
+    }
+
+    [Fact]
+    public void StaticInitializerReadingAMutableStatic()
+    {
+        Assert.Empty(fixture.Initialized(PuritySpecFragments.Box(), "N", PuritySpecFragments.StaticRead(fixture.Counter, 37), isStatic: true));
     }
 }

@@ -20,6 +20,7 @@ public record FormatterTestInput(
     int Line,
     int Column);
 
+[Trait("Tier", "1")]
 public class DiagnosticFormatterPropertyTests
 {
     private static readonly Regex Case1Pattern = new(

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -105,11 +106,6 @@ internal static class LocalFunctionReads
 
     public static Method? Entered(object node)
     {
-        return node switch
-        {
-            InvocationExpression { Receiver: MethodReferenceExpression { Method: { DeclaringType: null } callee } } => callee,
-            FunctionReferenceExpression { Receiver: null, Method: { DeclaringType: null } named } => named,
-            _ => null,
-        };
+        return CallTarget.NamedLocal(node);
     }
 }

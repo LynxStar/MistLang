@@ -3,9 +3,7 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -30,6 +28,8 @@ internal sealed partial class FactFlow
 
         var joined = Nothing with
         {
+            CheckingDepth = left.CheckingDepth,
+            Holders = holders,
             Unseen = holders.Unseen,
             PatternSources = left.PatternSources,
             Kept = Kept(left.Kept, right.Kept),
@@ -45,7 +45,7 @@ internal sealed partial class FactFlow
         {
             if(!pairs.TryGetValue((before, after), out var value))
             {
-                value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node);
+                value = ReferenceEquals(before, after) ? before : flowGraphs.FactValues.Create(before.Type, before.DisplayName, before.Node);
                 pairs.Add((before, after), value);
                 if(!ReferenceEquals(before, after))
                 {
@@ -78,8 +78,8 @@ internal sealed partial class FactFlow
             joined = joined with { Results = joined.Results.SetItem(receiver.Receiver, new Term(value)) };
         }
 
-        var leftMembers = SlotPaths(left.Bindings);
-        var rightMembers = SlotPaths(right.Bindings);
+        var leftMembers = SlotRoute.Paths(left.Bindings);
+        var rightMembers = SlotRoute.Paths(right.Bindings);
         var pending = new Queue<(Value? Before, Value? After, Value Joined, ImmutableHashSet<Value> Ancestors)>();
         foreach(var ((before, after), value) in pairs)
         {
@@ -88,7 +88,7 @@ internal sealed partial class FactFlow
 
         foreach(var holder in left.Bindings.Order.Concat(right.Bindings.Order))
         {
-            if(joined.Bindings.Get(holder) is not null || holders.Unseen.Contains(holder) || !IsStableMember(holder))
+            if(joined.Bindings.Get(holder) is not null || holders.Unseen.Contains(holder) || !SlotRoute.Stable(holder))
             {
                 continue;
             }
@@ -97,7 +97,7 @@ internal sealed partial class FactFlow
             var after = right.Bindings.Get(holder);
             if((before ?? after) is { } observed && (before is not null ? leftMembers : rightMembers)[observed].Any())
             {
-                var carried = new Value(observed.Type, observed.DisplayName, observed.Node);
+                var carried = flowGraphs.FactValues.Create(observed.Type, observed.DisplayName, observed.Node);
                 joined = joined with { Bindings = joined.Bindings.Set(holder, carried) };
                 pending.Enqueue((before, after, carried, ImmutableHashSet<Value>.Empty));
             }
@@ -125,14 +125,13 @@ internal sealed partial class FactFlow
                 ancestors = ancestors.Add(oneSided);
             }
 
-            var firstMembers = before is null ? Enumerable.Empty<MemberHolder>() : leftMembers[before];
-            var secondMembers = after is null ? Enumerable.Empty<MemberHolder>() : rightMembers[after];
-            foreach(var member in firstMembers.Concat(secondMembers).Select(holder => holder.Member).Distinct())
+            var firstMembers = before is null ? [] : leftMembers[before];
+            var secondMembers = after is null ? [] : rightMembers[after];
+            foreach(var route in firstMembers.Concat(secondMembers).Select(route => route.On(value)).Distinct())
             {
-                var holder = new MemberHolder(value, member);
-                var first = before is null ? null : left.Bindings.Get(new MemberHolder(before, member));
-                var second = after is null ? null : right.Bindings.Get(new MemberHolder(after, member));
-                var slot = IsSlotHolder(holder);
+                var holder = route.Holder;
+                var first = before is null ? null : route.On(before).Follow(left.Bindings);
+                var second = after is null ? null : route.On(after).Follow(right.Bindings);
                 if(first is not null && second is not null)
                 {
                     if(joined.Bindings.Get(holder) is null)
@@ -140,7 +139,7 @@ internal sealed partial class FactFlow
                         bind(holder, first, second);
                     }
 
-                    if(slot)
+                    if(route.IsSlot)
                     {
                         _ = slotPairs.TryAdd((first, second), joined.Bindings.Values[holder]);
                     }
@@ -149,13 +148,12 @@ internal sealed partial class FactFlow
                         pending.Enqueue((first, second, joined.Bindings.Values[holder], ancestors));
                     }
                 }
-                else if((first ?? second) is { } observed && !IsTupleField(holder))
+                else if((first ?? second) is { } observed && !route.IsPosition)
                 {
-                    var carried = new Value(observed.Type, observed.DisplayName, observed.Node);
-                    joined = joined with { Bindings = joined.Bindings.Set(holder, carried) };
-                    if(slot)
+                    var carried = flowGraphs.FactValues.Create(observed.Type, observed.DisplayName, observed.Node);
+                    joined = route.Restore(joined, carried);
+                    if(route.IsSlot)
                     {
-                        joined = joined.SetItem(holder, Knowledge.Unknown with { NeedsSlotFactsOnRead = true });
                         // An unread slot has no predecessor value to link on that path.
                         (first is not null ? mine : theirs).Add(new Fact(new Term(carried).Subtract(new Term(observed)), Relation.Equal));
                     }
@@ -172,106 +170,8 @@ internal sealed partial class FactFlow
             .Concat(joined.Results.Values.SelectMany(term => term.Variables))
             .Concat(joined.CompoundInputs.Values.SelectMany(term => term.Variables));
         var bag = left.Bag.Join(right.Bag, mine, theirs, alternativeCap, live);
-        var mayMergeAlternatives = left.Bag.Alternatives.Length + right.Bag.Alternatives.Length > alternativeCap;
-        return JoinControlled(joined with { Bag = KeepSlotEqualities(bag, left.Bag, right.Bag, slotPairs, mayMergeAlternatives) }, left, right);
-    }
-
-    private static bool IsSlotHolder(object holder)
-    {
-        return holder is MemberHolder { Member: TypeParameter or AbstractSlot };
-    }
-
-    private static ILookup<Value, MemberHolder> SlotPaths(Bindings bindings)
-    {
-        var members = bindings.Order.OfType<MemberHolder>().ToList();
-        var paths = members.Where(holder => IsSlotHolder(holder) || IsTupleField(holder)).ToHashSet();
-        if(paths.Count != 0)
-        {
-            var parents = members.Where(holder => IsStableMember(holder.Member) || IsTupleField(holder)).ToLookup(holder => bindings.Values[holder]);
-            var pending = new Queue<Value>(paths.Select(holder => holder.Receiver));
-            while(pending.TryDequeue(out var owner))
-            {
-                foreach(var parent in parents[owner])
-                {
-                    if(paths.Add(parent))
-                    {
-                        pending.Enqueue(parent.Receiver);
-                    }
-                }
-            }
-        }
-
-        return members.Where(paths.Contains).ToLookup(holder => holder.Receiver);
-    }
-
-    private static bool IsTupleField(MemberHolder holder)
-    {
-        return holder.Member is Field field && TupleStorage.PositionalFields(holder.Receiver.Type).Contains(field);
-    }
-
-    private static bool IsStableMember(object member)
-    {
-        return member switch
-        {
-            Field field => field.Modifiers.IsReadonly,
-            Property property => StableMembers.IsStable(new PropertyResult(property, property.DeclaringType!, [])),
-            _ => false,
-        };
-    }
-
-    private static Bag KeepSlotEqualities(Bag joined, Bag left, Bag right, Dictionary<(Value Before, Value After), Value> slots, bool mayMergeAlternatives)
-    {
-        if(slots.Count < 2)
-        {
-            return joined;
-        }
-
-        foreach(var ((before, after), value) in slots)
-        {
-            if(ReferenceEquals(before, after) && !mayMergeAlternatives)
-            {
-                continue;
-            }
-
-            var first = CommonCopies(left, before);
-            var second = CommonCopies(right, after);
-            foreach(var (other, copy) in slots)
-            {
-                var otherNeedsProof = mayMergeAlternatives || !ReferenceEquals(other.Before, other.After);
-                if(ReferenceEquals(value, copy) || (otherNeedsProof && value.Id > copy.Id))
-                {
-                    continue;
-                }
-
-                if(ProvesSlotEquality(left, before, other.Before, first) && ProvesSlotEquality(right, after, other.After, second))
-                {
-                    joined = joined.Add(new Fact(new Term(value).Subtract(new Term(copy)), Relation.Equal));
-                }
-            }
-        }
-
-        return joined;
-    }
-
-    private static HashSet<Value> CommonCopies(Bag bag, Value value)
-    {
-        return bag.Alternatives.Select(path => bag.EqualValues(value, path)).Aggregate((left, right) => left.Intersect(right)).ToHashSet();
-    }
-
-    private static bool ProvesSlotEquality(Bag bag, Value value, Value other, HashSet<Value> copies)
-    {
-        if(copies.Contains(other))
-        {
-            return true;
-        }
-
-        if(IntegralTypes.Range(value.Type) is null || IntegralTypes.Range(other.Type) is null)
-        {
-            return false;
-        }
-
-        var equality = new Fact(new Term(value).Subtract(new Term(other)), Relation.Equal);
-        return Chain.Prove(bag, equality.Denial(), equality.Term.Variables.ToHashSet()) is Proven;
+        var equalities = SlotEqualities.AtJoin(bag, left.Bag, right.Bag, slotPairs, alternativeCap);
+        return JoinControlled(joined with { Bag = equalities }, left, right);
     }
 
     // Every use of a capture follows its one Declare, so two paths that both hold it hold it from one step.

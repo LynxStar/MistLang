@@ -15,6 +15,7 @@ namespace Mist.Tests.Driver;
 /// The driver's own stop decisions before the pipeline runs, and what it hands the pipeline about external
 /// assemblies. A stopped compile uses a lexer and parser that throw, so a stop that fails to stop is a failure.
 /// </summary>
+[Collection(nameof(BuildChainEnvironment))]
 [Trait("Tier", "4")]
 public sealed class CompilerDriverOrchestrationTests : IDisposable
 {
@@ -57,24 +58,6 @@ public sealed class CompilerDriverOrchestrationTests : IDisposable
     }
 
     [Fact]
-    public void ARootManifestThatIsNotToml_EndsTheCompileAtLoadingWithItsError()
-    {
-        _ = Directory.CreateDirectory(scratchDir);
-        var manifest = Path.Combine(scratchDir, ProjectFileParser.FileName);
-        File.WriteAllText(manifest, "name = \"Probe\"\n[references\n");
-
-        var result = StoppingDriver().Compile(Options(scratchDir));
-
-        Assert.False(result.Succeeded);
-        var error = Assert.Single(result.Diagnostics);
-        Assert.Equal(DriverDiagnostics.ProjectTomlError.Number, error.Number);
-        Assert.Equal(manifest, error.Location.Path);
-        Assert.StartsWith($"Failed to parse project file '{manifest}': ", error.Message);
-        Assert.Equal(["start 1", "complete 1"], reporter.Sequence);
-        Assert.Empty(reporter.DetailsOf("1"));
-    }
-
-    [Fact]
     public void ARuntimeIdentifierTheRestoredGraphLacks_StopsTheCompileBeforeLexing()
     {
         var options = Options(scratchDir) with
@@ -83,7 +66,12 @@ public sealed class CompilerDriverOrchestrationTests : IDisposable
             RuntimeIdentifier = "mist-unknown-rid",
         };
 
-        var result = StoppingDriver().Compile(options);
+        var result = StoppingDriver().Compile(options, restore: (_, directory) =>
+        {
+            var graph = Path.Combine(directory, "graph.json");
+            File.WriteAllText(graph, """{ "runtimes": { "any": {} } }""");
+            return RestoreFixture.Assets(directory, framework: new { runtimeIdentifierGraphPath = graph });
+        });
 
         Assert.False(result.Succeeded);
         var unknown = Assert.Single(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
@@ -160,3 +148,6 @@ public sealed class CompilerDriverOrchestrationTests : IDisposable
         }
     }
 }
+
+[CollectionDefinition(nameof(BuildChainEnvironment), DisableParallelization = true)]
+public sealed class BuildChainEnvironment;

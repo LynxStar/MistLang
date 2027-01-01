@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Integration;
 
@@ -31,9 +32,8 @@ public sealed class PipelineDebugTests
         var contents = File.ReadAllText(programFile);
         var sourceText = new SourceText(programFile, contents);
 
-        var lexer = new Mist.Lexing.MistLexer();
         var lexBag = new DiagnosticBag();
-        var tokenStream = lexer.Lex(sourceText, lexBag);
+        var tokenStream = LexedText.Scan(sourceText, lexBag);
         Assert.False(lexBag.HasErrors, $"Lexing failed: {string.Join(", ", lexBag.ToImmutableArray().Select(d => d.Message))}");
 
         // Dump token stream for debugging
@@ -44,9 +44,8 @@ public sealed class PipelineDebugTests
         var tokenDump = string.Join("\n", defaultTokens.Take(30).Select((t, i) =>
             $"  [{i}] Kind={(TokenKind)t.Kind} Lexeme='{t.Lexeme}'"));
 
-        var parser = new Mist.Parsing.MistParser();
         var parseBag = new DiagnosticBag();
-        var parseResult = parser.Parse(tokenStream, parseBag);
+        var parseResult = ParsedSyntax.ParseTokens(tokenStream, parseBag);
 
         var allDiags = parseBag.ToImmutableArray();
         var parseErrors = allDiags.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
@@ -83,14 +82,12 @@ public sealed class PipelineDebugTests
         var contents = "using Standard;\n\nnamespace HelloMist;\n\npublic class Program\n{\n    public static void Main(string[] args)\n    {\n    }\n}";
         var sourceText = new SourceText("test.mist", contents);
 
-        var lexer = new Mist.Lexing.MistLexer();
         var lexBag = new DiagnosticBag();
-        var tokenStream = lexer.Lex(sourceText, lexBag);
+        var tokenStream = LexedText.Scan(sourceText, lexBag);
         Assert.False(lexBag.HasErrors);
 
-        var parser = new Mist.Parsing.MistParser();
         var parseBag = new DiagnosticBag();
-        var parseResult = parser.Parse(tokenStream, parseBag);
+        var parseResult = ParsedSyntax.ParseTokens(tokenStream, parseBag);
 
         Assert.NotNull(parseResult.Root);
         var cu = parseResult.Root as CompilationUnitNode;
@@ -126,15 +123,13 @@ public sealed class PipelineDebugTests
     {
         var sourceText = new SourceText("test.mist", contents);
 
-        var lexer = new Mist.Lexing.MistLexer();
         var lexBag = new DiagnosticBag();
-        var tokenStream = lexer.Lex(sourceText, lexBag);
+        var tokenStream = LexedText.Scan(sourceText, lexBag);
 
         var lexErrors = lexBag.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
 
-        var parser = new Mist.Parsing.MistParser();
         var parseBag = new DiagnosticBag();
-        var parseResult = parser.Parse(tokenStream, parseBag);
+        var parseResult = ParsedSyntax.ParseTokens(tokenStream, parseBag);
 
         var allDiags = parseBag.ToImmutableArray();
         var diagDump = string.Join("\n", allDiags.Select(d => $"  [{d.Severity}] {d.Number.Value}: {d.Message}"));

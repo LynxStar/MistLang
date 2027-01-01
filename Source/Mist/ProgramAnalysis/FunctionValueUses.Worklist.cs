@@ -14,7 +14,7 @@ internal sealed partial class FunctionValueUses
     private Invocation current = null!;
     private int nesting;
 
-    private void Solve(Body body, bool outputsEscape)
+    private void Solve(Body body, bool outputsEscape, Action<State, FlowStep>? observe = null)
     {
         var root = Context(body, State.EntryFor(new Activation(body, body.Root, null, TypeSubstitution.Empty), outputsEscape), outputsEscape);
         Enter(root);
@@ -31,6 +31,11 @@ internal sealed partial class FunctionValueUses
             {
                 if(state is not null)
                 {
+                    if(call.Body == body)
+                    {
+                        observe?.Invoke(state, step);
+                    }
+
                     _ = StepInBody(state, step, report: true);
                 }
             });

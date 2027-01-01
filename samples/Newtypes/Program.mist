@@ -64,6 +64,11 @@ type Position = new Point;
 
 type Actor = new Entity;
 
+public enum KnownUser
+{
+    Admin = 42
+}
+
 // ─── Program ─────────────────────────────────────────────────────────────────
 
 public class Program
@@ -128,6 +133,9 @@ public class Program
         Console.WriteLine($"sourceInt={sourceInt}");
         Console.WriteLine($"castToNewtype={castToNewtype.Value}");
         Console.WriteLine($"castBack={castBack}");
+
+        Console.WriteLine($"--- Enum pattern: UserId({uid.Value}) and KnownUser.Admin({(int)KnownUser.Admin}) ---");
+        Console.WriteLine($"uid is KnownUser.Admin={uid is KnownUser.Admin}");
 
         Console.WriteLine("Done!");
     }

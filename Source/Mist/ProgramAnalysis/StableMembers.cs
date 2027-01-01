@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -67,12 +68,8 @@ internal static class StableMembers
     {
         return node switch
         {
-            FieldReferenceExpression { Field: var field } => field.Modifiers.IsReadonly,
-            PropertyReferenceExpression { Property: var property } => ReadsStable(property, reading, purity),
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => field.Modifiers.IsReadonly,
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => ReadsStable(property, reading, purity),
-            PropertySubpattern { IsMemberFailed: false, Member: FieldResult { Field: var field } } => field.Modifiers.IsReadonly,
-            PropertySubpattern { IsMemberFailed: false, Member: PropertyResult { Property: var property } } => ReadsStable(property, reading, purity),
+            _ when SourcePlace.ReadMember(node) is Field field => field.Modifiers.IsReadonly,
+            _ when SourcePlace.ReadMember(node) is Property property => ReadsStable(property, reading, purity),
             BinaryExpression { Operator.Modifiers.IsIntrinsic: false } or UnaryExpression { Operator.Modifiers.IsIntrinsic: false } => false,
             CastExpression { Operator.Modifiers.IsIntrinsic: false } or ImplicitConversionExpression { Operator.Modifiers.IsIntrinsic: false } => false,
             MemberAccessExpression or PropertySubpattern or BinaryExpression or UnaryExpression or CastExpression

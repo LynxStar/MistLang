@@ -8,8 +8,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// Phase 3 for an enum's variants: binds every written value and SYNTHESIZES the omitted ones, so
-/// each variant leaves with an expression of its own. An enum with no annotation whose variants write
+/// Phase 3 for an enum's variants: binds the written values and SYNTHESIZES the omitted ones;
+/// <see cref="EnumMember.Value"/> says when one stays null. An enum with no annotation whose variants write
 /// values takes its base from them first -- their one type, or the union of their types (enums spec,
 /// Requirement 3.1 and 3.2) -- so the written values bind with no target, the base being what they decide.
 /// <para>

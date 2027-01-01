@@ -12,11 +12,12 @@ namespace Mist.Tests.ProgramAnalysis.Facts;
 [Trait("Tier", "1")]
 public sealed class OtherPrimitiveFactTests
 {
+    private readonly FactValues symbols = new();
     [Fact]
     public void ARealFactKeepsItsRelationAndConstantUnrounded()
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
 
         var strict = new Comparison(Term(-1, (x, 2)), Relation.LessThan);
         var loose = Le(-1, (x, 2));
@@ -35,7 +36,7 @@ public sealed class OtherPrimitiveFactTests
     public void AStrictRealFactIsNotRespelledWithMinusOne(string type)
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Built.Type(type), "x", HandBuiltModel.Node());
+        var x = symbols.Create(h.Built.Type(type), "x", HandBuiltModel.Node());
         var below = new Comparison(Term(-1, (x, 1)), Relation.LessThan);
         var positive = new Comparison(Term(0, (x, -1)), Relation.LessThan);
 
@@ -58,8 +59,8 @@ public sealed class OtherPrimitiveFactTests
     public void AStrictRealFactIsSpelledWithLessThan()
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
-        var y = new Value(h.Double, "y", HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
+        var y = symbols.Create(h.Double, "y", HandBuiltModel.Node());
 
         Assert.Equal(["x < y"], FailingCase.Spelled([new Comparison(Term(0, (x, 1), (y, -1)), Relation.LessThan)]));
         Assert.Equal(["x > y"], FailingCase.Spelled([new Comparison(Term(0, (x, -1), (y, 1)), Relation.LessThan)]));
@@ -74,7 +75,7 @@ public sealed class OtherPrimitiveFactTests
     public void ASingleValueRealFactIsSpelledWithoutRounding(string type, int constant, int multiplier, string relation, string expected)
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Built.Type(type), "x", HandBuiltModel.Node());
+        var x = symbols.Create(h.Built.Type(type), "x", HandBuiltModel.Node());
         var fact = new Comparison(Term(constant, (x, multiplier)), Enum.Parse<Relation>(relation));
 
         Assert.Equal([expected], FailingCase.Spelled([fact]));
@@ -84,7 +85,7 @@ public sealed class OtherPrimitiveFactTests
     [Fact]
     public void ABinaryBoundNextToARoundNumberIsSpelledAgainstThatNumber()
     {
-        var x = new Value(new HandBuiltRefinements().Double, "x", HandBuiltModel.Node());
+        var x = symbols.Create(new HandBuiltRefinements().Double, "x", HandBuiltModel.Node());
         var belowZero = RealFacts.Compare(new Term(x), ComparisonKind.LessThanOrEqual, RealNumbers.Of(-double.Epsilon)!.Value);
         var aboveOne = RealFacts.Compare(new Term(x), ComparisonKind.GreaterThanOrEqual, RealNumbers.Of(double.BitIncrement(1.0))!.Value);
 
@@ -95,7 +96,7 @@ public sealed class OtherPrimitiveFactTests
     public void ARealParametersOwnRefinementIsNotTheFailingCase()
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Refine(h.Double, ComparisonKind.GreaterThan, -1.0), "x", HandBuiltModel.Node());
+        var x = symbols.Create(h.Refine(h.Double, ComparisonKind.GreaterThan, -1.0), "x", HandBuiltModel.Node());
         var declared = Assert.Single(Assert.Single(RealFacts.Within(RealRequirement.OfType(x.Type)!, new Term(x))!).Facts);
         var denied = RealFacts.Compare(new Term(x), ComparisonKind.LessThan, new Term(0));
 
@@ -109,8 +110,8 @@ public sealed class OtherPrimitiveFactTests
     {
         var kind = below ? ComparisonKind.LessThanOrEqual : ComparisonKind.GreaterThanOrEqual;
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
-        var y = new Value(h.Double, "y", HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
+        var y = symbols.Create(h.Double, "y", HandBuiltModel.Node());
         var equal = RealFacts.Compare(new Term(x), ComparisonKind.Equal, new Term(y));
 
         Assert.Equal(["x == y"], FailingCase.Spelled([equal, RealFacts.Compare(new Term(x), kind, new Term(y))]));
@@ -120,7 +121,7 @@ public sealed class OtherPrimitiveFactTests
     [Fact]
     public void ARealFactsDenialKeepsTheBoundaryOnTheOtherSide()
     {
-        var x = new Value(new HandBuiltRefinements().Double, "x", HandBuiltModel.Node());
+        var x = symbols.Create(new HandBuiltRefinements().Double, "x", HandBuiltModel.Node());
         var atMost = Le(-1, (x, 1));
 
         var denial = Assert.Single(atMost.Denial());
@@ -153,7 +154,7 @@ public sealed class OtherPrimitiveFactTests
     {
         var h = new HandBuiltRefinements();
         var real = h.Built.Type(type);
-        var x = new Value(real, "x", HandBuiltModel.Node());
+        var x = symbols.Create(real, "x", HandBuiltModel.Node());
         var local = HandBuiltRefinements.Local(real);
         object number(int value)
         {
@@ -188,7 +189,7 @@ public sealed class OtherPrimitiveFactTests
     {
         var h = new HandBuiltRefinements();
         var real = h.Built.Type("Decimal");
-        var x = new Value(real, "x", HandBuiltModel.Node());
+        var x = symbols.Create(real, "x", HandBuiltModel.Node());
         var local = HandBuiltRefinements.Local(real);
         var operand = new Term(x);
         var tiny = h.Literal(0.0000000000000000000000000001m, real);
@@ -208,7 +209,7 @@ public sealed class OtherPrimitiveFactTests
     public void HalvingADoubleThatMightBeTinyIsNotExact()
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
         var halve = h.Binary(HandBuiltRefinements.Local(h.Double), BinaryOperatorKind.Divide, h.Literal(2.0), h.Double);
         var operand = new Term(x);
         var bag = MakeBag(RealFacts.Compare(operand, ComparisonKind.GreaterThan, new Term(0)),
@@ -222,7 +223,7 @@ public sealed class OtherPrimitiveFactTests
     public void HalvingANegativeDoubleRequiresProofOfNormalMagnitude()
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
         var halve = h.Binary(HandBuiltRefinements.Local(h.Double), BinaryOperatorKind.Divide, h.Literal(2.0), h.Double);
         var operand = new Term(x);
         var negative = MakeBag(RealFacts.Compare(operand, ComparisonKind.GreaterThanOrEqual, new Term(-1000)),
@@ -268,7 +269,7 @@ public sealed class OtherPrimitiveFactTests
     {
         var h = new HandBuiltRefinements();
         var target = h.Regex("^[a-z]+$");
-        var s = new Value(h.String, "s", HandBuiltModel.Node());
+        var s = symbols.Create(h.String, "s", HandBuiltModel.Node());
 
         Assert.Equal(proven, Matched(MakeBag(), s, target, literal: (s, text)));
     }
@@ -279,8 +280,8 @@ public sealed class OtherPrimitiveFactTests
     public void AMatchIsProvenFromTheSameMatch(string known, bool proven)
     {
         var h = new HandBuiltRefinements();
-        var s = new Value(h.String, "s", HandBuiltModel.Node());
-        var typed = new Value(h.Regex(known), "typed", HandBuiltModel.Node());
+        var s = symbols.Create(h.String, "s", HandBuiltModel.Node());
+        var typed = symbols.Create(h.Regex(known), "typed", HandBuiltModel.Node());
 
         Assert.Equal(proven, Matched(MakeBag(), s, h.Regex("^[a-z]+$"), matched: (s, known)));
         Assert.Equal(proven, Matched(MakeBag(), typed, h.Regex("^[a-z]+$")));
@@ -292,8 +293,8 @@ public sealed class OtherPrimitiveFactTests
     public void AMatchIsProvenThroughAnEqualString(bool equal)
     {
         var h = new HandBuiltRefinements();
-        var s = new Value(h.String, "s", HandBuiltModel.Node());
-        var t = new Value(h.String, "t", HandBuiltModel.Node());
+        var s = symbols.Create(h.String, "s", HandBuiltModel.Node());
+        var t = symbols.Create(h.String, "t", HandBuiltModel.Node());
         var target = h.Regex("^[a-z]+$");
         var bag = equal ? MakeBag(Eq(0, (s, 1), (t, -1))) : MakeBag();
 
@@ -308,10 +309,10 @@ public sealed class OtherPrimitiveFactTests
     public void AMatchFollowsTheLiteralOfTheSelectedAlternative(int? flag, bool proven)
     {
         var h = new HandBuiltRefinements();
-        var s = new Value(h.String, "s", HandBuiltModel.Node());
-        var letters = new Value(h.String, "letters", HandBuiltModel.Node());
-        var digits = new Value(h.String, "digits", HandBuiltModel.Node());
-        var chosen = new Value(h.Bool, "flag", HandBuiltModel.Node());
+        var s = symbols.Create(h.String, "s", HandBuiltModel.Node());
+        var letters = symbols.Create(h.String, "letters", HandBuiltModel.Node());
+        var digits = symbols.Create(h.String, "digits", HandBuiltModel.Node());
+        var chosen = symbols.Create(h.Bool, "flag", HandBuiltModel.Node());
         var joined = new Bag([], [new Alternative([Eq(-1, (chosen, 1)), Eq(0, (s, 1), (letters, -1))]), new Alternative([Eq(0, (chosen, 1)), Eq(0, (s, 1), (digits, -1))])]);
         var bag = flag is { } selected ? joined.Add(Eq(-selected, (chosen, 1))) : joined;
 
@@ -324,9 +325,9 @@ public sealed class OtherPrimitiveFactTests
     public void ARealSymbolicBoundKeepsItsRelationOnlyAgainstAValueOfTheSameKind()
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
-        var y = new Value(h.Double, "y", HandBuiltModel.Node());
-        var n = new Value(h.Int, "n", HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
+        var y = symbols.Create(h.Double, "y", HandBuiltModel.Node());
+        var n = symbols.Create(h.Int, "n", HandBuiltModel.Node());
 
         var below = RealFacts.Bound(RealKind.Double, new Term(x), ComparisonKind.LessThan, new Term(y));
 
@@ -392,10 +393,10 @@ public sealed class OtherPrimitiveFactTests
     public void OnlyAnEqualityWithItsWitnessOrdersItsValues(bool witnessed)
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
-        var y = new Value(h.Double, "y", HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
+        var y = symbols.Create(h.Double, "y", HandBuiltModel.Node());
         var equal = RealFacts.Compare(new Term(x), ComparisonKind.Equal, new Term(y));
-        var above = new Value(h.Double, "x == y", HandBuiltModel.Node());
+        var above = symbols.Create(h.Double, "x == y", HandBuiltModel.Node());
         var bag = Bag.Empty.Add(equal);
         bag = witnessed ? RealFacts.Witness(new Term(x), new Term(y), above).Aggregate(bag, (current, fact) => current.Add(fact)) : bag;
 
@@ -411,9 +412,9 @@ public sealed class OtherPrimitiveFactTests
     public void AWitnessKeepsTheValuesOfAnEqualityWhoseSidesCancel(string shape)
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
-        var y = new Value(h.Double, "y", HandBuiltModel.Node());
-        var above = new Value(h.Double, shape, HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
+        var y = symbols.Create(h.Double, "y", HandBuiltModel.Node());
+        var above = symbols.Create(h.Double, shape, HandBuiltModel.Node());
         var first = shape == "x == x" ? new Term(x) : new Term(x).Add(new Term(y));
         var equal = RealFacts.Compare(first, ComparisonKind.Equal, new Term(x));
         var witness = RealFacts.Witness(first, new Term(x), above);
@@ -432,11 +433,11 @@ public sealed class OtherPrimitiveFactTests
     public void ABooleanInitializerCarriesTheWitnessOnItsTrueAlternativeOnly()
     {
         var h = new HandBuiltRefinements();
-        var x = new Value(h.Double, "x", HandBuiltModel.Node());
-        var y = new Value(h.Double, "y", HandBuiltModel.Node());
-        var ok = new Value(h.Bool, "ok", HandBuiltModel.Node());
+        var x = symbols.Create(h.Double, "x", HandBuiltModel.Node());
+        var y = symbols.Create(h.Double, "y", HandBuiltModel.Node());
+        var ok = symbols.Create(h.Bool, "ok", HandBuiltModel.Node());
         var equal = RealFacts.Compare(new Term(x), ComparisonKind.Equal, new Term(y));
-        var witness = RealFacts.Witness(new Term(x), new Term(y), new Value(h.Double, "x == y", HandBuiltModel.Node()));
+        var witness = RealFacts.Witness(new Term(x), new Term(y), symbols.Create(h.Double, "x == y", HandBuiltModel.Node()));
 
         var alternatives = Booleans.Initializer(ok, equal, positive: true, [Alternative.Empty], witness).ToList();
 
@@ -455,7 +456,7 @@ public sealed class OtherPrimitiveFactTests
         var model = new FactModel();
         var i = model.Value("i");
         var n = model.Value("n");
-        var ok = new Value(model.Expressions.Bool, "ok", HandBuiltModel.Node());
+        var ok = symbols.Create(model.Expressions.Bool, "ok", HandBuiltModel.Node());
         var holds = Le(1, (i, 1), (n, -1));
         var bag = new Bag([], Booleans.Initializer(ok, holds, positive: true, holds.Denial()));
 

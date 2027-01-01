@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -5,7 +6,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
@@ -97,11 +97,8 @@ internal sealed partial class HeldValues
     {
         return node switch
         {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
-            CompoundAssignmentExpression compound => [compound.Target],
-            SwapExpression or ReplaceExpression => Exchanges.Written(node),
-            LocalDeclarationStatement { Local.IsRef: true, Initializer: { } referent } => [referent],
-            RefRebindStatement rebind => [rebind.Source],
+            AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression => SourceWrite.Targets(node),
+            LocalDeclarationStatement or RefRebindStatement when SourceBinding.Exposure(node) is { } source => [source],
             _ => CalledMember.Of(node, enclosing, static _ => AccessDirection.Read).SelectMany(called => called.Arguments).Where(argument => argument.IsByWritableReference).Select(argument => argument.Value),
         };
     }
@@ -109,6 +106,6 @@ internal sealed partial class HeldValues
     private Holdings WithoutRenewed(object function, Holdings entry)
     {
         return !loose.Contains(function) ? entry
-            : renewed.Where(name => !reachOf[function].Own.Contains(name)).Aggregate(entry, (current, name) => name is Parameter ? current.SetItem(SureOf(name), Held.Nothing) : current.Remove(SureOf(name)));
+            : renewed.Where(name => !reachOf[function].Own.Contains(name)).Aggregate(entry, (current, name) => name is Parameter ? current.SetItem(new SureSlot(name), Held.Nothing) : current.Remove(new SureSlot(name)));
     }
 }

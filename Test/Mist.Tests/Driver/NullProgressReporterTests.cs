@@ -2,6 +2,7 @@ using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Driver;
 
+[Trait("Tier", "1")]
 public sealed class NullProgressReporterTests
 {
     [Fact]

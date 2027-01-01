@@ -20,4 +20,6 @@ narrowed size after Add: 4
 narrowed element at 3: 30
 base list size: 4
 base list element at 0: 10
+readonly direct widened
+writes 1 then 3 original=3 nested=9
 Done!

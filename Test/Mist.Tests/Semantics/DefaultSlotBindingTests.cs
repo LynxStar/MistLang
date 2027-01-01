@@ -54,7 +54,7 @@ public sealed class DefaultSlotBindingTests
     {
         var conformer = Conformer(HandBuiltModel.Class("Wrd"), f.Built.Type("String"));
         var binding = new BindingContext(new BodyScope(conformer.Scope), null);
-        var node = new PostfixNode { Target = BindingFragments.Identifier("Echo"), Suffix = [Invocation()] };
+        var node = ParsedSyntax.Postfix("Echo(text)");
 
         var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(node, Naming(null, binding), f.Builder));
 
@@ -123,16 +123,12 @@ public sealed class DefaultSlotBindingTests
     {
         return new PostfixNode
         {
-            Target = BindingFragments.Identifier(receiver),
-            Suffix = [new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Echo") }, Invocation()],
-        };
-    }
-
-    private static InvocationSuffixPostfixSuffixNode Invocation()
-    {
-        return new InvocationSuffixPostfixSuffixNode
-        {
-            Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("text"))),
+            Target = ParsedSyntax.Identifier(receiver),
+            Suffix =
+            [
+                ParsedSyntax.Parse(".Echo", MistParser.WithPositions.ParsePostfixSuffix),
+                ParsedSyntax.Parse("(text)", MistParser.WithPositions.ParsePostfixSuffix),
+            ],
         };
     }
 }

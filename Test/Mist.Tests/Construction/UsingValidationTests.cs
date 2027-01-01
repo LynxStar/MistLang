@@ -4,7 +4,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Model;
-using Mist.Tests.Generators;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 
@@ -77,6 +77,44 @@ public sealed class UsingValidationTests
             diagnostics.Select(d => d.Message));
     }
 
+    [Fact]
+    public void AnUndefinedGlobalUsingWarnsAndTheModelIsBuiltWithoutIt()
+    {
+        var fragments = new BindingFragments();
+        var model = fragments.Built.Model;
+        var self = model.AddSelfAssembly("Probe", ["No.Such.Namespace"]);
+        _ = model.AddReferenceAssembly("Library", "/lib/mist.toml", ["Library.Nowhere"]);
+        _ = model.GetOrAddNamespace("Library.Extensions");
+        UsingValidation.Run(fragments.Builder);
+
+        _ = fragments.BindStatements("int count = 1;", fragments.Builder.ScopeFor(self));
+        var diagnostics = fragments.Diagnostics.ToImmutableArray();
+
+        Assert.Equal(2, diagnostics.Length);
+        Assert.All(diagnostics, d => Assert.Equal(("MIST0294", DiagnosticSeverity.Warning), (d.Number.Value, d.Severity)));
+        Assert.All(model.Assemblies, assembly => Assert.Empty(assembly.GlobalUsings));
+    }
+
+    [Fact]
+    public void ATypeIsNotANamespaceSoItsNestedTypesAreNotImported()
+    {
+        var fragments = new BindingFragments();
+        var model = fragments.Built.Model;
+        var assembly = model.AddSelfAssembly("Probe", ["Probe.Outer"]);
+        _ = model.GetOrAddNamespace("Probe");
+        var outer = HandBuiltModel.Class("Outer");
+        var inner = new ClassType("Inner", "Probe", outer.Scope, outer, null);
+        outer.NestedTypes.Add(inner);
+        Assert.True(model.RegisterType(outer));
+        Assert.True(model.RegisterType(inner));
+        UsingValidation.Run(fragments.Builder);
+
+        _ = fragments.BindStatements("Inner inner = new Inner();", fragments.Builder.ScopeFor(assembly));
+
+        _ = Assert.Single(fragments.Diagnostics.Admitted, d => d.Number.Value == "MIST0294");
+        Assert.NotEmpty(fragments.Errors());
+    }
+
     private sealed class Validation
     {
         private readonly DiagnosticBag diagnostics = new();
@@ -95,16 +133,7 @@ public sealed class UsingValidationTests
 
         public void Using(string namespaceName)
         {
-            var parts = namespaceName.Split('.');
-            var directive = new UsingDeclarationNode
-            {
-                Name = new QualifiedIdentifierNode
-                {
-                    IDENTIFIER = MistTypeGenerator.MakeToken(parts[0]),
-                    IDENTIFIERs = [.. parts.Skip(1).Select(part => MistTypeGenerator.MakeToken(part))],
-                },
-            };
-
+            var directive = ParsedSyntax.Parse($"using {namespaceName};", MistParser.WithPositions.ParseUsingDeclaration);
             Context.PendingUsings.Add(new PendingUsing(directive, namespaceName));
         }
 

@@ -10,10 +10,6 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class TupleElementNameResolutionTests
 {
-    private const int FirstOffset = 10;
-
-    private const int Stride = 7;
-
     private readonly BindingFragments f = new();
 
     [Theory]
@@ -31,7 +27,7 @@ public sealed class TupleElementNameResolutionTests
         Assert.Equal("MIST0305", finding.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, finding.Severity);
         Assert.Equal(new SlotValue[] { new NameValue(reserved) }, finding.Arguments);
-        Assert.Equal(FirstOffset + Stride * position, Assert.IsType<SourceRange>(finding.Location).Offset);
+        Assert.Equal(1 + names.Take(position).Select((name, i) => ElementText(name, i).Length + 2).Sum(), Assert.IsType<SourceRange>(finding.Location).Offset);
         Assert.True(resolution.IsFailed);
         Assert.Equal(names.Select((name, i) => i == position ? null : name), DeclaredNames(resolution.Type));
         Assert.Same(Interned(arity), Structural(resolution.Type));
@@ -44,7 +40,7 @@ public sealed class TupleElementNameResolutionTests
 
         var findings = f.Diagnostics.Admitted.OrderBy(finding => Assert.IsType<SourceRange>(finding.Location).Offset).ToList();
         Assert.Equal(["MIST0305", "MIST0305"], findings.Select(finding => finding.Number.Value));
-        Assert.Equal([FirstOffset, FirstOffset + Stride], findings.Select(finding => Assert.IsType<SourceRange>(finding.Location).Offset));
+        Assert.Equal([1, 14], findings.Select(finding => Assert.IsType<SourceRange>(finding.Location).Offset));
         Assert.Equal(new SlotValue[] { new NameValue("Item1") }, findings[0].Arguments);
         Assert.Equal(new SlotValue[] { new NameValue("Item2") }, findings[1].Arguments);
         Assert.True(resolution.IsFailed);
@@ -71,23 +67,14 @@ public sealed class TupleElementNameResolutionTests
 
     private TypeResolution Resolve(params string[] names)
     {
-        var elements = names.Select(Element).ToList();
-        var tuple = new TupleSingleTypeRefSingleTypeRefNode
-        {
-            First = elements[0],
-            Rest = elements[1],
-            TupleTypeElements = [.. elements.Skip(2)],
-        };
+        var tuple = ParsedSyntax.Parse($"({string.Join(", ", names.Select(ElementText))})", MistParser.WithPositions.ParseSingleTypeRef);
 
         return f.Builder.Resolver.ResolveWithFailure(tuple, f.Scope);
     }
 
-    private static TupleTypeElementNode Element(string name, int position)
+    private static string ElementText(string name, int position)
     {
-        var element = BindingFragments.At<TupleTypeElementNode>(FirstOffset + Stride * position);
-        element.Type = BindingFragments.TypeName(ElementTypeName(position));
-        element.Name = BindingFragments.Token(name);
-        return element;
+        return $"{ElementTypeName(position)} {name}";
     }
 
     private static string ElementTypeName(int position)

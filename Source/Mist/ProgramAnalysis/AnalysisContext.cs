@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -9,6 +10,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+using SourceSpan = Storm.Runtime.SourceSpan;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis;
@@ -23,31 +25,33 @@ internal sealed class AnalysisContext(
     DiagnosticBag diagnostics,
     string analyzerId,
     IReadOnlyDictionary<CastOperator, ConversionRefusal> conversionRefusals,
+    FlowGraphs graphs,
     AnalysisModel? scopedModel = null,
     AnalysisScope? program = null,
     ExpressionFailures? failures = null,
-    FlowGraphs? graphs = null,
     SlotRefinements? refinements = null,
-    PurityInference? purity = null)
+    PurityInference? purity = null,
+    IReadOnlyList<MemberUse>? memberUses = null)
 {
-    private readonly FlowGraphs graphs = graphs ?? FlowGraphs.Shared;
-
     private readonly ExpressionFailures failures = failures ?? new();
 
     private readonly DiagnosticBag diagnostics = Announce(diagnostics);
 
     private readonly HashSet<SyntaxNode> reported = new(ReferenceEqualityComparer.Instance);
 
-    public AnalysisModel Model { get; } = scopedModel ?? new AnalysisModel(model, scope, sourcePaths);
+    public AnalysisModel Model { get; } = scopedModel ?? new AnalysisModel(graphs.Clones, model, scope, sourcePaths);
+
+    public FlowGraphs Graphs { get; } = graphs;
+
+    internal IReadOnlySet<object> DeferredConstructorWrites => field ??= ReadonlyStorage.DeferredConstructorWrites(this);
 
     public PurityInference Purity => field ??= purity ?? new PurityInference(this);
 
     public SlotRefinements Refinements { get; } = refinements ?? new();
 
     /// <summary>
-    /// Every type and body with Mist source, whatever this scope judges. A rule that follows calls reads
-    /// it, because the callers of a body in scope sit wherever they sit: a clone's body is called from the
-    /// program, and the program's from a clone.
+    /// Every type and body with Mist source, whatever this scope judges. A rule that follows calls needs the
+    /// callers outside its scope too: the program calls a clone's body, and a clone calls the program's.
     /// </summary>
     public AnalysisScope Program { get; } = program ?? scope;
 
@@ -56,6 +60,8 @@ internal sealed class AnalysisContext(
     public IReadOnlyList<SourceRoot> Bodies { get; } = scope.Bodies;
 
     public IReadOnlyList<ExtensionBlock> Extensions { get; } = scope.Extensions;
+
+    public IReadOnlyList<ConformanceDeclaration> Conformances { get; } = scope.RestrictToScope ? [] : model.ConformancesList;
 
     public IReadOnlyList<TypeNaming> Namings { get; } = scope.Namings;
 
@@ -95,7 +101,7 @@ internal sealed class AnalysisContext(
 
     public FlowGraph GraphOf(object root)
     {
-        return graphs.GraphOf(root);
+        return Graphs.GraphOf(root);
     }
 
     public object? MemberOf(object node)
@@ -118,25 +124,16 @@ internal sealed class AnalysisContext(
         return roots.TryGetValue(node, out var root) ? root.Assembly : null;
     }
 
-    /// <summary>
-    /// Answered from the assignment holding the node as its target, and read for everything else. The
-    /// model records no direction on an expression that can be a target -- see
-    /// <see cref="PropertyReferenceExpression"/> -- so this is the one place it is derived, and a
-    /// <c>??=</c> or compound target is both, since it is read before it is written.
-    /// </summary>
+    public IReadOnlyList<MemberUse> MemberUses => memberUses ?? SourceUse.MembersIn(Nodes, assignedBy);
+
     public AccessDirection DirectionOf(object node)
     {
-        if(!assignedBy.TryGetValue(node, out var assignment) || StorageLocations.ReturnedReference(node) is not null)
-        {
-            return AccessDirection.Read;
-        }
-
-        return AssignmentDirection(assignment);
+        return UseOf(node).Access.Direction;
     }
 
-    public static AccessDirection AssignmentDirection(Expression assignment)
+    public SourceUse UseOf(object node)
     {
-        return assignment is AssignmentExpression { IsCoalescing: false } ? AccessDirection.Write : AccessDirection.ReadWrite;
+        return SourceUse.Of(node, assignedBy.GetValueOrDefault(node));
     }
 
     public bool IsInSource(SyntaxNode node)
@@ -157,13 +154,23 @@ internal sealed class AnalysisContext(
         IReadOnlyList<Expression> about,
         params ReadOnlySpan<SlotValue> args)
     {
+        Report(descriptor, at, at.Span, about, args);
+    }
+
+    public void Report(
+        MistDiagnostic descriptor,
+        SyntaxNode at,
+        SourceSpan span,
+        IReadOnlyList<Expression> about,
+        params ReadOnlySpan<SlotValue> args)
+    {
         if(about.Any(expression => expression.Type is ErrorType || failures.Of(expression)) || (scope.Boundary is { } boundary && !boundary.Contains(at)))
         {
             return;
         }
 
         _ = reported.Add(at);
-        diagnostics.ReportAtNodeTyped(descriptor, at, analyzerId, args);
+        diagnostics.ReportAtNodeTyped(descriptor, at, span, analyzerId, args);
     }
 
     /// <summary>

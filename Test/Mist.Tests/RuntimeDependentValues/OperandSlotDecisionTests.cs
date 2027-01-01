@@ -1,5 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
-using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -15,11 +15,12 @@ namespace Mist.Tests.RuntimeDependentValues;
 /// A <c>??</c> or a switch meets a target exactly when every operand or arm does, each with the facts in hand where
 /// it was evaluated (runtime-dependent-values Requirement 2).
 /// </summary>
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class OperandSlotDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly TypeParameter length;
     private readonly SlotCapture own;
     private readonly SlotCapture first;
@@ -29,12 +30,13 @@ public sealed class OperandSlotDecisionTests
 
     public OperandSlotDecisionTests()
     {
+        reading = new FactReading(graphs);
         length = slots.Array.TypeParametersList[1];
         own = slots.Capture(new LocalVariable("k", slots.Int));
         first = slots.Capture(new LocalVariable("m", slots.Int));
         second = slots.Capture(new LocalVariable("m", slots.Int));
-        n = new Value(slots.Int, "n", HandBuiltModel.Node());
-        m = new Value(slots.Int, "m", HandBuiltModel.Node());
+        n = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
+        m = graphs.FactValues.Create(slots.Int, "m", HandBuiltModel.Node());
     }
 
     private SlotMeeting Exact => new([own]);
@@ -84,7 +86,7 @@ public sealed class OperandSlotDecisionTests
     public void ACoalesceMeetsTheTargetThroughTheValueItsLeftHoldsAndThroughItsRight()
     {
         var o = new LocalVariable("o", Optional(slots.ArrayOf(Unknown)));
-        var held = new Value(o.Type, "o", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(o.Type, "o", HandBuiltModel.Node());
         var coalesce = new CoalesceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(o), slots.Create(first), slots.ArrayOf(Unknown));
         FactState state(Value inside, Value right)
         {
@@ -113,10 +115,11 @@ public sealed class OperandSlotDecisionTests
         var arm = slots.Create(first);
         var switched = Switch(slots.ArrayOf(Unknown), arm);
         var joined = FactState.Empty with { Bindings = Bindings.Empty.Set(own, m) };
-        var evaluated = new Dictionary<Expression, FactState>(ReferenceEqualityComparer.Instance) { [arm] = Holding(m, n) };
+        var evaluation = new FlowStep(FlowStepKind.Evaluate, arm);
+        var replay = ProofReplay.For([evaluation, new FlowStep(FlowStepKind.Evaluate, switched)]).After(evaluation, Holding(m, n));
 
         Assert.NotNull(SlotIdentity.Judge(joined, switched, Target, reading, meeting: Exact));
-        Assert.Null(SlotIdentity.Judge(joined, switched, Target, reading, meeting: Exact with { Evaluated = evaluated }));
+        Assert.Null(SlotIdentity.Judge(joined, switched, Target, reading, meeting: Exact with { Replay = replay }));
     }
 
     [Fact]
@@ -124,10 +127,11 @@ public sealed class OperandSlotDecisionTests
     {
         var refused = slots.Create(second);
         var switched = Switch(slots.ArrayOf(Unknown), slots.Create(first), refused);
+        var meeting = Exact with { Replay = ProofReplay.Empty.Refusing([refused]) };
 
         Assert.NotNull(SlotIdentity.Judge(Holding(m, n), switched, Target, reading, meeting: Exact));
-        Assert.Null(SlotIdentity.Judge(Holding(m, n), switched, Target, reading, meeting: Exact with { Refused = new HashSet<Expression>([refused]) }));
-        Assert.NotNull(SlotIdentity.Judge(Holding(n, n), switched, Target, reading, meeting: Exact with { Refused = new HashSet<Expression>([refused]) }));
+        Assert.Null(SlotIdentity.Judge(Holding(m, n), switched, Target, reading, meeting: meeting));
+        Assert.NotNull(SlotIdentity.Judge(Holding(n, n), switched, Target, reading, meeting: meeting));
     }
 
     [Fact]

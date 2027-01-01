@@ -50,8 +50,8 @@ internal static class OverloadFailure
 
     /// <summary>
     /// Reports whichever failure a null <see cref="OverloadChoice{T}.Selected"/> stands for. One place for
-    /// all of them rather than a test per call site: every failure member but the one that fired is empty,
-    /// so a site examining only some of them reports a tie between no candidates at all.
+    /// all of them rather than a test per call site, since a site examining only some of them reports a tie
+    /// between no candidates at all.
     /// </summary>
     /// <param name="description">
     /// Names the callee, and appears mid-sentence in every message, so it is lower case and carries
@@ -150,8 +150,8 @@ internal static class OverloadFailure
     }
 
     /// <summary>
-    /// The tied candidates as parameter lists, spelled the way source spells types, so the reader can
-    /// match them against what they wrote.
+    /// The candidates as parameter lists, spelled the way source spells types, so the reader can match
+    /// them against what they wrote.
     /// </summary>
     internal static string DescribeSignatures<T>(IReadOnlyList<T> candidates)
         where T : class, IOverload
@@ -159,18 +159,23 @@ internal static class OverloadFailure
         return string.Join(", ", candidates.Select(candidate => DescribeSignature(candidate)));
     }
 
-    internal static IEnumerable<IReadOnlyList<T>> PrintAlike<T>(IReadOnlyList<T> candidates)
+    internal static IEnumerable<IReadOnlyList<T>> PrintAlike<T>(IReadOnlyList<T> candidates, bool forResolution = false)
         where T : class, IOverload
     {
-        return candidates.GroupBy(candidate => DescribeSignature(candidate), StringComparer.Ordinal)
+        return candidates.GroupBy(candidate => DescribeSignature(candidate, forResolution: forResolution), StringComparer.Ordinal)
             .Where(alike => alike.Count() > 1)
             .Select(alike => alike.ToList());
     }
 
-    private static string DescribeSignature(IOverload candidate, bool qualified = false, bool conditioned = false)
+    private static string DescribeSignature(IOverload candidate, bool qualified = false, bool conditioned = false, bool forResolution = false)
     {
         string spell(IMistType type)
         {
+            if(forResolution)
+            {
+                return TypeDisplay.Structural(type);
+            }
+
             return qualified ? TypeDisplay.QualifiedMist(type, writtenArguments: null) : TypeDisplay.Mist(type);
         }
 

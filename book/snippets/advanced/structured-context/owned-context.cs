@@ -1,58 +1,47 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Counter
-{
-    public int Value;
-
-    public Counter(int start)
-    {
-        this.Value = default(int);
-        this.Value = start;
-    }
-}
-
 public class Program
 {
     public static int Read()
     {
-        var count = (Counter)MistContext.Peek<Counter>();
+        Counter count = MistContext.slot0.Value;
         return count.Value;
     }
-
     public static void Bump()
     {
-        var count = (Counter)MistContext.Peek<Counter>();
-        count.Value = count.Value + 1;
+        Counter count = MistContext.slot0.Value;
+        count.Value = (count.Value + 1);
     }
-
     public static void Main()
     {
         Counter counter = new Counter(1);
         {
-            var __e1 = counter;
-            MistContext.Push<Counter>(__e1);
+            Counter installed = counter;
+            Counter t1 = MistContext.slot0.Value;
+            MistContext.slot0.Value = installed;
             try
             {
-                System.Console.WriteLine(Read().ToString(System.Globalization.CultureInfo.InvariantCulture));
-                Bump();
-                System.Console.WriteLine(Read().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Console.WriteLine(MistText.Format(((object)Program.Read())));
+                Program.Bump();
+                Console.WriteLine(MistText.Format(((object)Program.Read())));
             }
             finally
             {
-                MistContext.Pop<Counter>();
+                MistContext.slot0.Value = t1;
             }
         }
-        System.Console.WriteLine(counter.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Console.WriteLine(MistText.Format(((object)counter.Value)));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Counter
+{
+    public int Value;
+    public Counter(int start)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        this.Value = start;
     }
 }

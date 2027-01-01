@@ -1,0 +1,99 @@
+using Standard;
+
+namespace OpenUnions;
+
+type Positive = int > 0;
+
+public class UnionPaths
+{
+    private static T | string Open<T>(Cell<T> | string layer)
+    {
+        if (layer is Cell<T> cell)
+        {
+            return cell.Value;
+        }
+
+        return "missing";
+    }
+
+    private static T | string Four<T>(T value)
+    {
+        return Open<T>(Three<Cell<T> | string>(new Cell<T>(value)));
+    }
+
+    private static T | string Three<T>(T value)
+    {
+        return Open<T>(Two<Cell<T> | string>(new Cell<T>(value)));
+    }
+
+    private static T | string Two<T>(T value)
+    {
+        return Open<T>(One<Cell<T> | string>(new Cell<T>(value)));
+    }
+
+    private static T | string One<T>(T value)
+    {
+        return Open<T>(Repeat<Cell<T> | string>(new Cell<T>(value), 0));
+    }
+
+    private static int steps;
+
+    private static T | string Repeat<T>(T item, int remaining)
+    {
+        T | string value = item;
+        if (remaining == 0)
+        {
+            return value;
+        }
+
+        steps += 1;
+        return Repeat<T | string>(value, remaining - 1);
+    }
+
+    private static string Describe(int | bool | string | void value)
+    {
+        var text = value as string ?? "no text";
+        if (value is int raw && raw is Positive number)
+        {
+            return $"positive {number} [{text}]";
+        }
+
+        if (value is void)
+        {
+            return $"absent [{text}]";
+        }
+
+        return text;
+    }
+
+    private static long Widen(int? source)
+    {
+        long? larger = source;
+        return larger ?? -1;
+    }
+
+    public static void RunDemo()
+    {
+        var nested = Four<int>(42);
+        var repeated = Repeat<int>(7, 3);
+        Console.WriteLine($"four layers={nested as int ?? -1} repeated={repeated as int ?? -1} steps={steps}");
+
+        int? zero = 0;
+        unknown stored = zero;
+        if (stored is int number)
+        {
+            Console.WriteLine($"boxed zero={number} widened={Widen(3)} absent={Widen(void)}");
+        }
+
+        var original = new Cell<string>("text");
+        Cell<unknown> view = original;
+        unknown other = view;
+        if (other is Cell<string> recovered)
+        {
+            Console.WriteLine($"view={view.Value as string ?? "missing"} recovered={recovered.Value}");
+        }
+
+        int | bool pair = 4;
+        Console.WriteLine($"spread {Describe(pair)} / {Describe(-1)} / {Describe(void)} / {Describe("ok")}");
+    }
+}

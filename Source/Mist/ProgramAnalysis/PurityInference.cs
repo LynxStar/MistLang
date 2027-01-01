@@ -1,10 +1,12 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Handling;
 using Mist.ProgramAnalysis.Ownership;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -63,9 +65,9 @@ internal readonly record struct Promise(bool Readonly, bool Local, bool Pure)
 /// Discovered callees join the fixed point. Constructors include the initializers they run;
 /// sibling chains delegate them. Implicit constructors key by type and use its initializers.
 /// </summary>
-internal sealed partial class PurityInference(
-    AnalysisScope seeded, TypeInterner interner, CloneDerivation? clones = null, Signatures? signatures = null,
-    IReadOnlySet<object>? constructorDeclarations = null)
+internal sealed partial class PurityInference(FlowGraphs flowGraphs,
+    AnalysisScope seeded, TypeInterner interner, ConstructorSignatures publishedConstructors,
+    CloneDerivation? clones = null, Signatures? signatures = null, IReadOnlySet<object>? constructorDeclarations = null)
 {
     private readonly Dictionary<object, Promise> inferred = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<object>> roots = new(ReferenceEqualityComparer.Instance);
@@ -75,27 +77,30 @@ internal sealed partial class PurityInference(
     private readonly Dictionary<(object Scope, ScopeKind Kind, bool ExternalThis), Origins> origins = [];
     private readonly Dictionary<PropertyAccessor, AccessorOwner> accessors = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, IReadOnlyList<object>> implementations = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<ConcreteType, List<ConformanceAnalyzer.Filler>> fillers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Promise> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> shadowed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> answeringBodiless = new(ReferenceEqualityComparer.Instance);
     private readonly Queue<Action> pendingBodies = new();
     private readonly IReadOnlySet<object> constructors = constructorDeclarations ?? ConstructorSignatures.Declarations(seeded.Types, seeded.Bodies.Select(root => root.Root));
-    private readonly ConstructorSignatures publishedConstructors = constructorDeclarations is null ? FlowGraphs.Shared.Constructors : ConstructorSignatures.Empty;
     private Func<object, bool> constructorRetention = _ => false;
-    private ReadonlyInference readonlyInference = new();
+    private ReadonlyInference readonlyInference = new(flowGraphs, publishedConstructors);
     private bool built;
     private bool running;
     private bool dirty;
 
+    public PurityInference(FlowGraphs graphs, AnalysisScope scope, TypeInterner interner, CloneDerivation? clones = null)
+        : this(graphs, scope, interner, graphs.Constructors, clones)
+    {
+    }
+
     public PurityInference(AnalysisContext context)
-        : this(context.Program, context.Model.TypeInterner, context.Model.Clones)
+        : this(context.Graphs, context.Program, context.Model.TypeInterner, context.Graphs.Constructors, context.Model.Clones)
     {
     }
 
     public FormattingCallbacks Formatting { get; } = new(interner);
 
-    public HandlingSignatures Handling => field ??= new HandlingSignatures(this, Clones);
+    public HandlingSignatures Handling => field ??= new HandlingSignatures(flowGraphs, this, Clones);
 
     public HandlingPromises Promises => field ??= new HandlingPromises(seeded, this);
 
@@ -160,7 +165,7 @@ internal sealed partial class PurityInference(
         if(!built)
         {
             built = true;
-            constructorRetention = ThisEscapes.ConstructorRetention(constructors.Where(constructor => publishedConstructors.Of(constructor) is null)
+            constructorRetention = flowGraphs.ReceiverEscapes.ConstructorRetention(constructors.Where(constructor => publishedConstructors.Of(constructor) is null)
                 .ToHashSet(ReferenceEqualityComparer.Instance));
             Seed();
             Settle();
@@ -196,7 +201,7 @@ internal sealed partial class PurityInference(
             return PurityJudge.Judge(closure, kind, description, OriginsFor(closure, kind, externalThis), Answer).Any();
         }
 
-        if(member is Constructor or ConcreteType && PurityJudge.JudgeChain(member, kind, description, Answer) is not null)
+        if(member is Constructor or ConcreteType && PurityJudge.JudgeChain(flowGraphs.Clones, member, kind, description, Answer) is not null)
         {
             return true;
         }
@@ -215,10 +220,10 @@ internal sealed partial class PurityInference(
         var made = scope switch
         {
             LambdaExpression lambda when enclosingOf.TryGetValue(lambda, out var outer) =>
-                new Origins(lambda, lambda, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
+                new Origins(flowGraphs, lambda, lambda, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
             LocalFunctionStatement function when enclosingOf.TryGetValue(function, out var outer) =>
-                new Origins(function, function.Function, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
-            _ => new Origins(scope, OriginsMember(memberOfRoot.GetValueOrDefault(scope)), kind, keepsReceiver: KeepsAllocation, signatures: signatures, assumeExternalThis: externalThis),
+                new Origins(flowGraphs, function, function.Function, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
+            _ => new Origins(flowGraphs, scope, OriginsMember(memberOfRoot.GetValueOrDefault(scope)), kind, keepsReceiver: KeepsAllocation, signatures: signatures, assumeExternalThis: externalThis),
         };
 
         origins[(scope, kind, externalThis)] = made;
@@ -414,24 +419,33 @@ internal sealed partial class PurityInference(
         return declared;
     }
 
-    public Promise ThroughSlot(Method slot, object filler)
+    public Promise ThroughSlot(Method slot, ConformanceAnswers.MethodAnswer filler)
     {
         return Settled(() => Through(slot, filler));
     }
 
+    public Promise ThroughSlot(Method slot, ConcreteType receiver, TypeSubstitution? target = null)
+    {
+        return Settled(() => SynthesizedDrop(slot, receiver, target ?? TypeSubstitution.Empty));
+    }
+
     private Promise Through(Method slot, object filler)
     {
-        if(filler is ConcreteType receiver)
+        if(filler is SynthesizedAnswer synthesized)
         {
-            return SynthesizedDrop(slot, receiver);
+            return SynthesizedDrop(slot, synthesized.Receiver, synthesized.Target);
         }
 
-        var kept = Answer(filler);
+        var answer = (ConformanceAnswers.MethodAnswer)filler;
+        return Through(answer.Member, answer.Source, ContextBinding.TypesOf(slot, key => answer.Target.Apply(key, interner)));
+    }
 
-        return filler is Method implementation
-            && implementation.ContextBindingsList.Exists(needed => !slot.ContextBindingsList.Exists(binding => binding.ContextType.FullyQualifiedName == needed.ContextType.FullyQualifiedName))
-                ? new Promise(kept.Readonly, false, false)
-                : kept;
+    private Promise Through(Method member, TypeSubstitution source, IReadOnlyList<IMistType> declared)
+    {
+        var kept = Answer(member);
+        var required = ContextBinding.TypesOf(member, key => source.Apply(key, interner));
+
+        return ContextKeys.Missing(required, declared).Any() ? new Promise(kept.Readonly, false, false) : kept;
     }
 
     private Promise Bodiless(PropertyAccessor accessor)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -80,7 +81,8 @@ public sealed class RecordedUnionEntryTests
         { ParameterTypes = operation.ParameterTypes };
         var root = Evaluated(compound);
 
-        Assert.Equal((null, "Int64"), Judged(CompoundAssignments.LongForm(compound).Value, root));
+        var graphs = new FlowGraphs();
+        Assert.Equal((null, "Int64"), Judged(graphs.Compounds.LongForm(compound).Value, root, graphs));
         Assert.Equal((null, null), Judged(target, root));
     }
 
@@ -381,17 +383,17 @@ public sealed class RecordedUnionEntryTests
         return entered;
     }
 
-    private (string? Refused, string? Entered) Judged(object position, SourceRoot root)
+    private (string? Refused, string? Entered) Judged(object position, SourceRoot root, FlowGraphs? graphs = null)
     {
-        var (refused, refinements) = Analyzed(root);
+        var (refused, refinements) = Analyzed(root, graphs);
         return (refused, refinements.EnteredAs(position)?.Constituent.Name);
     }
 
-    private (string? Refused, SlotRefinements Refinements) Analyzed(SourceRoot root)
+    private (string? Refused, SlotRefinements Refinements) Analyzed(SourceRoot root, FlowGraphs? graphs = null)
     {
         var diagnostics = new DiagnosticBag();
         var analyzer = new RefinementAnalyzer();
-        var context = h.Built.Context(analyzer, diagnostics, [root]);
+        var context = h.Built.Context(analyzer, diagnostics, [root], graphs: graphs);
         analyzer.Analyze(context);
         return (diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value, context.Refinements);
     }

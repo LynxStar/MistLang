@@ -1,44 +1,32 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Sensor
-{
-    public int Reading;
-
-    public Sensor(int reading)
-    {
-        this.Reading = default(int);
-        this.Reading = reading;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Sensor({this.Reading})");
-    }
-}
-
 public class Program
 {
-    public static void ReadSensor(ref readonly Sensor s)
+    public static void ReadSensor(in Sensor s)
     {
-        System.Console.WriteLine($"reading={s.Describe()}");
+        Console.WriteLine(("reading=" + s.Describe()));
     }
-
     public static void Main()
     {
         Sensor s = new Sensor(42);
-        ReadSensor(in s);
+        Program.ReadSensor(in s);
         s.Reading = 100;
-        System.Console.WriteLine($"after={s.Describe()}");
+        Console.WriteLine(("after=" + s.Describe()));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Sensor
+{
+    public int Reading;
+    public Sensor(int reading)
     {
+        this.Reading = reading;
     }
-
-    public static Program __CreateDefault()
+    public string Describe()
     {
-        return new Program();
+        return (("Sensor(" + MistText.Format(this.Reading)) + ")");
     }
 }

@@ -22,5 +22,7 @@ public class Program
 
         IGenericContainer<int> gc = new GenericBox<int>(99);
         Console.WriteLine($"gc.item={gc.GetItem()}");
+
+        ClosingVisits.Show();
     }
 }

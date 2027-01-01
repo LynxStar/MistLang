@@ -48,6 +48,35 @@ public class Container
     }
 }
 
+public class PointHolder
+{
+    private Point point = new Point(0, 0);
+    public int Requests;
+
+    public ref Point Current
+    {
+        get
+        {
+            Requests++;
+            return ref point;
+        }
+    }
+}
+
+public abstract Changer
+{
+    int Change(ref int target);
+}
+
+public class AddTen : Changer
+{
+    public int Change(ref int target)
+    {
+        target += 10;
+        return target;
+    }
+}
+
 public class Program
 {
     public int Field;
@@ -152,7 +181,87 @@ public class Program
         IncrementX(ref mp);
         Console.WriteLine($"[ref-struct-mutation] {mp.Describe()}");
 
+        Rebind();
+        ObserveAliases();
+        var holder = new PointHolder();
+        holder.Current.X = 3;
+        holder.Current.X += 5;
+        Console.WriteLine($"[ref-property] x={holder.Current.X}, requests={holder.Requests}");
+
+        Changer changer = new AddTen();
+        int target = 1;
+        int changed = changer.Change(ref target);
+        Console.WriteLine($"[ref-slot] result={changed}, caller={target}");
+
         Console.WriteLine("--- Ref Parameters Done ---");
+    }
+
+    private static ref int Pick(ref int value)
+    {
+        return ref value;
+    }
+
+    private static void Rebind()
+    {
+        int first = 1;
+        int second = 2;
+        ref int slot = Pick(ref first);
+        slot = 3;
+        ref slot = ref second;
+        readonly ref int view = second;
+        slot = 4;
+        int remainder = 0;
+        int quotient = System.Math.DivRem(17, 5, ref remainder);
+        Console.WriteLine($"[ref-rebind] first={first}, second={view}, quotient={quotient}, remainder={remainder}");
+
+        var values = [first, second];
+        ref int last = values[^1];
+        last = 9;
+        Console.WriteLine($"[ref-from-end] first={values[0]}, last={values[1]}");
+    }
+
+    private static string Trace(int before, int middle, int after)
+    {
+        return $"{before}/{middle}/{after}";
+    }
+
+    private static int Change(ref int target)
+    {
+        target = 2;
+        return 3;
+    }
+
+    private static string Store(ref int seen, ref int target)
+    {
+        return Trace(seen, target = 2, seen);
+    }
+
+    private static string Call(ref int seen, ref int target)
+    {
+        return Trace(seen, Change(ref target), seen);
+    }
+
+    private static string Watch(readonly ref int seen, ref int target)
+    {
+        return Trace(seen, target = 4, seen);
+    }
+
+    private static string Copy(int seen, ref int target)
+    {
+        return Trace(seen, target = 2, seen);
+    }
+
+    private static void ObserveAliases()
+    {
+        int x = 1;
+        var store = Store(ref x, ref x);
+        x = 1;
+        var call = Call(ref x, ref x);
+        x = 1;
+        var watch = Watch(ref x, ref x);
+        x = 1;
+        var copy = Copy(x, ref x);
+        Console.WriteLine($"[ref-alias] store={store}, call={call}, readonly={watch}, copy={copy}");
     }
 
     public static void Main()

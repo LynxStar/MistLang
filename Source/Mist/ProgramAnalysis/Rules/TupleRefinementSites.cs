@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -18,7 +19,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// are the elements C# converts by itself, each with the value whose evaluation it is judged at.
 /// </summary>
 internal sealed record TupleRefinementSites(
-    ILookup<Expression, IMistType> Owed, ILookup<Expression, IMistType> Contested, IReadOnlyList<(Expression Value, IMistType Target)> Entries,
+    ILookup<Expression, IMistType> Owed, ILookup<Expression, IMistType> Contested, IReadOnlyList<TupleChoices> Entries,
     ILookup<Expression, (Expression Element, UnionType Slot)> Stored)
 {
     public static TupleRefinementSites Of(AnalysisContext context)
@@ -37,7 +38,7 @@ internal sealed record TupleRefinementSites(
             .SelectMany(pair => Slot(pair.First, pair.Second.Type, interner));
 
         var values = targets.Select(target => (target.Value, target.To)).Concat(conversions).ToList();
-        var replayed = context.Nodes.SelectMany(node => Replayed(node, interner)).ToList();
+        var replayed = context.Nodes.SelectMany(node => Replayed(context.Graphs.Compounds, node, interner)).ToList();
         var entries = values.SelectMany(site => Entering(site.Value, site.To, interner))
             .Concat(replayed.SelectMany(site => Entering(site.Value, site.To, interner)
                 .Where(entry => !ReferenceEquals(entry.Value, site.Value)))).ToList();
@@ -45,9 +46,9 @@ internal sealed record TupleRefinementSites(
         return new TupleRefinementSites(
             ByElement(values.SelectMany(site => Of(site.Value, site.To, interner))
                 .Concat(replayed.SelectMany(site => Of(site.Value, site.To, interner))).Concat(deconstructed)),
-            ByElement(entries.SelectMany(entry => TupleEntry.Unproven(entry.Value, entry.Target))), entries,
+            ByElement(entries.SelectMany(TupleEntry.Unproven)), entries,
             values.Where(site => site.Value is not null).Select(site => (At: site.Value!, Value: site.Value!, site.To))
-                .Concat(context.Nodes.SelectMany(node => Read(node, interner)))
+                .Concat(context.Nodes.SelectMany(node => Read(context.Graphs.Compounds, node, interner)))
                 .SelectMany(site => Elements(site.Value, site.To, interner).Select(part => (site.At, Part: part)))
                 .ToLookup(site => site.At, site => site.Part, (IEqualityComparer<Expression>)ReferenceEqualityComparer.Instance));
     }
@@ -68,8 +69,8 @@ internal sealed record TupleRefinementSites(
         Expression value, IMistType target, TypeInterner interner, bool byBase = false)
     {
         var (entering, slot) = Present(value, target, interner);
-        return TupleEntry.Rivals(entering, slot, byBase) is { Count: > 0 } rivals ? [(entering, slot, rivals)]
-            : TupleEntry.Elements(entering, slot).SelectMany(pair => Ambiguous(pair.Element, pair.Slot, interner, byBase));
+        return TupleEntry.Rivals(interner.Emitted, entering, slot, byBase) is { Count: > 0 } rivals ? [(entering, slot, rivals)]
+            : TupleEntry.Elements(interner.Emitted.Unions, entering, slot).SelectMany(pair => Ambiguous(pair.Element, pair.Slot, interner, byBase));
     }
 
     /// <summary>
@@ -79,14 +80,9 @@ internal sealed record TupleRefinementSites(
     public static bool Enters(Expression value, IMistType target, TypeInterner? interner)
     {
         var (entering, slot) = Present(value, target, interner);
-        return TupleEntry.Elements(entering, slot) is { Count: > 0 } parts
+        return TupleEntry.Elements(interner?.Emitted.Unions, entering, slot) is { Count: > 0 } parts
             ? parts.All(part => Enters(part.Element, part.Slot, interner))
             : ConversionClassifier.Normalized(slot, interner) is not UnionType union || PlainConstituent.EntersAlone(entering, union);
-    }
-
-    public bool Judges(Expression element)
-    {
-        return Owed.Contains(element) || Contested.Contains(element) || Stored.Contains(element);
     }
 
     private static ILookup<Expression, IMistType> ByElement(IEnumerable<(Expression Element, IMistType Target)> sites)
@@ -95,14 +91,14 @@ internal sealed record TupleRefinementSites(
     }
 
     // The proving replay judges these against the union they enter, and leaves the tuples nested in them.
-    private static IEnumerable<(Expression Value, IMistType To)> Replayed(object node, TypeInterner interner)
+    private static IEnumerable<(Expression Value, IMistType To)> Replayed(CompoundAssignments compounds, object node, TypeInterner interner)
     {
         return node switch
         {
             ForEachStatement or TupleDeconstructionStatement => ValueTargets.Of(node, interner).Where(target => target.Value is null)
                 .Select(target => ((Expression)new ElementReadExpression(target.About[0].Node, target.From), target.To)),
             BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operands(operation),
-            CompoundAssignmentExpression { Operator.Modifiers.IsIntrinsic: false } compound => Operands((BinaryExpression)CompoundAssignments.LongForm(compound).Value),
+            CompoundAssignmentExpression { Operator.Modifiers.IsIntrinsic: false } compound => Operands((BinaryExpression)compounds.LongForm(compound).Value),
             _ => [],
         };
     }
@@ -112,15 +108,15 @@ internal sealed record TupleRefinementSites(
         return operation.ParameterTypes is [var left, var right] ? [(operation.Left, left), (operation.Right, right)] : [];
     }
 
-    private static IEnumerable<(Expression At, Expression Value, IMistType To)> Read(object node, TypeInterner interner)
+    private static IEnumerable<(Expression At, Expression Value, IMistType To)> Read(CompoundAssignments compounds, object node, TypeInterner interner)
     {
         return node switch
         {
             TupleDeconstructionStatement { Initializer: not TupleLiteralExpression } parts => TupleStorage.PositionalFields(parts.Initializer.Type)
                 .Zip(parts.Targets, parts.ElementConversions).Where(part => part.Third is null)
                 .Select(part => (parts.Initializer, (Expression)Projected(parts.Initializer, part.First), part.Second.Type)),
-            ForEachStatement loop => Replayed(node, interner).Select(site => (loop.Collection, site.Value, site.To)),
-            _ => Replayed(node, interner).Select(site => (site.Value, site.Value, site.To)),
+            ForEachStatement loop => Replayed(compounds, node, interner).Select(site => (loop.Collection, site.Value, site.To)),
+            _ => Replayed(compounds, node, interner).Select(site => (site.Value, site.Value, site.To)),
         };
     }
 
@@ -129,7 +125,7 @@ internal sealed record TupleRefinementSites(
         var (entering, slot) = Present(value, target, interner);
         var fields = TupleStorage.PositionalFields(entering.Type);
 
-        foreach(var (pair, i) in TupleEntry.Elements(entering, slot).Select((pair, i) => (pair, i)))
+        foreach(var (pair, i) in TupleEntry.Elements(interner.Emitted.Unions, entering, slot).Select((pair, i) => (pair, i)))
         {
             var element = pair.Element is ElementReadExpression && i < fields.Count ? Projected(entering, fields[i]) : pair.Element;
             var taken = ConversionClassifier.Normalized(pair.Slot, interner);
@@ -149,9 +145,9 @@ internal sealed record TupleRefinementSites(
 
     private static bool Owes(Expression element, UnionType slot)
     {
-        var refined = slot.Constituents.Where(constituent => Requirement.Refined(constituent) is not null && PlainConstituent.Reaches(element.Type, constituent)).ToList();
+        var refined = slot.Constituents.Where(constituent => Requirement.Refined(constituent) is not null && UnionConversion.Reaches(element.Type, constituent)).ToList();
         return refined.Count > 0 && !refined.Exists(constituent => RefinementDecision.Satisfies(element, constituent))
-            && !PlainConstituent.Admits(slot, element, PlainEntry.Conversion, out _);
+            && PlainConstituent.Admits(slot, element, PlainEntry.Conversion).Selected is null;
     }
 
     private static MemberAccessExpression Projected(Expression tuple, Field field)
@@ -169,7 +165,7 @@ internal sealed record TupleRefinementSites(
         return (payload is null ? value : new ElementReadExpression(value.Node, payload), wanted ?? slot);
     }
 
-    private static IEnumerable<(Expression Value, IMistType Target)> Entering(Expression? value, IMistType target, TypeInterner interner)
+    private static IEnumerable<TupleChoices> Entering(Expression? value, IMistType target, TypeInterner interner)
     {
         if(value is null)
         {
@@ -178,12 +174,12 @@ internal sealed record TupleRefinementSites(
 
         var (entering, slot) = Present(value, target, interner);
 
-        if(TupleEntry.HoldsRefinedSlot(ConversionClassifier.Normalized(target, interner)))
+        if(TupleEntry.HoldsRefinedSlot(ConversionClassifier.Normalized(target, interner)) && TupleEntry.Choices(interner.Emitted.Unions, entering, target) is { } choices)
         {
-            yield return (entering, target);
+            yield return choices;
         }
 
-        foreach(var (element, nested) in TupleEntry.Elements(entering, slot))
+        foreach(var (element, nested) in TupleEntry.Elements(interner.Emitted.Unions, entering, slot))
         {
             foreach(var entry in Entering(element, nested, interner))
             {
@@ -194,7 +190,7 @@ internal sealed record TupleRefinementSites(
 
     public static IEnumerable<(Expression Element, IMistType Target)> Of(Expression? value, IMistType target, TypeInterner interner)
     {
-        if(value is not TupleLiteralExpression literal || TupleEntry.Entered(literal, target) is not { } entered
+        if(value is not TupleLiteralExpression literal || TupleEntry.Entered(interner.Emitted.Unions, literal, target) is not { } entered
             || TupleLiteralConversion.Slots(literal, entered, interner) is not { } slots)
         {
             yield break;

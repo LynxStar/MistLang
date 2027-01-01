@@ -33,9 +33,7 @@ public sealed class CompoundAssignmentBinderDecisionTests
         var optional = f.Built.Interner.GetOrCreateUnionType([Integer, f.Built.Type("Void")]);
         var local = Assert.IsType<LocalReferenceExpression>(f.Local("count", optional)).Local;
         f.Scope.Narrow(local, Integer);
-        var written = spelling == "++"
-            ? BindingFragments.Expression(BindingFragments.Identifier("count"), new IncrementSuffixPostfixSuffixNode { Operator = BindingFragments.Token("++") })
-            : Assign(BindingFragments.Expression(BindingFragments.Identifier("count")), Number("2"), spelling);
+        var written = ParsedSyntax.Expression(spelling == "++" ? "count++" : $"count {spelling} 2");
 
         var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(written));
 
@@ -59,10 +57,7 @@ public sealed class CompoundAssignmentBinderDecisionTests
         var optional = f.Built.Interner.GetOrCreateUnionType([Integer, f.Built.Type("Void")]);
         var local = Assert.IsType<LocalReferenceExpression>(f.Local("count", optional)).Local;
         f.Scope.Narrow(local, Integer);
-        var bare = BindingFragments.Expression(new DefaultLiteralExpressionPrimaryNode { DEFAULT = BindingFragments.Token("default") });
-
-        var compound = Assert.IsType<CompoundAssignmentExpression>(
-            Bind(Assign(BindingFragments.Expression(BindingFragments.Identifier("count")), bare, "+=")));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression("count += default")));
 
         var value = Assert.IsType<DefaultExpression>(compound.Value);
         Assert.True(value.IsTargetTyped);
@@ -79,8 +74,7 @@ public sealed class CompoundAssignmentBinderDecisionTests
         var type = f.Built.Type(target);
         _ = f.Local("count", type);
 
-        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(BindingFragments.Expression(
-            BindingFragments.Identifier("count"), new IncrementSuffixPostfixSuffixNode { Operator = BindingFragments.Token("++") })));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression("count++")));
 
         var literal = Assert.IsType<LiteralExpression>(compound.Value);
         Assert.Same(f.Built.Type(one), literal.Type);
@@ -95,8 +89,7 @@ public sealed class CompoundAssignmentBinderDecisionTests
         var parameter = new TypeParameter("T", 0, f.Scope, null);
         _ = f.Local("count", parameter);
 
-        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(BindingFragments.Expression(
-            BindingFragments.Identifier("count"), new IncrementSuffixPostfixSuffixNode { Operator = BindingFragments.Token("--") })));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression("count--")));
 
         Assert.Equal(BinaryOperatorKind.Subtract, compound.OperatorKind);
         Assert.Same(parameter, compound.Type);
@@ -112,7 +105,7 @@ public sealed class CompoundAssignmentBinderDecisionTests
         var divisor = Assert.IsType<LocalReferenceExpression>(f.Local("d", Integer)).Local;
 
         var compound = Assert.IsType<CompoundAssignmentExpression>(
-            Bind(Assign(BindingFragments.Expression(BindingFragments.Identifier("total")), BindingFragments.Expression(BindingFragments.Identifier("d")), "/=")));
+            Bind(ParsedSyntax.Expression("total /= d")));
 
         Assert.Equal(BinaryOperatorKind.Divide, compound.OperatorKind);
         Assert.Same(Integer, compound.Type);
@@ -134,7 +127,7 @@ public sealed class CompoundAssignmentBinderDecisionTests
         OperandFacts.Declared(f.Binding, f.Scope, divisor, HandBuiltModel.Literal(Integer, value));
 
         var compound = Assert.IsType<CompoundAssignmentExpression>(
-            Bind(Assign(BindingFragments.Expression(BindingFragments.Identifier("total")), BindingFragments.Expression(BindingFragments.Identifier("d")), "%=")));
+            Bind(ParsedSyntax.Expression("total %= d")));
 
         Assert.Equal(BinaryOperatorKind.Modulo, compound.OperatorKind);
         Assert.Equal(guarded, compound.GuardsRemainder);
@@ -150,10 +143,8 @@ public sealed class CompoundAssignmentBinderDecisionTests
         box.FieldsList.Add(new Field("Value", box.TypeParametersList[0], OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = box });
         f.Register(box);
         _ = f.Local("widened", f.Built.Interner.GetOrCreateConstructedType(box, [UnknownType.Instance]));
-        var target = BindingFragments.Expression(
-            BindingFragments.Identifier("widened"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Value") });
 
-        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(Assign(target, Number("2"), "+=")));
+        var compound = Assert.IsType<CompoundAssignmentExpression>(Bind(ParsedSyntax.Expression("widened.Value += 2")));
 
         Assert.True(Assert.IsType<MemberAccessExpression>(compound.Target).IsFailed);
         var refusal = Assert.Single(f.Diagnostics.ToImmutableArray(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
@@ -192,17 +183,5 @@ public sealed class CompoundAssignmentBinderDecisionTests
     private Expression Bind(ExpressionNode expression)
     {
         return ExpressionBinder.BindExpression(expression, f.Binding, f.Builder);
-    }
-
-    private static ExpressionNode Number(string lexeme)
-    {
-        return BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token(lexeme) });
-    }
-
-    private static AssignmentFormExpressionNode Assign(ExpressionNode target, ExpressionNode value, string operation)
-    {
-        var assignment = (AssignmentFormExpressionNode)target;
-        assignment.Assignment.Group0 = new() { Operator = BindingFragments.Token(operation), Value = value };
-        return assignment;
     }
 }

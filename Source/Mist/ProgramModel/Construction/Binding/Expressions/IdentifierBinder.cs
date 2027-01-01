@@ -23,7 +23,7 @@ internal static class IdentifierBinder
     {
         // An expression position admits every kind of member, so the request starts wide; the
         // scopes narrow it themselves on the way out of a static member or a nested type.
-        var result = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
+        var result = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node, context.Diagnostics));
 
         if(result is NotFoundResult && name.Length > 0 && char.IsAsciiDigit(name[^1])
             && ctx.Scope.Lookup(LookupRequest.Receiver(node)) is ReceiverResult { Type: MemberType owner })
@@ -75,7 +75,7 @@ internal static class IdentifierBinder
                 BaseConstructions = property.BaseConstructions,
                 ImplicitReceiver = AccessSite.Of(ctx.Scope).Owner,
             },
-            TypeResult { IsFailed: true } => new ErrorExpression(node),
+            TypeResult { IsFailed: true } or TypeResult { Type: TypeAlias { IsFailed: true } } => new ErrorExpression(node),
             TypeResult { Slot: { } slot } closed => new TypeReferenceExpression(node, context.ProgramModel.TypeInterner.ReadOf(slot, closed.Type)),
             TypeResult type => new TypeReferenceExpression(node, context.Resolver.CloseNamed(type, ctx.Scope, name, node)),
             MethodGroupResult { Methods.Count: > 0 } group => new MethodGroupExpression(node, null, name, group.Methods, null)
@@ -98,7 +98,7 @@ internal static class IdentifierBinder
 
     internal static MethodGroupExpression? BindGroup(Storm.Runtime.SyntaxNode node, string name, BindingContext ctx, BuilderContext context)
     {
-        var found = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
+        var found = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node, context.Diagnostics));
 
         return found is not MethodGroupResult { Methods.Count: > 0 } group ? null
             : IsWrittenThrough(group, ctx) ? BindEnclosing(node, name, group, ctx, context) as MethodGroupExpression

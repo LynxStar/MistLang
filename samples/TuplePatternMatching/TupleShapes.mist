@@ -1,0 +1,58 @@
+using Standard;
+
+namespace TuplePatternMatching;
+
+type First = int < 2;
+type Second = int >= 2;
+
+public class TupleShapes
+{
+    private static string Read((First, string) | (Second, int) pair)
+    {
+        return pair switch
+        {
+            (1, var label) => label,
+            (2, var count) => "count=" + count,
+            _ => "unknown"
+        };
+    }
+
+    private static string Shape<params T>(params T args)
+    {
+        return args switch
+        {
+            (int n, string s) => s + n,
+            (_, _) => "pair",
+            _ => "other"
+        };
+    }
+
+    public static void RunDemo()
+    {
+        First first = 1;
+        Second second = 2;
+        var label = (first, "items");
+        var count = (second, 7);
+        Console.WriteLine($"correlated {Read(label)} {Read(count)}");
+
+        var nested = ((3, "row"), 4);
+        if (nested is ((> 2, string name), var index))
+        {
+            Console.WriteLine($"nested {name} {index}");
+        }
+
+        unknown boxed = (new int[2], "data");
+        var wrongLength = boxed is (int[3], string);
+        if (boxed is (int[2] values, string text))
+        {
+            Console.WriteLine($"boxed {text} length={values.Length} matches three={wrongLength}");
+        }
+
+        if (boxed is (_, string tag))
+        {
+            Console.WriteLine($"discard {tag}");
+        }
+
+        Console.WriteLine($"pack {Shape(2, "x")} {Shape(1, 2)} {Shape(1)}");
+    }
+}

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -14,17 +15,17 @@ internal enum ConstructionFact
 
 internal sealed partial class LocalLifetimes
 {
-    private static void PlanConstruction(object root, FlowGraph graph, LifetimePlan plan)
+    private static void PlanConstruction(FlowGraphs flowGraphs, object root, FlowGraph graph, LifetimePlan plan)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root).ToArray();
-        var assignments = nodes.OfType<AssignmentExpression>().Where(assignment => ReplacementLifetimes.UsesLocationConstruction(assignment.Target)).ToArray();
+        var assignments = nodes.OfType<AssignmentExpression>().Select(SourceWrite.Of).Where(assignment => ReplacementLifetimes.UsesLocationConstruction(flowGraphs, assignment.Target)).ToArray();
         if(assignments.Length == 0)
         {
             return;
         }
 
         var direct = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        foreach(var assignment in assignments.Where(assignment => !assignment.IsCoalescing))
+        foreach(var assignment in assignments.Where(assignment => !assignment.Coalescing))
         {
             _ = direct.Add(assignment.Target);
             _ = direct.Add(assignment.Value);
@@ -43,7 +44,7 @@ internal sealed partial class LocalLifetimes
             .Concat(graph.Nested.Keys.SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>())
             .Select(reference => reference.Local)
             .ToHashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
-        var lattice = new ConstructionFlow(exposed);
+        var lattice = new ConstructionFlow(flowGraphs, exposed);
         solveBody(graph);
 
         void solveBody(FlowGraph body)
@@ -51,9 +52,9 @@ internal sealed partial class LocalLifetimes
             FlowSolution<ConstructionFacts>.Solve(body, lattice, ConstructionFacts.Empty).Replay((state, step) =>
             {
                 if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }
-                    && ReplacementLifetimes.UsesLocationConstruction(assignment.Target))
+                    && SourceWrite.Of(assignment) is { Target: var target } && ReplacementLifetimes.UsesLocationConstruction(flowGraphs, target))
                 {
-                    plan.RecordConstruction(assignment, ConstructionFlow.Read(state, assignment.Target));
+                    plan.RecordConstruction(assignment, ConstructionFlow.Read(state, target));
                 }
             });
 
@@ -64,7 +65,7 @@ internal sealed partial class LocalLifetimes
         }
     }
 
-    private sealed class ConstructionFlow(HashSet<LocalVariable> exposed) : IFlowLattice<ConstructionFacts>
+    private sealed class ConstructionFlow(FlowGraphs flowGraphs, HashSet<LocalVariable> exposed) : IFlowLattice<ConstructionFacts>
     {
         public ConstructionFacts Join(ConstructionFacts left, ConstructionFacts right)
         {
@@ -81,9 +82,9 @@ internal sealed partial class LocalLifetimes
             return step switch
             {
                 { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration }
-                    => Write(state, declaration.Local, Read(state, declaration.Initializer)),
-                { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false, Target: LocalReferenceExpression target } assignment }
-                    => Write(state, target.Local, Read(state, assignment.Value)),
+                    => Write(flowGraphs, state, declaration.Local, Read(state, declaration.Initializer)),
+                { Kind: FlowStepKind.Evaluate } when SourceWrite.Assignment(step.Node) is { Coalescing: false, Target: LocalReferenceExpression target } assignment
+                    => Write(flowGraphs, state, target.Local, Read(state, assignment.Value)),
                 _ => state,
             };
         }
@@ -99,9 +100,9 @@ internal sealed partial class LocalLifetimes
             };
         }
 
-        private ConstructionFacts Write(ConstructionFacts state, LocalVariable local, ConstructionFact fact)
+        private ConstructionFacts Write(FlowGraphs flowGraphs, ConstructionFacts state, LocalVariable local, ConstructionFact fact)
         {
-            if(local.IsRef || local.Parameter is not null || exposed.Contains(local) || !ReplacementLifetimes.TracksConstruction(local.Type))
+            if(local.IsRef || local.Parameter is not null || exposed.Contains(local) || !ReplacementLifetimes.TracksConstruction(flowGraphs, local.Type))
             {
                 return state;
             }

@@ -1,11 +1,9 @@
 using System.Collections;
 using System.Reflection;
-using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Parsing;
@@ -37,7 +35,7 @@ public sealed class GeneratedAstFidelityTests
     [Fact]
     public void EveryNodeANodeHoldsIsOneOfItsChildren_OnceAndInSourceOrder()
     {
-        var root = Parse(Declarations);
+        var root = ParsedSyntax.ParseFileOrFail(Declarations, "probe.mist");
         root.SetParentLinks();
         var origin = Assert.IsType<ParsedOrigin>(root.Origin);
 
@@ -62,7 +60,7 @@ public sealed class GeneratedAstFidelityTests
     [Fact]
     public void AnOptionalGroupsLabelHoldsTheNodeItsInnerLabelHolds()
     {
-        var types = TypesOf(Parse(Declarations));
+        var types = TypesOf(ParsedSyntax.ParseFileOrFail(Declarations, "probe.mist"));
         var plain = Assert.IsType<TypeBodyDeclarationNode>(types[0]);
         var derived = Assert.IsType<TypeBodyDeclarationNode>(types[1]);
         var bare = Assert.IsType<EnumDeclarationNode>(types[2]);
@@ -83,21 +81,11 @@ public sealed class GeneratedAstFidelityTests
     {
         const string source = "enum Sized : byte { A, B }";
 
-        var printed = MistPrettyPrinter.Print(Parse(source), source);
-        var reparsed = Assert.IsType<EnumDeclarationNode>(TypesOf(Parse(printed)).Single());
+        var printed = MistPrettyPrinter.Print(ParsedSyntax.ParseFileOrFail(source, "probe.mist"), source);
+        var reparsed = Assert.IsType<EnumDeclarationNode>(TypesOf(ParsedSyntax.ParseFileOrFail(printed, "probe.mist")).Single());
 
         Assert.Contains("enum Sized : byte {", printed, StringComparison.Ordinal);
         Assert.Equal("byte", printed.Substring(reparsed.TypeAnnotation!.Span.Start, reparsed.TypeAnnotation.Span.Length));
-    }
-
-    private static CompilationUnitNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var text = new SourceText("probe.mist", source);
-        var result = new MistParser().Parse(new MistLexer().Lex(text, diagnostics), diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        return Assert.IsType<CompilationUnitNode>(result.Root);
     }
 
     private static List<SyntaxNode> TypesOf(CompilationUnitNode root)

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -31,7 +32,7 @@ internal sealed partial class HandlingCheck
     {
         return FormsAt(node)
             .Concat(IsListCall(node) ? [] : values.CallsAt(node).Concat(SettersAt(node)).Concat(values.ImpliedCalls(node)).SelectMany(Through))
-            .Concat(PurityJudge.NestedExitScope(node) is { } scope ? Dropped(scope) : []);
+            .Concat(BodyWalker.NestedScope(node) is { } scope ? Dropped(scope) : []);
     }
 
     private IEnumerable<Held> FormsAt(object node)
@@ -41,7 +42,7 @@ internal sealed partial class HandlingCheck
             LocalFunctionStatement { Function: var function } when ReadsContext(function) => [new Held(Held.Anything)],
             InvocationExpression call when Compares(ElementComparisons.Of(call, out _)) => call.Arguments.Append(Operands.ReceiverOf(call)).OfType<Expression>().SelectMany(HeldBy),
             BinaryExpression { Operator: null } comparison when Compares(ElementComparisons.OfAnonymous(comparison)) => HeldBy(comparison.Left).Concat(HeldBy(comparison.Right)),
-            CloneExpression { CopiesOwnedFields: true } clone when CloneCalls.ForOwnedFields(clone, FlowGraphs.Shared.Clones).Any(copy => copy.Method is not { } method || !purity.IsReadonly(method)) => HeldBy(clone.Source),
+            CloneExpression { CopiesOwnedFields: true } clone when CopyCalls.ForOwnedFields(flowGraphs, clone, flowGraphs.Clones).Any(copy => copy.Method is not { } method || !purity.IsReadonly(method)) => HeldBy(clone.Source),
             ForEachStatement { Collection: not ThisExpression } loop when Iterates(loop) => HeldBy(loop.Collection),
             FunctionReferenceExpression { Method.Modifiers.IsStatic: true } => CalledMember.ClosedAt(node, null).SelectMany(Through),
             SpreadExpression spread when !IsIntrinsicCollection(spread.Operand.Type) => HeldBy(spread.Operand),
@@ -64,7 +65,7 @@ internal sealed partial class HandlingCheck
 
     private IEnumerable<CalledMember> SettersAt(object node)
     {
-        return StoresAt(node).Select(store => values.SetterAt(store.Target, store.Value)).OfType<CalledMember>().Where(setter => setter.Member is PropertyAccessor { IsAuto: false });
+        return SourceWrite.Stores(node).Select(store => values.SetterAt(store.Target, store.Value)).OfType<CalledMember>().Where(setter => setter.Member is PropertyAccessor { IsAuto: false });
     }
 
     private IEnumerable<Held> Through(CalledMember called)
@@ -87,7 +88,7 @@ internal sealed partial class HandlingCheck
 
     private IEnumerable<Held> Dropped(object scope)
     {
-        return PurityJudge.ExitDropEffects(scope, member).Where(exit => !ForeignMembers.Is(exit.Drop))
+        return LocalLifetimes.ReleaseEffects(flowGraphs, scope, member).Where(exit => !ForeignMembers.Is(exit.Drop))
             .SelectMany(exit => exit.Declaration is { } declaration ? values.EverHeldBy(declaration.Local) : [new Held(Held.Anything)]);
     }
 

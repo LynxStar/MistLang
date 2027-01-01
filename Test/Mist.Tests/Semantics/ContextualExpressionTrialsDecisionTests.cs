@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -30,7 +29,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
         inner.ConstructorsList.Add(Constructor(inner, new Parameter("v", f.Built.Type(innerTakesTheArgument ? "Int32" : "String"))));
         thing.ConstructorsList.Add(Constructor(thing, new Parameter("inner", inner)));
 
-        var fits = Trials(f).Fits(New(Expression(NewNode(Integer("1")))), thing);
+        var fits = Trials(f).Fits(New("new(new(1))"), thing);
 
         Assert.Equal(innerTakesTheArgument, fits);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -45,7 +44,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
         var thing = HandBuiltModel.Class("Thing");
         thing.ConstructorsList.Add(Constructor(thing, new Parameter("v", f.Built.Type("Byte"))));
 
-        Assert.Equal(fits, Trials(f).Fits(New(Integer(written)), thing));
+        Assert.Equal(fits, Trials(f).Fits(New($"new({written})"), thing));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
@@ -61,7 +60,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
         box.ConstructorsList.Add(Constructor(box, new Parameter("value", parameter)));
         var target = f.Built.Interner.GetOrCreateConstructedType(box, [f.Built.Type(argument)]);
 
-        Assert.Equal(fits, Trials(f).Fits(New(Integer("1")), target));
+        Assert.Equal(fits, Trials(f).Fits(New("new(1)"), target));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
@@ -78,8 +77,8 @@ public sealed class ContextualExpressionTrialsDecisionTests
         thing.ConstructorsList.Add(Constructor(thing, new Parameter("values", collection) { IsFlattened = true }));
         _ = f.Local("values", f.Builder.Resolver.ConstructArray(f.Built.Type("Int32"), null));
         var creation = form == "array"
-            ? New(Expression(BindingFragments.Identifier("values")))
-            : New(Integer("1"), Integer("2"));
+            ? New("new(values)")
+            : New("new(1, 2)");
 
         Assert.Equal(fits, Trials(f).Fits(creation, thing));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -95,7 +94,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
         var f = new BindingFragments();
         f.Register(f.Built.Type("Array<,>"));
 
-        Assert.Equal(fits, Trials(f).Fits(New(Integer(written)), Collecting(f, "Thing", f.Built.Type(element))));
+        Assert.Equal(fits, Trials(f).Fits(New($"new({written})"), Collecting(f, "Thing", f.Built.Type(element))));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
@@ -114,7 +113,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
         box.ConstructorsList.Add(Constructor(box, new Parameter("values", f.Builder.Resolver.ConstructArray(parameter, null)) { IsFlattened = true }));
         var target = f.Built.Interner.GetOrCreateConstructedType(box, [f.Built.Type(argument)]);
 
-        Assert.Equal(fits, Trials(f).Fits(New([.. Enumerable.Repeat(Integer("1"), count)]), target));
+        Assert.Equal(fits, Trials(f).Fits(New($"new({string.Join(", ", Enumerable.Repeat("1", count))})"), target));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
@@ -125,7 +124,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
         f.Register(f.Built.Type("Array<,>"));
         var thing = Collecting(f, "Thing", f.Built.Type("Int32"));
 
-        var bound = Pick(f, thing, Collecting(f, "Other", f.Built.Type("String")), New(Integer("1")));
+        var bound = Pick(f, thing, Collecting(f, "Other", f.Built.Type("String")), "new(1)");
 
         var call = Assert.IsType<InvocationExpression>(bound);
         Assert.Same(thing, Assert.Single(call.Method!.ParametersList).Type);
@@ -148,7 +147,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
     {
         var f = new BindingFragments();
 
-        Assert.Equal(fits, Trials(f).Fits(New(Written(arguments)), Packing(f, Types(f, elements))));
+        Assert.Equal(fits, Trials(f).Fits(New($"new({Written(arguments)})"), Packing(f, Types(f, elements))));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
@@ -165,7 +164,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
         var f = new BindingFragments();
         var target = Packing(f, Types(f, elements), new Parameter("head", f.Built.Type("String")), new Parameter("tail", f.Built.Type("Int32")));
 
-        Assert.Equal(fits, Trials(f).Fits(New(Written(arguments)), target));
+        Assert.Equal(fits, Trials(f).Fits(New($"new({Written(arguments)})"), target));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
@@ -177,7 +176,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
         var f = new BindingFragments();
         var packed = Packing(f, Types(f, elements));
 
-        var bound = Pick(f, packed, Taking(f, "Str", "String"), New(Written(arguments)));
+        var bound = Pick(f, packed, Taking(f, "Str", "String"), $"new({Written(arguments)})");
 
         var call = Assert.IsType<InvocationExpression>(bound);
         Assert.Same(packed, Assert.Single(call.Method!.ParametersList).Type);
@@ -194,7 +193,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
         var f = new BindingFragments();
         _ = f.Local("bad", f.Built.Type("Int32"), failed: true);
 
-        var bound = Pick(f, Taking(f, "Thing", thingTakes), Taking(f, "Other", otherTakes), New(Expression(BindingFragments.Identifier("bad"))));
+        var bound = Pick(f, Taking(f, "Thing", thingTakes), Taking(f, "Other", otherTakes), "new(bad)");
 
         Assert.True(Assert.IsType<ErrorExpression>(bound).IsReported);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -209,10 +208,10 @@ public sealed class ContextualExpressionTrialsDecisionTests
         var f = new BindingFragments();
         _ = f.Local("bad", f.Built.Type("Int32"), failed: true);
         _ = f.Local("value", f.Built.Type("Boolean"));
-        var creation = New(Expression(BindingFragments.Identifier(argument)));
+        var creation = $"new({argument})";
 
         _ = besideAnUnfitArgument
-            ? Pick(f, Taking(f, "Thing", "Int32"), Taking(f, "Other", "String"), creation, Expression(BindingFragments.Identifier("value")))
+            ? Pick(f, Taking(f, "Thing", "Int32"), Taking(f, "Other", "String"), creation, "value")
             : Pick(f, Taking(f, "Thing", "Int32"), Taking(f, "Other", "String"), creation);
 
         Assert.Equal("MIST0390", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -227,9 +226,8 @@ public sealed class ContextualExpressionTrialsDecisionTests
         var thing = HandBuiltModel.Class("Thing");
         var int32 = f.Built.Type("Int32");
         thing.ConstructorsList.Add(Constructor(thing, new Parameter("f", f.Built.Interner.GetOrCreateFunctionType([int32], int32))));
-        var lambda = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Expression(BindingFragments.Identifier(body))) };
 
-        Assert.Equal(fits, Trials(f).Fits(New(lambda), thing));
+        Assert.Equal(fits, Trials(f).Fits(New($"new(x => {body})"), thing));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
@@ -240,7 +238,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
     {
         var f = new BindingFragments();
 
-        var bound = ContextualExpressionTrials.BindAgainst(New(), ErrorType.Instance, f.Binding, f.Builder, targetIsFailed);
+        var bound = ContextualExpressionTrials.BindAgainst(New("new()"), ErrorType.Instance, f.Binding, f.Builder, targetIsFailed);
 
         _ = Assert.IsType<ErrorExpression>(bound);
         if(targetIsFailed)
@@ -257,17 +255,14 @@ public sealed class ContextualExpressionTrialsDecisionTests
     }
 
     private static Expression Pick(
-        BindingFragments f, IMistType first, IMistType second, UnboundContextualExpression creation, params ExpressionNode[] rest)
+        BindingFragments f, IMistType first, IMistType second, string creation, params string[] rest)
     {
         var owner = HandBuiltModel.Class("Api");
         IMistType[] trailing = [.. rest.Select(_ => f.Built.Type("String"))];
         _ = BindingFragments.Member(owner, "Pick", f.Built.Type("Int32"), [first, .. trailing]);
         _ = BindingFragments.Member(owner, "Pick", f.Built.Type("Int32"), [second, .. trailing]);
         _ = f.Local("api", owner);
-        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        call.Name = BindingFragments.Token("Pick");
-        call.Arguments = BindingFragments.Arguments([creation.Syntax, .. rest]);
-        return f.Bind(BindingFragments.Identifier("api"), call);
+        return f.BindPostfix($"api.Pick({string.Join(", ", new[] { creation }.Concat(rest))})", f.Binding);
     }
 
     private static ClassType Taking(BindingFragments f, string name, string parameter)
@@ -300,11 +295,10 @@ public sealed class ContextualExpressionTrialsDecisionTests
         return [.. names.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(f.Built.Type)];
     }
 
-    private static ExpressionNode[] Written(string arguments)
+    private static string Written(string arguments)
     {
-        return [.. arguments.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(argument => argument == "text"
-            ? Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"text\"") })
-            : Integer(argument))];
+        return string.Join(", ", arguments.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(argument => argument == "text" ? "\"text\"" : argument));
     }
 
     private static ContextualExpressionTrials Trials(BindingFragments f)
@@ -320,26 +314,8 @@ public sealed class ContextualExpressionTrialsDecisionTests
             Scope = owner.Scope,
         };
     }
-
-    private static UnboundContextualExpression New(params ExpressionNode[] arguments)
+    private static UnboundContextualExpression New(string text)
     {
-        return new UnboundContextualExpression(Expression(NewNode(arguments)));
-    }
-
-    private static TargetTypedNewExpressionPrimaryNode NewNode(params ExpressionNode[] arguments)
-    {
-        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>();
-        creation.Arguments = BindingFragments.Arguments(arguments);
-        return creation;
-    }
-
-    private static ExpressionNode Expression(PrimaryNode primary)
-    {
-        return BindingFragments.Expression(primary);
-    }
-
-    private static ExpressionNode Integer(string written)
-    {
-        return Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token(written) });
+        return new UnboundContextualExpression(ParsedSyntax.Expression(text));
     }
 }

@@ -21,9 +21,7 @@ public sealed class ExpressionBinderDecisionTests
         var shape = new AbstractType("Shape<>", "Probe", f.Types, null, null);
         shape.TypeParametersList.Add(new TypeParameter("T", 0, shape.Scope, shape));
         f.Register(shape);
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-        creation.Type = BindingFragments.Name("Shape");
-        creation.TypeArgs = BindingFragments.TypeArguments("Int32");
+        var creation = ParsedSyntax.Primary("new Shape<Int32>()");
 
         _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindPrimary(creation, f.Binding, f.Builder));
 
@@ -51,33 +49,7 @@ public sealed class ExpressionBinderDecisionTests
             ? f.Built.Interner.GetOrCreateRefinement(int32, natural, contract: null, counter.TypeParametersList[0])
             : f.Built.Interner.LiftLiteral(int32, 15L);
         var closing = f.Built.Interner.GetOrCreateConstructedType(counter, [argument]);
-        var written = new TypeArgumentListNode
-        {
-            TypeArgument = refined
-                ? new TypeReferenceTypeArgumentTypeArgumentNode { Type = BindingFragments.TypeName("Natural") }
-                : new IntegerLiteralTypeArgumentTypeArgumentNode { Literal = BindingFragments.Token("15") },
-        };
-
-        PrimaryNode syntax = form switch
-        {
-            "new()" => BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(),
-            "default" => BindingFragments.At<DefaultLiteralExpressionPrimaryNode>(),
-            _ when form.StartsWith("new") => BindingFragments.At<ObjectCreationExpressionPrimaryNode>(),
-            _ => BindingFragments.At<DefaultExpressionPrimaryNode>(),
-        };
-        switch(syntax)
-        {
-            case ObjectCreationExpressionPrimaryNode creation:
-                creation.Type = BindingFragments.Name("Counter");
-                creation.TypeArgs = written;
-                break;
-            case DefaultExpressionPrimaryNode named:
-                named.Type = new TypeReferenceNode
-                {
-                    First = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Counter"), TypeArgs = written },
-                };
-                break;
-        }
+        var syntax = ParsedSyntax.Primary(form);
 
         Expression bound;
         using(f.Binding.PushTargetType(closing))
@@ -90,7 +62,7 @@ public sealed class ExpressionBinderDecisionTests
             Assert.Empty(Assert.IsType<ErrorExpression>(bound).Children);
             var refusal = Assert.Single(f.Diagnostics.Admitted);
             Assert.Same(ProgramModelDiagnostics.ClosingHasNoValue, refusal.Descriptor);
-            Assert.Equal(31, refusal.Position().Start.Column);
+            Assert.Equal(1, refusal.Position().Start.Column);
         }
         else
         {
@@ -109,20 +81,7 @@ public sealed class ExpressionBinderDecisionTests
         var counter = HandBuiltSlots.Generic(HandBuiltModel.Class("Counter<>"), "N", f.Built.Type("Int32"));
         f.Register(counter);
         var closing = f.Built.Interner.GetOrCreateConstructedType(counter, [UnknownType.Instance]);
-        PrimaryNode syntax = form == "new()"
-            ? BindingFragments.At<TargetTypedNewExpressionPrimaryNode>()
-            : BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-        if(syntax is ObjectCreationExpressionPrimaryNode creation)
-        {
-            creation.Type = BindingFragments.Name("Counter");
-            creation.TypeArgs = new TypeArgumentListNode
-            {
-                TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode
-                {
-                    Type = new TypeReferenceNode { First = new UnknownSingleTypeRefSingleTypeRefNode() },
-                },
-            };
-        }
+        var syntax = ParsedSyntax.Primary(form);
 
         Expression bound;
         using(f.Binding.PushTargetType(closing))
@@ -133,7 +92,7 @@ public sealed class ExpressionBinderDecisionTests
         Assert.Empty(Assert.IsType<ErrorExpression>(bound).Children);
         var refusal = Assert.Single(f.Diagnostics.Admitted);
         Assert.Same(ProgramModelDiagnostics.ClosingHasNoValue, refusal.Descriptor);
-        Assert.Equal(31, refusal.Position().Start.Column);
+        Assert.Equal(1, refusal.Position().Start.Column);
     }
 
     [Fact]
@@ -148,12 +107,7 @@ public sealed class ExpressionBinderDecisionTests
         func.TypeParametersList.Add(new TypeParameter("TResult", 1, func.Scope, func));
         f.Register(func);
         f.Register(f.Built.Type("Array<,>"));
-        var creation = BindingFragments.At<ArrayCreationExpressionPrimaryNode>();
-        creation.Type = new ResultlessFuncElementTypeRefElementTypeRefNode
-        {
-            ResultlessFunctionType = new EmptyNamedFunctionTypeResultlessFunctionTypeNode { Close = BindingFragments.Token(">") },
-        };
-        creation.Size = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1") });
+        var creation = ParsedSyntax.Primary("new Func<>[1]");
 
         var array = Assert.IsType<ArrayCreationExpression>(ExpressionBinder.BindPrimary(creation, f.Binding, f.Builder));
 

@@ -1,4 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -14,6 +14,21 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class DropStorageLifetimeTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyAWritableReturnedLocationDisplacesAStackOwner(bool byRef)
+    {
+        var owner = f.RelevantStruct("Container");
+        owner.Modifiers = owner.Modifiers with { IsRef = true };
+        var select = new Method("Select", owner, [], new MemberModifiers { IsStatic = true, IsRef = byRef }) { DeclaringType = f.Sink };
+        var write = new AssignmentExpression(HandBuiltModel.Node(), f.Call(select), Fresh(owner), owner);
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(write)));
+
+        Assert.Equal(byRef, plan.Replaces(write, out _));
+    }
 
     [Theory]
     [InlineData(false, "handoff", "Guarded")]
@@ -60,7 +75,7 @@ public sealed class DropStorageLifetimeTests
         };
         var drop = f.HolderDrop(body);
 
-        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, drop, f.Holder);
 
         Assert.True(plan.Covers(slot));
         Assert.Equal(release, plan.ReleaseOf(slot).ToString());
@@ -88,7 +103,7 @@ public sealed class DropStorageLifetimeTests
         var body = HandBuiltModel.Block(Run(f.Call(f.Risky)), Run(DropOf(read())));
         var drop = f.HolderDrop(body);
 
-        Assert.Equal(LifetimeRelease.Guarded, LocalLifetimes.Plan(body, drop, f.Holder).ReleaseOf(slot));
+        Assert.Equal(LifetimeRelease.Guarded, LocalLifetimes.Plan(new FlowGraphs(), body, drop, f.Holder).ReleaseOf(slot));
     }
 
     [Theory]
@@ -103,7 +118,7 @@ public sealed class DropStorageLifetimeTests
         var body = HandBuiltModel.Block(Run(DropOf(passed)), store);
         var drop = f.HolderDrop(body);
 
-        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, drop, f.Holder);
 
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(slot));
         Assert.Contains(plan.MarksAfter(passed), mark => ReferenceEquals(mark.Owner, slot) && !mark.Owned);
@@ -119,7 +134,7 @@ public sealed class DropStorageLifetimeTests
         var body = HandBuiltModel.Block(Run(DropOf(read())), Declare(f.Local("taken", f.Shared), take));
         var drop = f.HolderDrop(body);
 
-        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, drop, f.Holder);
 
         Assert.True(plan.Covers(slot));
         Assert.DoesNotContain(plan.MarksAfter(take), mark => mark.Owned);
@@ -142,7 +157,7 @@ public sealed class DropStorageLifetimeTests
         };
         var drop = f.HolderDrop(body);
 
-        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, drop, f.Holder);
 
         Assert.Equal(left, plan.SwappedAt(swap).Where(side => ReferenceEquals(side.Owner, slot)).Select(side => side.Holding.ToString()).SingleOrDefault());
         Assert.Equal(right, plan.SwappedAt(swap).Where(side => ReferenceEquals(side.Owner, other)).Select(side => side.Holding.ToString()).SingleOrDefault());
@@ -158,7 +173,7 @@ public sealed class DropStorageLifetimeTests
         var body = HandBuiltModel.Block(Declare(local, f.New(7, f.Shared)), Run(DropOf(read())), Run(swap));
         var drop = f.HolderDrop(body);
 
-        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, drop, f.Holder);
 
         Assert.Equal([new SwappedHolding(slot, null, Holding.Owned)], plan.SwappedAt(swap));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(slot));
@@ -182,7 +197,7 @@ public sealed class DropStorageLifetimeTests
         };
         var drop = f.HolderDrop(body);
 
-        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, drop, f.Holder);
 
         Assert.True(plan.Replaces(write, out _));
         Assert.Equal(guarded, plan.ReplacementFields.Contains(field));
@@ -212,7 +227,7 @@ public sealed class DropStorageLifetimeTests
         };
         var drop = f.HolderDrop(body);
 
-        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, drop, f.Holder);
 
         Assert.Equal(release, plan.ReleaseOf(slot).ToString());
         Assert.Equal(path == "replace", plan.MarksAfter(write).Any(mark => ReferenceEquals(mark.Owner, slot) && mark.Owned));
@@ -231,29 +246,7 @@ public sealed class DropStorageLifetimeTests
             : new LocalFunctionStatement(refill, []);
         var body = HandBuiltModel.Block(holder);
 
-        Assert.True(LocalLifetimes.Plan(body, f.HolderDrop(body), f.Holder).Replaces(write, out _));
-    }
-
-    [Theory]
-    [InlineData(true, false, "AtExit")]
-    [InlineData(false, false, "None")]
-    [InlineData(true, true, "None")]
-    public void AnAuthoredSetterDoesNotChangeWhatAnAutomaticGetterPasses(bool automaticGetter, bool returned, string release)
-    {
-        var type = f.Optional(f.Shared);
-        var getter = new PropertyAccessor { IsAuto = automaticGetter };
-        var property = new Property("Kept", type, default) { DeclaringType = f.Holder, Getter = getter, Setter = new PropertyAccessor { Body = HandBuiltModel.Block() } };
-        f.Holder.PropertiesList.Add(property);
-        if(!automaticGetter)
-        {
-            getter.ExpressionBody = new BackingFieldReferenceExpression(HandBuiltModel.Node(), property);
-        }
-
-        var read = new PropertyReferenceExpression(HandBuiltModel.Node(), property);
-        var drop = f.HolderDrop(HandBuiltModel.Block(returned ? Return(read) : Run(f.Call(TakeShared(), read))));
-        var released = DropInsertion.ReleasedStorage(drop, f.Holder, LifetimePlan.Empty).Where(owed => ReferenceEquals(owed.Slot.Property, property));
-
-        Assert.Equal(release, released.Select(owed => owed.Release.ToString()).SingleOrDefault("None"));
+        Assert.True(LocalLifetimes.Plan(new FlowGraphs(), body, f.HolderDrop(body), f.Holder).Replaces(write, out _));
     }
 
     [Fact]
@@ -267,7 +260,7 @@ public sealed class DropStorageLifetimeTests
         var body = HandBuiltModel.Block(Run(DropOf(Ref(field))));
         var drop = new Method("Drop", f.Void, [], default) { DeclaringType = child, Body = body };
 
-        var plan = LocalLifetimes.Plan(body, drop, child);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, drop, child);
 
         Assert.True(plan.Covers(field));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(field));
@@ -292,7 +285,7 @@ public sealed class DropStorageLifetimeTests
         var type = f.Model.Interner.GetOrCreateFunctionType([parameter.Type], f.Void);
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [parameter], null, body, false, type);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("action", type), lambda)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(f.Local("action", type), lambda)));
 
         Assert.Equal(replaces, plan.Replaces(assignment, out _));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(parameter));
@@ -334,7 +327,7 @@ public sealed class DropStorageLifetimeTests
     {
         var type = f.Model.Interner.GetOrCreateFunctionType([parameter.Type], returns ? parameter.Type : f.Void);
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [parameter], result, body, false, type);
-        return LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("action", type), lambda))).ReleaseOf(parameter).ToString();
+        return LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(f.Local("action", type), lambda))).ReleaseOf(parameter).ToString();
     }
 
     private Method TakeShared()

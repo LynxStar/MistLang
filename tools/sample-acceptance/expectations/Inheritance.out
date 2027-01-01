@@ -18,4 +18,5 @@ Passing GuideDog to method accepting Animal:
 Base Animal: Cat (age 8)
 Dog via base chain: Max (age 1)
 GuideDog via base chain: Luna (age 2)
+kennel: prepare base(7) derived(7)
 Done!

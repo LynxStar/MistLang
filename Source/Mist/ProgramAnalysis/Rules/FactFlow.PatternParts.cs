@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -220,7 +221,7 @@ internal sealed partial class FactFlow
 
         if(!typeTests.TryGetValue((owner, asked), out var settled))
         {
-            settled = new Value(subject.Read.Type, $"{RefinementFindings.Display(subject.Read)} is {asked.Name}", test.Node);
+            settled = flowGraphs.FactValues.Create(subject.Read.Type, $"{RefinementFindings.Display(subject.Read)} is {asked.Name}", test.Node);
             typeTests.Add((owner, asked), settled);
         }
 

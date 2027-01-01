@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -14,14 +15,14 @@ internal static class ClosingFragments
         IEnumerable<TypeClosing> types, TypeInterner interner, IEnumerable<MemberClosing>? calls = null)
     {
         var uses = ClosingDependencies.Recorded(types, calls ?? [], [], interner).ToList();
-        return ClosedContainment.FindViolations(new DeclarationClosings(new ClosingDependencies(uses), interner).Reach(uses), interner);
+        return ClosedContainment.FindViolations(new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), interner).Reach(uses), interner);
     }
 
     public static IEnumerable<ClosedContainment.Violation> ReachStorageViolations(ConstructedType type)
     {
         var use = new TypeUse(type, HandBuiltModel.Node(), null);
         var interner = new TypeInterner();
-        return ClosedContainment.FindViolations(new DeclarationClosings(new ClosingDependencies([]), interner).Reach([use]), interner)
+        return ClosedContainment.FindViolations(new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies([]), interner).Reach([use]), interner)
             .Select(finding => finding.Violation);
     }
 

@@ -1,4 +1,4 @@
-using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -29,7 +29,7 @@ public sealed class SwitchArgumentInferenceTests
         _ = fragments.Local("n", integer);
         _ = fragments.Local("items", listOfText);
 
-        var call = BindCall(fragments, Call(Switch(BindingFragments.Identifier("n")), Switch(BindingFragments.Identifier("items"))));
+        var call = BindCall(fragments, "api.Pick(n switch { _ => n }, n switch { _ => items })");
 
         Assert.Same(method, call.Method);
         Assert.Equal([integer, text], Assert.IsType<MemberAccessExpression>(call.Receiver).TypeArguments);
@@ -53,12 +53,9 @@ public sealed class SwitchArgumentInferenceTests
         method.ParametersList.Add(new Parameter("value", stated ? wide : parameter));
         _ = fragments.Local("api", owner);
         _ = fragments.Local("n", integer);
-        var syntax = Call(
-            Switch(BindingFragments.At<DefaultLiteralExpressionPrimaryNode>()),
-            BindingFragments.Expression(BindingFragments.Identifier("n")));
-        syntax.TypeArgs = stated ? BindingFragments.TypeArguments("Int64") : null;
+        var typeArguments = stated ? "<Int64>" : "";
 
-        var call = BindCall(fragments, syntax);
+        var call = BindCall(fragments, $"api.Pick{typeArguments}(n switch {{ _ => default }}, n)");
 
         var selection = Assert.IsType<SwitchExpression>(call.Arguments[0]);
         Assert.Same(wide, selection.Type);
@@ -66,39 +63,8 @@ public sealed class SwitchArgumentInferenceTests
         Assert.Empty(fragments.Diagnostics.Admitted);
     }
 
-    private static InvocationExpression BindCall(BindingFragments fragments, MethodCallSuffixPostfixSuffixNode call)
+    private static InvocationExpression BindCall(BindingFragments fragments, string text)
     {
-        return Assert.IsType<InvocationExpression>(fragments.Bind(BindingFragments.Identifier("api"), call));
-    }
-
-    private static MethodCallSuffixPostfixSuffixNode Call(params ExpressionNode[] arguments)
-    {
-        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        call.Name = BindingFragments.Token("Pick");
-        call.Arguments = BindingFragments.Arguments(arguments);
-        return call;
-    }
-
-    private static ExpressionNode Switch(PrimaryNode result)
-    {
-        var selection = BindingFragments.At<SwitchExpressionSuffixPostfixSuffixNode>();
-        selection.Arms = new SwitchArmListNode
-        {
-            SwitchArm = new SwitchArmNode
-            {
-                Pattern = new PatternNode
-                {
-                    OrPattern = new OrPatternNode
-                    {
-                        Left = new AndPatternNode
-                        {
-                            Left = new DirectPatternUnaryPatternNode { Primary = new DiscardPatternPrimaryPatternNode() },
-                        },
-                    },
-                },
-                Result = BindingFragments.Expression(result),
-            },
-        };
-        return BindingFragments.Expression(BindingFragments.Identifier("n"), selection);
+        return Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), fragments.Binding, fragments.Builder));
     }
 }

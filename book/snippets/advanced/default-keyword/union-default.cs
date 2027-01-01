@@ -1,21 +1,11 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        int? maybeInt = null;
-        System.Console.WriteLine(System.FormattableString.Invariant($"maybeInt={(object?)maybeInt ?? "Void"}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        System.Nullable<int> maybeInt = default(System.Nullable<int>);
+        Console.WriteLine(("maybeInt=" + (maybeInt.HasValue ? MistText.Format(maybeInt.Value) : "Void")));
     }
 }

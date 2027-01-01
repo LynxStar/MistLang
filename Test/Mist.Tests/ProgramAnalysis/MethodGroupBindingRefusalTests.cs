@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -7,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -55,10 +57,9 @@ public sealed class MethodGroupBindingRefusalTests
             var owner = HandBuiltModel.Class("Api");
             owner.FieldsList.Add(new Field("Count", intType, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = owner });
             _ = f.Local("api", owner);
-            var nonMethod = BindingFragments.At<GenericMethodGroupSuffixPostfixSuffixNode>();
-            nonMethod.Name = BindingFragments.Token("Count");
-            nonMethod.TypeArgs = BindingFragments.TypeArguments("Int32");
-            _ = f.Bind(BindingFragments.Identifier("api"), nonMethod);
+            var statement = ParsedSyntax.Parse("api.Count<Int32>;", MistParser.WithPositions.ParseExpressionStatement);
+            var postfix = ((PostfixExpressionUnaryNode)MistAstGenerator.ExtractUnary(statement.Expression)).Primary;
+            _ = PostfixBinder.BindPostfix(postfix, f.Binding, f.Builder);
         }
 
         var diagnostics = f.Diagnostics.ToImmutableArray();
@@ -75,8 +76,7 @@ public sealed class MethodGroupBindingRefusalTests
 
         void refuse(Method method, IMistType target, IReadOnlyList<IMistType>? stated = null)
         {
-            var settled = MethodGroupConversion.Settle([Group(method, stated)], [new Parameter("callback", target)], TypeSubstitution.Empty, f.Builder);
-            _ = Assert.IsType<ErrorExpression>(Assert.Single(settled));
+            _ = Assert.IsType<ErrorExpression>(MethodGroupConversion.SettleArgument(Group(method, stated), target, f.Builder, null));
         }
 
         Method generic(string name, IMistType returns, params IMistType[] parameters)
@@ -89,7 +89,7 @@ public sealed class MethodGroupBindingRefusalTests
     public void MissingSelectedParameterSilencesAGroupWhoseCallAlreadyFailed()
     {
         var f = new BindingFragments();
-        var settled = MethodGroupConversion.Settle([Group(f.Function("Twice", f.Built.Type("Int32"), f.Built.Type("Int32")))], null, TypeSubstitution.Empty, f.Builder);
+        var settled = MethodGroupConversion.Settle([Group(f.Function("Twice", f.Built.Type("Int32"), f.Built.Type("Int32")))], CallForm.Empty, f.Builder);
         _ = Assert.IsType<ErrorExpression>(Assert.Single(settled));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
@@ -104,10 +104,9 @@ public sealed class MethodGroupBindingRefusalTests
         var f = new BindingFragments();
         var (mode, group) = EnumGroup(f, obstacle, stated);
 
-        var settled = MethodGroupConversion.Settle(
-            [group], [new Parameter("callback", new FunctionType([mode], f.Built.Type("String")))], TypeSubstitution.Empty, f.Builder);
+        var settled = MethodGroupConversion.SettleArgument(group, new FunctionType([mode], f.Built.Type("String")), f.Builder, null);
 
-        Assert.Equal(expected is null, Assert.Single(settled) is FunctionReferenceExpression);
+        Assert.Equal(expected is null, settled is FunctionReferenceExpression);
         var reported = f.Diagnostics.ToImmutableArray().SingleOrDefault();
         Assert.Equal(expected, reported?.Number.Value);
         Assert.Equal(expected is not null, reported?.Message.EndsWith("because it is computed.", StringComparison.Ordinal) == true);
@@ -119,8 +118,7 @@ public sealed class MethodGroupBindingRefusalTests
         var f = new BindingFragments();
         var (_, group) = EnumGroup(f, "it is computed", stated: true);
 
-        _ = MethodGroupConversion.Settle(
-            [group], [new Parameter("callback", new FunctionType([f.Built.Type("Int32")], f.Built.Type("String")))], TypeSubstitution.Empty, f.Builder);
+        _ = MethodGroupConversion.SettleArgument(group, new FunctionType([f.Built.Type("Int32")], f.Built.Type("String")), f.Builder, null);
 
         Assert.Equal("MIST0387", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }

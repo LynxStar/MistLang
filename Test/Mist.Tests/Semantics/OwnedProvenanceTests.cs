@@ -1,10 +1,10 @@
-// A conversion running a Clone body (newtypes spec Requirement 10.1) IS that clone, so cloning its result
-// again runs a second Clone and allocates twice; a newtype's field-by-field copy shares the operand's
-// fields and still needs one.
+// The result of a conversion that runs a Clone body (newtypes spec Requirement 10.1) is already a clone, so
+// cloning it again allocates twice. OwnedProvenance.Yields says why a field-by-field copy still needs one.
 
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -20,6 +20,114 @@ namespace Mist.Tests.Semantics;
 public sealed class OwnedProvenanceTests
 {
     private static readonly CloneDerivation NoClones = new([]);
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("owned Config c = shared;", true, false)]
+    [InlineData("Config c = shared;", false, false)]
+    [InlineData("owned Config c = a;", true, true)]
+    public void OnlyOwnedLocalsCloneSharedInitializers(string text, bool owned, bool viaOwnedLocal)
+    {
+        var f = new BindingFragments();
+        var (type, shared) = DeclareShared(f);
+
+        LocalVariable declare(string statement, LocalVariable source)
+        {
+            var syntax = ParsedSyntax.Statement(statement);
+            var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(syntax, f.Binding, f.Builder));
+            Assert.Empty(f.Diagnostics.Admitted);
+            Assert.Same(type, declaration.Local.Type);
+            Assert.Equal(owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, declaration.Local.Ownership);
+            var value = owned && source == shared ? Assert.IsType<CloneExpression>(declaration.Initializer).Source : declaration.Initializer;
+            Assert.Same(source, Assert.IsType<LocalReferenceExpression>(value).Local);
+            return declaration.Local;
+        }
+
+        var source = viaOwnedLocal ? declare("owned Config a = shared;", shared) : shared;
+        _ = declare(text, source);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("new")]
+    [InlineData("Clone")]
+    [InlineData("Bare.Clone")]
+    [InlineData("Produce")]
+    public void OwnedResultsAreNotClonedAgain(string origin)
+    {
+        var type = Config(origin == "Bare.Clone");
+        var shared = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("shared", type));
+        Expression source = origin switch
+        {
+            "new" => new NewExpression(HandBuiltModel.Node(), type, [], null, [], []),
+            "Clone" or "Bare.Clone" => UsesFragments.Call(Assert.Single(type.MethodsList), shared),
+            "Produce" => UsesFragments.Call(new Method("Produce", type, [], DeclarationFragments.Public with { IsStatic = true, IsOwned = true })
+            {
+                DeclaringType = HandBuiltModel.Class("Sink"),
+            }, null),
+            _ => throw new ArgumentOutOfRangeException(nameof(origin)),
+        };
+
+        Assert.Same(source, OwnedProvenance.At(NoClones, OwnershipKind.Owned, source));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Sink.TakesOwned(shared)", "TakesOwned", true)]
+    [InlineData("new Vault(shared)", "Vault", true)]
+    [InlineData("Sink.TakesPlain(shared)", "TakesPlain", false)]
+    public void OnlyOwnedParametersCloneSharedArguments(string text, string name, bool owned)
+    {
+        var f = new BindingFragments();
+        var (type, shared) = DeclareShared(f);
+        var parameter = new Parameter("c", type, new ParameterModifier(false, false, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted));
+        var syntax = ParsedSyntax.Postfix(text);
+        Expression argument;
+        if(name == "Vault")
+        {
+            var vault = HandBuiltModel.Class(name);
+            var constructor = new Constructor(name, vault, [parameter], DeclarationFragments.Public) { DeclaringType = vault };
+            vault.ConstructorsList.Add(constructor);
+            f.Register(vault);
+
+            var creation = Assert.IsType<NewExpression>(PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder));
+            Assert.Same(constructor, creation.Constructor);
+            argument = Assert.Single(creation.Arguments);
+        }
+        else
+        {
+            var sink = HandBuiltModel.Class("Sink");
+            var method = new Method(name, f.Built.Type("Void"), [parameter], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = sink };
+            sink.MethodsList.Add(method);
+            f.Register(sink);
+
+            var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(syntax, f.Binding, f.Builder));
+            Assert.Same(method, call.Method);
+            argument = Assert.Single(call.Arguments);
+        }
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        var source = owned ? Assert.IsType<CloneExpression>(argument).Source : argument;
+        Assert.Same(shared, Assert.IsType<LocalReferenceExpression>(source).Local);
+    }
+
+    private static (ClassType Type, LocalVariable Shared) DeclareShared(BindingFragments f)
+    {
+        var type = Config(false);
+        f.Register(type);
+        var statement = ParsedSyntax.Statement("var shared = new Config();");
+        var declaration = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(statement, f.Binding, f.Builder));
+        Assert.Same(type, Assert.IsType<NewExpression>(declaration.Initializer).Type);
+        Assert.Equal(OwnershipKind.Unrestricted, declaration.Local.Ownership);
+        return (type, declaration.Local);
+    }
+
+    private static ClassType Config(bool bare)
+    {
+        var type = HandBuiltModel.Class(bare ? "Bare" : "Config");
+        type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public with { IsOwned = !bare }) { DeclaringType = type });
+        return type;
+    }
 
     [Theory]
     [Trait("Tier", "1")]

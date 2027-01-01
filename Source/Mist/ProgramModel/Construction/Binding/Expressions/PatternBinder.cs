@@ -13,9 +13,9 @@ using Storm.Runtime;
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// Resolves the pattern of an <c>is</c> expression, walking the same or/and/unary/primary chain the
-/// grammar spells. A form not yet carried answers null, so the caller parks the whole <c>is</c>
-/// unresolved rather than holding a half-bound pattern that emission would have to second-guess.
+/// Resolves the pattern of an <c>is</c>, a switch arm or a refinement, walking the same
+/// or/and/unary/primary chain the grammar spells. Null means some part formed no pattern at all; a
+/// returned pattern can still be marked <see cref="Pattern.IsFailed"/>.
 /// <para>
 /// A binding is declared into the scope in effect as the pattern binds, which is the scope the caller
 /// chose for it -- see <see cref="StatementBinder"/>, which makes that the guarded block's. Whether a
@@ -23,8 +23,7 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// clear it, because matching under either establishes no value for a name to hold.
 /// </para>
 /// <para>
-/// Grouping is NOT modelled. A parenthesized pattern binds to whatever it wraps, and emission
-/// re-derives the parentheses from precedence, as it does for expressions.
+/// Grouping is NOT modelled: a parenthesized pattern binds to whatever it wraps.
 /// </para>
 /// </summary>
 internal static partial class PatternBinder
@@ -91,9 +90,7 @@ internal static partial class PatternBinder
         var narrowed = scrutineeType;
 
         // Each operand sees what its predecessors proved, not the original scrutinee, so `Dog and var d`
-        // binds d as Dog. C# narrows a conjunction's input the same way, and emission hands the pattern
-        // straight to it -- typing d against the wider type here would put the model at odds with the C#
-        // it produced.
+        // binds d as Dog, as it does in C#.
         foreach(var operand in unaryPatterns)
         {
             if(BindUnary(operand, narrowed, bindingsPermitted, ctx, context, scrutineeFailed) is not { } bound)
@@ -176,14 +173,7 @@ internal static partial class PatternBinder
     /// A DOTTED bare name reads as an enum variant before it reads as a type, and that order is forced:
     /// a Mist enum variant is a VALUE, so <c>Direction.North</c> names no type at all, and resolving it
     /// as one reports an unresolved type before the value reading is ever tried. The probe therefore
-    /// goes through the scope's own lookup rather than <see cref="ScopeResolver.ResolveNamedType"/>,
-    /// which reports what it cannot find.
-    /// <para>
-    /// What comes out is an ordinary equality comparison, because that is what matching a variant IS --
-    /// the same <see cref="ComparisonPattern"/> a constant pattern binds to, differing only in what the
-    /// bound expression is. Emission owns the consequence: a variant lowers to a static readonly field,
-    /// which C# will not admit as a constant pattern.
-    /// </para>
+    /// must not report what it cannot find, which <see cref="ScopeResolver.ResolveNamedType"/> would.
     /// </summary>
     private static Pattern BindBareType(
         PrimaryPatternNode node,
@@ -254,6 +244,11 @@ internal static partial class PatternBinder
     private static Expression? EnumVariant(
         PrimaryPatternNode node, TypeReferenceNode typeRef, BindingContext ctx, BuilderContext context)
     {
+        if(typeRef is { SingleTypeRefs.Length: 0, First: NestedGenericSingleTypeRefSingleTypeRefNode { TypeArgs: null, ArrayRank: null, Optional: null } nested })
+        {
+            return NestedEnumVariant(node, nested, ctx, context);
+        }
+
         if(typeRef.SingleTypeRefs.Length > 0
             || typeRef.First is not NamedSingleTypeRefSingleTypeRefNode
             { TypeArgs: null, ArrayRank: null, Optional: null } named
@@ -272,7 +267,7 @@ internal static partial class PatternBinder
 
         var (enumName, variantName) = (qualifiedName[..lastDot], qualifiedName[(lastDot + 1)..]);
 
-        if(ctx.Scope.Lookup(new LookupRequest(enumName, MemberVisibility.None, node))
+        if(ctx.Scope.Lookup(new LookupRequest(enumName, MemberVisibility.None, node, context.Diagnostics))
             is not TypeResult { Type: EnumType enumType } found
             || enumType.MembersList.Find(member => member.Name == variantName) is not { } variant)
         {
@@ -285,6 +280,43 @@ internal static partial class PatternBinder
 
         return new MemberAccessExpression(
             node, new TypeReferenceExpression(node, closed), variantName, closed, member: new EnumMemberResult(variant, enumType));
+    }
+
+    private static MemberAccessExpression? NestedEnumVariant(
+        PrimaryPatternNode node, NestedGenericSingleTypeRefSingleTypeRefNode named, BindingContext ctx, BuilderContext context)
+    {
+        if(named.Nested.IDENTIFIERs is not [.. var path, var variantName])
+        {
+            return null;
+        }
+
+        var owner = new QualifiedIdentifierNode { IDENTIFIER = named.Nested.IDENTIFIER, IDENTIFIERs = path, Origin = named.Nested.Origin, Span = named.Nested.Span };
+        var variant = ctx.Attempt(context, (child, builder) => declared(closing(child, builder, out _))).Bound;
+
+        if(variant is null)
+        {
+            return null;
+        }
+
+        var closed = closing(ctx, context, out var values);
+
+        return new MemberAccessExpression(
+            node, new TypeReferenceExpression(node, closed), variant.Name, closed, member: new EnumMemberResult(variant, EnumClosings.Declared(closed)!))
+        {
+            Captures = values.Captures,
+        };
+
+        IMistType closing(BindingContext binding, BuilderContext builder, out SlotValueBinder slots)
+        {
+            slots = new SlotValueBinder(binding, builder);
+            return builder.Resolver.WithValues(slots,
+                () => builder.Resolver.ResolveNestedGeneric(named.Outer, named.OuterArgs, owner, null, binding.Scope, node));
+        }
+
+        EnumMember? declared(IMistType type)
+        {
+            return EnumClosings.Declared(type)?.MembersList.Find(member => member.Name == variantName.Lexeme);
+        }
     }
 
     private static Pattern BindNamedTypeTest(
@@ -352,7 +384,7 @@ internal static partial class PatternBinder
             };
         }
 
-        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternTypeNotAConstituent, node, null, DiagnosticSnapshot.Type(tested, tested.Name), DiagnosticSnapshot.Type(union, union.Name));
+        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternTypeNotAConstituent, node, null, DiagnosticSnapshot.Type(tested), DiagnosticSnapshot.Type(union));
 
         return new TypeTestPattern(node, ErrorType.Instance, binding, constituent: null) { ScrutineeType = scrutineeType, IsFailed = true, Captures = captures, MovesScrutinee = movesScrutinee };
     }
@@ -381,14 +413,14 @@ internal static partial class PatternBinder
 
         if(scrutineeElements is { } held && held.Count != elementNodes.Count)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TuplePatternArityMismatch, node, null, DiagnosticSnapshot.Type(matched, matched.Name), new QuantityValue(held.Count), new QuantityValue(elementNodes.Count));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TuplePatternArityMismatch, node, null, DiagnosticSnapshot.Type(matched), new QuantityValue(held.Count), new QuantityValue(elementNodes.Count));
 
             return new TuplePattern(node, [], ErrorType.Instance, testedType: null, binding: null) { IsFailed = true };
         }
 
         if(scrutineeElements is null && matched is not (UnknownType or ErrorType))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TuplePatternScrutineeNotATuple, node, null, DiagnosticSnapshot.Type(matched, matched.Name));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TuplePatternScrutineeNotATuple, node, null, DiagnosticSnapshot.Type(matched));
 
             return new TuplePattern(node, [], ErrorType.Instance, testedType: null, binding: null) { IsFailed = true };
         }
@@ -420,20 +452,14 @@ internal static partial class PatternBinder
         }
 
         return TupleFromElementPatterns(elements, context) is { } tested
-            ? new TuplePattern(node, elements, tested, tested, binding: null) { IsFailed = scrutineeFailed || elements.Any(element => element.IsFailed) }
+            ? new TuplePattern(node, elements, elements.Exists(LeavesOpen) ? UnknownType.Instance : tested, tested, binding: null) { IsFailed = scrutineeFailed || elements.Any(element => element.IsFailed) }
             : null
             ;
     }
 
     /// <summary>
-    /// The minimum length matching requires is NOT computed here: C# derives it from the pattern's own
-    /// shape, so stating it again would be a second authority on the same fact.
-    /// <para>
-    /// An <c>unknown</c> scrutinee is REFUSED where a tuple pattern would type-test it, and the
-    /// asymmetry is C#'s rather than a gap here. A tuple pattern can name the ValueTuple ahead of
-    /// itself, but a C# list pattern requires a countable scrutinee at compile time, so there is no
-    /// type to name first without a second emission shape.
-    /// </para>
+    /// An <c>unknown</c> scrutinee is REFUSED where a tuple pattern would type-test it: a tuple pattern's
+    /// elements name the tuple type to test for, and a list pattern's name no one indexable type.
     /// </summary>
     private static Pattern? BindListPattern(
         ListPatternPrimaryPatternNode node,
@@ -451,7 +477,7 @@ internal static partial class PatternBinder
 
         if(refused)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ListPatternScrutineeNotIndexable, node, null, DiagnosticSnapshot.Type(matched, matched.Name),
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ListPatternScrutineeNotIndexable, node, null, DiagnosticSnapshot.Type(matched),
                 new OptionalValue(SlotKind.Text, FlagsBinder.Comparison(scrutineeType, context) is { } comparison ? new TextValue(comparison) : null));
         }
 
@@ -561,22 +587,27 @@ internal static partial class PatternBinder
     /// The tuple type a pattern proves its scrutinee holds, read off what each element pattern narrows
     /// to. Null where any element narrows to nothing nameable, which is every element testing a VALUE
     /// rather than a type: <c>u is (0, 0)</c> on an <c>unknown</c> says the elements equal zero and not
-    /// which tuple holds them. DO NOT substitute <c>unknown</c> for the unnameable element to get an
-    /// answer -- the test would emit, compile, and never match, the runtime value being a tuple of ints
-    /// and not of objects.
+    /// which tuple holds them. An element that asks nothing of its value is <c>unknown</c> here, and the
+    /// pattern then matches by <see cref="TuplePattern.MatchesByElement"/>: a test for the tuple type named
+    /// would never match, the runtime value being a tuple of ints and not of objects.
     /// </summary>
     private static IMistType? TupleFromElementPatterns(List<Pattern> elements, BuilderContext context)
     {
         foreach(var element in elements)
         {
-            if(element.NarrowedType is UnknownType or ErrorType)
+            if(element.NarrowedType is ErrorType || (element.NarrowedType is UnknownType && !LeavesOpen(element)))
             {
                 return null;
             }
         }
 
         return context.ProgramModel.TypeInterner.GetOrCreateTupleType(
-            elements.ConvertAll(element => element.NarrowedType));
+            elements.ConvertAll(element => (element as TuplePattern)?.TestedType ?? element.NarrowedType));
+    }
+
+    private static bool LeavesOpen(Pattern element)
+    {
+        return element is { NarrowedType: UnknownType } and (TypeTestPattern or CatchAllPattern or TuplePattern { MatchesByElement: true });
     }
 
     /// <summary>
@@ -639,7 +670,7 @@ internal static partial class PatternBinder
 
     /// <summary>
     /// The constituent a test narrows through. Identity is tried across ALL constituents before
-    /// containment is tried at all: <c>Animal | int</c> narrows to Dog through the Animal accessor, but
+    /// containment is tried at all: <c>Animal | int</c> narrows to Dog through Animal, but
     /// an exact constituent must never be answered by a wider one that merely also contains it.
     /// </summary>
     internal static IMistType? MatchConstituent(UnionType union, IMistType tested)

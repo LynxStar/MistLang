@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -27,7 +28,7 @@ public sealed class PackedNameBindingTests
         var owner = HandBuiltModel.Struct("Child");
         owner.BaseType = ancestor;
 
-        var bound = IdentifierBinder.BindIdentifier(BindingFragments.Identifier(property ? "Size" : "held"), new BindingContext(new BodyScope(owner.Scope), null), context);
+        var bound = IdentifierBinder.BindIdentifier(Assert.IsType<IdentifierExpressionPrimaryNode>(ParsedSyntax.Postfix(property ? "Size" : "held").Target), new BindingContext(new BodyScope(owner.Scope), null), context);
 
         Assert.Same(owner, property ? Assert.IsType<PropertyReferenceExpression>(bound).ImplicitReceiver
             : Assert.IsType<FieldReferenceExpression>(bound).ImplicitReceiver);

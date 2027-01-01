@@ -8,6 +8,19 @@ namespace Mist.Tests.ProgramAnalysis.Ownership;
 public sealed class RetainedProvenanceTests
 {
     [Fact]
+    public void AbsenceAlsoProvesOverwriteButAnUntrackedValueDoesNotProveAbsence()
+    {
+        var absent = new SlotProof(new Place("items"), null, 1, SlotProofKind.Absent);
+        var writable = absent with { Kind = SlotProofKind.Overwritable };
+        var empty = OwnershipState.Empty.Prove(absent);
+        var untracked = OwnershipState.Empty.Prove(writable);
+
+        Assert.Contains(absent, empty.SlotFacts);
+        Assert.Contains(writable, empty.SlotFacts);
+        Assert.Equal(writable, Assert.Single(untracked.SlotFacts));
+    }
+
+    [Fact]
     public void DisplacingALoanTransfersItsLifetimeFromTheArrayToTheBinding()
     {
         var input = new Place("first");
@@ -17,7 +30,7 @@ public sealed class RetainedProvenanceTests
         var captured = OwnershipState.Empty.After(new Use(input, Holder.Owner, UseAction.Borrow, "add", slot));
 
         Assert.True(captured.CarriesLoan(array, input));
-        Assert.True(captured.TryChangeSlots(new SlotChange(array, 0, "exchange", old), out var changed));
+        Assert.True(captured.TryChangeSlots(new ReplaceSlot(new SlotProof(array, null, 0, SlotProofKind.Lender), "exchange", old), out var changed));
         Assert.False(changed.CarriesLoan(array, input));
         var remaining = changed.Ending([array.Root]);
         Assert.True(remaining.OriginatesAt(old, input));
@@ -32,7 +45,7 @@ public sealed class RetainedProvenanceTests
         var slot = new RetainedBy(array.Field(new ArraySlot(0)), Holder.Borrowed);
         var captured = OwnershipState.Empty.After(new Use(input, Holder.Owner, UseAction.Borrow, "add", slot));
         var joined = captured.Join(OwnershipState.Empty);
-        var exchange = new SlotChange(array, 0, "exchange", new Place("old"));
+        var exchange = new ReplaceSlot(new SlotProof(array, null, 0, SlotProofKind.Lender), "exchange", new Place("old"));
 
         Assert.False(joined.TryChangeSlots(exchange, out var refused));
         Assert.Same(joined, refused);
@@ -49,7 +62,7 @@ public sealed class RetainedProvenanceTests
         var array = new Place("array");
         var slot = new RetainedBy(array.Field(new ArraySlot(0)), Holder.Borrowed);
         var captured = OwnershipState.Empty.After(new Use(input, Holder.Owner, UseAction.Borrow, "add", slot));
-        var swap = new SlotChange(array, 0, "swap", Swap: true, Other: 1);
+        var swap = new SwapSlots(new SlotProof(array, null, 0, SlotProofKind.Lender), new SlotProof(array, null, 1, SlotProofKind.Lender), "swap");
         Assert.True(captured.TryChangeSlots(swap, out var swapped));
         var joined = captured.Join(swapped);
 
@@ -58,7 +71,7 @@ public sealed class RetainedProvenanceTests
         Assert.Empty(again.Carried);
         var unknown = again.ForgetSlots(array);
         Assert.Equal(input, Assert.Single(unknown.Grants).Lender);
-        Assert.False(unknown.TryChangeSlots(new SlotChange(array, 0, "replace", new Place("old")), out _));
+        Assert.False(unknown.TryChangeSlots(new ReplaceSlot(new SlotProof(array, null, 0, SlotProofKind.Lender), "replace", new Place("old")), out _));
     }
 
     [Fact]

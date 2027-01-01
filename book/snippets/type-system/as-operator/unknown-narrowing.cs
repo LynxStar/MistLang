@@ -1,31 +1,31 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        object box = 99;
-        int? maybeInt = (box is int __as159 ? __as159 : default(int?));
+        object box = ((object)99);
+        object t1 = box;
+        System.Nullable<int> t2 = default(System.Nullable<int>);
+        if ((((object)t1) is int))
         {
-            if (maybeInt is int n)
+            t2 = new System.Nullable<int>(((int)((object)t1)));
+        }
+        System.Nullable<int> maybeInt = t2;
+        int n = default(int);
+        {
+            System.Nullable<int> t6 = maybeInt;
+            bool t7 = t6.HasValue;
+            if (t7)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Got int: {n}"));
+                n = t6.Value;
+                Console.WriteLine(("Got int: " + MistText.Format(n)));
             }
             else
             {
-                System.Console.WriteLine("Not an int");
+                Console.WriteLine("Not an int");
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

@@ -29,7 +29,7 @@ public sealed class ConformancePropertySlotTests
         var slot = Property(sized, "Size", f.Built.Type("Int32"));
         var count = Property(box, "Count", f.Built.Type("Int32"));
 
-        var conformance = Conform(("Count", "Size"));
+        var conformance = Conform("with Box : ISized { Count as Size; }");
 
         var mapping = Assert.IsType<PropertyMapping>(Assert.Single(conformance.Mappings));
         Assert.Same(count, mapping.Source);
@@ -47,7 +47,7 @@ public sealed class ConformancePropertySlotTests
         _ = Property(sized, "Label", f.Built.Type("String"));
         _ = Property(box, "Weight", f.Built.Type("Int32"));
 
-        var conformance = Conform(("Weight", "Label"));
+        var conformance = Conform("with Box : ISized { Weight as Label; }");
 
         Assert.Empty(conformance.Mappings);
         Assert.Equal(["Label"], conformance.UnresolvedTargets);
@@ -65,16 +65,9 @@ public sealed class ConformancePropertySlotTests
         return property;
     }
 
-    private ConformanceDeclaration Conform(params (string Source, string Target)[] mappings)
+    private ConformanceDeclaration Conform(string text)
     {
-        var declaration = BindingFragments.At<WithDeclarationNode>();
-        declaration.TypeName = BindingFragments.Token("Box");
-        declaration.AbstractName = BindingFragments.Token("ISized");
-        declaration.Mappings = [.. mappings.Select(mapping => new MemberMappingNode
-        {
-            SourceName = BindingFragments.Token(mapping.Source),
-            TargetName = BindingFragments.Token(mapping.Target),
-        })];
+        var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseWithDeclaration);
         f.Builder.PendingConformances.Add(new PendingConformance(declaration, f.Types, "Probe"));
 
         new ConformanceBuilder(f.Builder, f.Builder.Resolver).BuildAll();

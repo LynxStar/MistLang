@@ -1,7 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
@@ -9,26 +8,19 @@ public class Program
         int[] pair = new int[2];
         pair[0] = 1;
         pair[1] = 2;
-        if (pair is [> 0, > 0])
+        int[] t3 = pair;
+        if (((t3.Length == 2) && ((t3[0] > 0) && (t3[1] > 0))))
         {
-            System.Console.WriteLine("Array has two positive elements");
+            Console.WriteLine("Array has two positive elements");
         }
         int[] triple = new int[3];
         triple[0] = 10;
         triple[1] = 20;
         triple[2] = 30;
-        if (triple is [> 0, ..])
+        int[] t15 = triple;
+        if (((t15.Length >= 1) && (t15[0] > 0)))
         {
-            System.Console.WriteLine("Array starts with a positive number");
+            Console.WriteLine("Array starts with a positive number");
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

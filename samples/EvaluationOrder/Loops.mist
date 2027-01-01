@@ -1,0 +1,69 @@
+using Standard;
+
+namespace EvaluationOrder;
+
+public class Loops
+{
+    string trace = "";
+
+    bool Accept(int value)
+    {
+        trace += $"{value}";
+        return value != 0;
+    }
+
+    string Collect(int[] data)
+    {
+        var body = "";
+        for (int i = 0; i < data.Length && Accept(data[i]); i++)
+        {
+            body += $"{data[i]}";
+        }
+
+        return $"tests {trace}, body {body}";
+    }
+
+    bool Test(int before, bool go, int after)
+    {
+        trace += $" {Program.Observe(before, go, after)}";
+        return go;
+    }
+
+    void Count()
+    {
+        var n = 1;
+        func<bool> tick = () => { n++; return n < 4; };
+        while (Test(n, tick(), n))
+        {
+            trace += $" body {n},";
+        }
+
+        Console.WriteLine($"while:{trace} exit {n}");
+    }
+
+    static int Step(ref int i)
+    {
+        i++;
+        return i;
+    }
+
+    static string Sized<N:ZeroOrPositiveInt>(int[N] data, int value)
+    {
+        return $"{N}/{value} then {Program.Observe(N, Step(ref value), N)}";
+    }
+
+    public static void Run()
+    {
+        Console.WriteLine($"for sentinel: {new Loops().Collect([1, 2, 0, 3])}");
+        Console.WriteLine($"for length: {new Loops().Collect([4, 5])}");
+        new Loops().Count();
+
+        var steps = "";
+        for (int i = 0; i < 2; i++)
+        {
+            steps += Program.Observe(i, Step(ref i), i);
+        }
+
+        Console.WriteLine($"for counter: {steps}, sized: {Sized(new int[3], 1)}");
+    }
+}

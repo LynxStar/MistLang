@@ -17,13 +17,13 @@ public sealed class ResolutionFailureFrameTests
         TypeResolution clean = default;
         f.Builder.Resolver.AliasTarget = completing =>
         {
-            failed = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("Missing"), f.Types);
-            clean = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("Int32"), f.Types);
+            failed = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.Parse("Missing", MistParser.WithPositions.ParseTypeReference), f.Types);
+            clean = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.Parse("Int32", MistParser.WithPositions.ParseTypeReference), f.Types);
             completing.AliasedType = f.Built.Type("Int32");
             return completing.AliasedType;
         };
 
-        var outer = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("Deferred"), f.Types);
+        var outer = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.Parse("Deferred", MistParser.WithPositions.ParseTypeReference), f.Types);
 
         Assert.True(failed.IsFailed);
         Assert.False(clean.IsFailed);
@@ -43,14 +43,11 @@ public sealed class ResolutionFailureFrameTests
         TypeResolution nested = default;
         f.Builder.Resolver.AliasTarget = completing =>
         {
-            nested = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("Int32"), f.Types);
+            nested = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.Parse("Int32", MistParser.WithPositions.ParseTypeReference), f.Types);
             completing.AliasedType = f.Built.Type("Int32");
             return completing.AliasedType;
         };
-        var function = new TypeReferenceNode
-        {
-            First = new FuncSingleTypeRefSingleTypeRefNode { TypeArgs = BindingFragments.TypeArguments("Deferred", later) },
-        };
+        var function = ParsedSyntax.Parse($"func<Deferred, {later}>", MistParser.WithPositions.ParseTypeReference);
 
         var outer = f.Builder.Resolver.ResolveWithFailure(function, f.Types);
 

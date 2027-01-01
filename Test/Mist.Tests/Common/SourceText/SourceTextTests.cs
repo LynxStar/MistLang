@@ -4,17 +4,21 @@ namespace Mist.Tests.Common.SourceText;
 
 public class SourceTextTests
 {
-    [Fact]
-    public void GetSpan_ReturnCorrectSlice()
+    [Trait("Tier", "1")]
+    [Theory]
+    [InlineData("hello world", 6, 5, "world")]
+    [InlineData("abc", 0, 3, "abc")]
+    public void GetSpan_ReturnsRequestedSlice(string text, int start, int length, string expected)
     {
-        var source = new Mist.Common.Source.SourceText("test.mist", "hello world");
-        var span = new SourceSpan(6, 5);
+        var source = new Mist.Common.Source.SourceText("test.mist", text);
+        var span = new SourceSpan(start, length);
 
         var result = source.GetSpan(span);
 
-        Assert.Equal("world", result.ToString());
+        Assert.Equal(expected, result.ToString());
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void GetSpan_EmptySpan_ReturnsEmpty()
     {
@@ -26,78 +30,23 @@ public class SourceTextTests
         Assert.True(result.IsEmpty);
     }
 
-    [Fact]
-    public void GetSpan_EntireContents()
+    [Trait("Tier", "1")]
+    [Theory]
+    [InlineData("hello world", 6, 5, 1, 7, 1, 12)]
+    [InlineData("line1\nline2\nline3", 6, 5, 2, 1, 2, 6)]
+    [InlineData("ab\ncd\nef", 1, 3, 1, 2, 2, 2)]
+    [InlineData("", 0, 0, 1, 1, 1, 1)]
+    [InlineData("abc\ndef", 6, 1, 2, 3, 2, 4)]
+    [InlineData("ab\r\ncd", 4, 2, 2, 1, 2, 3)]
+    public void ToLinePositionSpan_MapsBothEndpoints(string text, int start, int length, int startLine, int startColumn, int endLine, int endColumn)
     {
-        var source = new Mist.Common.Source.SourceText("test.mist", "abc");
-        var span = new SourceSpan(0, 3);
-
-        var result = source.GetSpan(span);
-
-        Assert.Equal("abc", result.ToString());
-    }
-
-    [Fact]
-    public void ToLinePositionSpan_SingleLine()
-    {
-        var source = new Mist.Common.Source.SourceText("test.mist", "hello world");
-        var span = new SourceSpan(6, 5);
+        var source = new Mist.Common.Source.SourceText("test.mist", text);
+        var span = new SourceSpan(start, length);
 
         var lps = source.ToLinePositionSpan(span);
 
-        Assert.Equal(new LinePosition(1, 7), lps.Start);
-        Assert.Equal(new LinePosition(1, 12), lps.End);
-    }
-
-    [Fact]
-    public void ToLinePositionSpan_MultiLine()
-    {
-        var source = new Mist.Common.Source.SourceText("test.mist", "line1\nline2\nline3");
-        // "line2" starts at offset 6, length 5
-        var span = new SourceSpan(6, 5);
-
-        var lps = source.ToLinePositionSpan(span);
-
-        Assert.Equal(new LinePosition(2, 1), lps.Start);
-        Assert.Equal(new LinePosition(2, 6), lps.End);
-    }
-
-    [Fact]
-    public void ToLinePositionSpan_SpanCrossesLines()
-    {
-        var source = new Mist.Common.Source.SourceText("test.mist", "ab\ncd\nef");
-        // From 'b' (offset 1), length 3 => "b\nc", end offset = 4 which is 'd' at line 2, col 2
-        var span = new SourceSpan(1, 3);
-
-        var lps = source.ToLinePositionSpan(span);
-
-        Assert.Equal(new LinePosition(1, 2), lps.Start);
-        Assert.Equal(new LinePosition(2, 2), lps.End);
-    }
-
-    [Fact]
-    public void ToLinePositionSpan_EmptyInput()
-    {
-        var source = new Mist.Common.Source.SourceText("test.mist", "");
-        var span = new SourceSpan(0, 0);
-
-        var lps = source.ToLinePositionSpan(span);
-
-        Assert.Equal(new LinePosition(1, 1), lps.Start);
-        Assert.Equal(new LinePosition(1, 1), lps.End);
-    }
-
-    [Fact]
-    public void ToLinePositionSpan_SpanAtEndOfFile()
-    {
-        var source = new Mist.Common.Source.SourceText("test.mist", "abc\ndef");
-        // Last char 'f' at offset 6, length 1
-        var span = new SourceSpan(6, 1);
-
-        var lps = source.ToLinePositionSpan(span);
-
-        Assert.Equal(new LinePosition(2, 3), lps.Start);
-        Assert.Equal(new LinePosition(2, 4), lps.End);
+        Assert.Equal(new LinePosition(startLine, startColumn), lps.Start);
+        Assert.Equal(new LinePosition(endLine, endColumn), lps.End);
     }
 
     [Fact]
@@ -111,19 +60,7 @@ public class SourceTextTests
         Assert.Equal(new LinePositionSpan(expected, expected), source.ToLinePositionSpan(eof));
     }
 
-    [Fact]
-    public void ToLinePositionSpan_WindowsLineEndings()
-    {
-        var source = new Mist.Common.Source.SourceText("test.mist", "ab\r\ncd");
-        // "cd" starts at offset 4, length 2
-        var span = new SourceSpan(4, 2);
-
-        var lps = source.ToLinePositionSpan(span);
-
-        Assert.Equal(new LinePosition(2, 1), lps.Start);
-        Assert.Equal(new LinePosition(2, 3), lps.End);
-    }
-
+    [Trait("Tier", "1")]
     [Fact]
     public void SourceSpan_End_IsStartPlusLength()
     {

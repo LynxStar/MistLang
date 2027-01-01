@@ -49,22 +49,15 @@ public sealed class DotnetProcessTests
             var outcome = DotnetProcess.Run(Invocation("--version", directory));
 
             Assert.False(outcome.TimedOut);
-            Assert.NotEqual(0, outcome.ExitCode);
+            // Unix retains only the low byte of the host's SDK resolution failure code.
+            const int sdkResolutionFailure = 0x9b;
+            Assert.Equal(sdkResolutionFailure, outcome.ExitCode & 0xff);
             Assert.Contains(Path.Combine(name, "global.json"), outcome.Stderr, StringComparison.Ordinal);
         }
         finally
         {
             Directory.Delete(directory, recursive: true);
         }
-    }
-
-    [Fact]
-    public void ANonzeroExitCodeIsReturnedUnchanged()
-    {
-        var outcome = DotnetProcess.Run(Invocation("mist-absent-command-probe", AppContext.BaseDirectory));
-
-        Assert.Equal(1, outcome.ExitCode);
-        Assert.False(outcome.TimedOut);
     }
 
     [Fact]

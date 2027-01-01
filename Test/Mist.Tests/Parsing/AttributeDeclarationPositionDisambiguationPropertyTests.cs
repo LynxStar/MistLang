@@ -5,9 +5,7 @@ using System.Text;
 using FsCheck;
 using FsCheck.Fluent;
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Lexing;
-using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -16,8 +14,6 @@ public sealed class AttributeDeclarationPositionDisambiguationPropertyTests
 {
     private const int IterationCount = 100;
 
-    private static readonly MistLexer Lexer = new();
-    private static readonly MistParser Parser = new();
 
     private sealed record DisambiguationScenario(
         string AttributeName,
@@ -117,9 +113,7 @@ public sealed class AttributeDeclarationPositionDisambiguationPropertyTests
 
     private static (bool Succeeded, IReadOnlyList<Diagnostic> Errors) ParseInMemory(string mistSource)
     {
-        var diagnostics = new DiagnosticBag();
-        var tokens = Lexer.Lex(new SourceText("Program.mist", mistSource), diagnostics);
-        var parseResult = Parser.Parse(tokens, diagnostics);
+        var (parseResult, diagnostics) = ParsedSyntax.ParseFile(mistSource, "Program.mist");
 
         var parseErrors = diagnostics.ToImmutableArray()
             .AddRange(parseResult.Diagnostics)

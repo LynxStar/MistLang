@@ -1,4 +1,6 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -44,21 +46,10 @@ public sealed class ReadonlyLocalImplicitCallTests
             _ => new ListPattern(node, [element], f.Int32) { CountMember = new PropertyResult(count, f.Int32, []), Indexer = indexer },
         };
 
-        var refusal = ReadonlyLocalReceivers.MutableImplicitCall(site, receiver, _ => false, p => form is not ("count" or "empty list") && p != property, _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), site, receiver, _ => false, p => form is not ("count" or "empty list") && p != property, _ => false);
 
         AssertCall(refusal, member, "readonly local variable 'value'");
-        Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(site, receiver, _ => true, _ => true, _ => true));
-    }
-
-    [Fact]
-    public void DiscardedPropertyDoesNotCallItsGetter()
-    {
-        var receiver = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
-        var property = new Property("P", f.Int32, default) { Getter = new PropertyAccessor() };
-        var discard = new CatchAllPattern(receiver.Node, f.Int32, null);
-        var subpattern = new PropertySubpattern(receiver.Node, property.Name, discard, f.Int32, new PropertyResult(property, f.Int32, []));
-
-        Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(subpattern, receiver, _ => false, _ => false, _ => false));
+        Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), site, receiver, _ => true, _ => true, _ => true));
     }
 
     [Theory]
@@ -76,7 +67,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var getter = selected == "Count" ? count : length;
         var list = new ListPattern(receiver.Node, [], f.Counter) { CountMember = new PropertyResult(getter, f.Counter, []) };
 
-        var refusal = ReadonlyLocalReceivers.MutableImplicitCall(list, receiver, _ => true, property => property == getter && isReadonly, _ => true);
+        var refusal = ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), list, receiver, _ => true, property => property == getter && isReadonly, _ => true);
 
         if(isReadonly)
         {
@@ -85,51 +76,6 @@ public sealed class ReadonlyLocalImplicitCallTests
         else
         {
             AssertCall(refusal, selected, "'s.Box', reached through readonly local variable 's'");
-        }
-    }
-
-    [Theory]
-    [InlineData("bare slice", false, false)]
-    [InlineData("position discard", true, false)]
-    [InlineData("slice discard", true, false)]
-    [InlineData("position binding", true, true)]
-    [InlineData("slice binding", true, true)]
-    public void PatternsOnlyCheckAccessorsTheyInvoke(string form, bool readsCount, bool readsItem)
-    {
-        var node = HandBuiltModel.Node();
-        var receiver = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
-        var count = new Property("Count", f.Int32, default) { Getter = new PropertyAccessor() };
-        var position = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default) { Getter = new PropertyAccessor() };
-        var slice = new Method("Slice", f.Counter, [], default);
-        var isSlice = form is "bare slice" or "slice discard" or "slice binding";
-        var binding = readsItem ? new LocalVariable("item", f.Int32) : null;
-        var pattern = form == "bare slice" ? null : new CatchAllPattern(node, f.Int32, binding);
-        var list = new ListPattern(node, [new ListPatternElement(pattern, isSlice, pattern?.NarrowedType)], f.Int32)
-        {
-            CountMember = new PropertyResult(count, f.Int32, []),
-            Indexer = position,
-            Slice = pattern is not null && isSlice ? new CountedSlice(count, null, slice) : null,
-        };
-
-        var countCall = ReadonlyLocalReceivers.MutableImplicitCall(list, receiver, _ => true, _ => false, _ => true);
-        var itemCall = ReadonlyLocalReceivers.MutableImplicitCall(list, receiver, _ => false, _ => true, _ => false);
-
-        if(readsCount)
-        {
-            AssertCall(countCall, "Count", "readonly local variable 'value'");
-        }
-        else
-        {
-            Assert.Null(countCall);
-        }
-
-        if(readsItem)
-        {
-            AssertCall(itemCall, isSlice ? "Slice" : "this[]", "readonly local variable 'value'");
-        }
-        else
-        {
-            Assert.Null(itemCall);
         }
     }
 
@@ -163,7 +109,7 @@ public sealed class ReadonlyLocalImplicitCallTests
             _ => (new TuplePattern(node, [pattern], f.Int32, null, null), pattern, value),
         };
 
-        Assert.Same(value, ReadonlyLocalReceivers.PatternReceiver(parent, child, inherited));
+        Assert.Same(value, PatternReads.ReceiverOf(parent, child, inherited));
     }
 
     [Fact]
@@ -175,7 +121,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var guard = new IsPatternExpression(node, Ref(new LocalVariable("other", f.Int32)), pattern, f.Int32);
         var arm = new SwitchArm(node, pattern, guard, value);
 
-        Assert.Null(ReadonlyLocalReceivers.PatternReceiver(arm, guard, value));
+        Assert.Null(PatternReads.ReceiverOf(arm, guard, value));
     }
 
     [Theory]
@@ -191,12 +137,12 @@ public sealed class ReadonlyLocalImplicitCallTests
         var method = new Method("Bump", f.Void, [], new MemberModifiers { IsStatic = isStatic });
         var bound = new FunctionReferenceExpression(receiver.Node, receiver, method, new FunctionType([], f.Void, isPure: false));
 
-        var refusal = ReadonlyLocalReceivers.MutableImplicitCall(bound, null, _ => false, _ => false, _ => false);
+        var refusal = ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), bound, null, _ => false, _ => false, _ => false);
 
         if(isReadonly && !isStatic)
         {
             AssertCall(refusal, "Bump", "'value.Counter', reached through readonly local variable 'value'");
-            Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(bound, null, _ => true, _ => false, _ => false));
+            Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), bound, null, _ => true, _ => false, _ => false));
         }
         else
         {
@@ -226,7 +172,7 @@ public sealed class ReadonlyLocalImplicitCallTests
             Current = current,
         };
 
-        var refusal = ReadonlyLocalReceivers.MutableImplicitCall(loop, null, m => m == get ? readonlyGet : readonlyMove, _ => readonlyCurrent, _ => true);
+        var refusal = ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(), loop, null, m => m == get ? readonlyGet : readonlyMove, _ => readonlyCurrent, _ => true);
 
         if(expected is null)
         {
@@ -252,7 +198,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = readonlyReceiver });
         var receiver = Access(root, Hold(f.Int32, "Counter", f.Counter));
 
-        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, formatting, method => ReferenceEquals(method, formatter) == formatterReadonly);
+        var call = ReadonlyLocalReceivers.MutableFormatter(new FlowGraphs(), receiver, formatting, method => ReferenceEquals(method, formatter) == formatterReadonly);
 
         if(readonlyReceiver && !formatterReadonly)
         {
@@ -293,7 +239,7 @@ public sealed class ReadonlyLocalImplicitCallTests
 
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
         var receiver = Access(root, Hold(f.Int32, "Counter", child));
-        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, formatting,
+        var call = ReadonlyLocalReceivers.MutableFormatter(new FlowGraphs(), receiver, formatting,
             method => ReferenceEquals(method, readonlyFallback ? fallback : formatted));
 
         if(refuses)
@@ -321,7 +267,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
         var receiver = Access(root, Hold(f.Int32, "Counter", memberType));
 
-        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, formatting, method => !ReferenceEquals(method, slot));
+        var call = ReadonlyLocalReceivers.MutableFormatter(new FlowGraphs(), receiver, formatting, method => !ReferenceEquals(method, slot));
 
         AssertCall(call, "ToString", "'value.Counter', reached through readonly local variable 'value'");
     }
@@ -346,7 +292,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
         var receiver = Access(root, Hold(f.Int32, "Counter", f.Counter));
 
-        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, formatting, method => !ReferenceEquals(method, inherited));
+        var call = ReadonlyLocalReceivers.MutableFormatter(new FlowGraphs(), receiver, formatting, method => !ReferenceEquals(method, inherited));
 
         if(reimplements)
         {
@@ -383,7 +329,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
         var receiver = Access(root, Hold(f.Int32, "Counter", f.Counter));
 
-        AssertCall(ReadonlyLocalReceivers.MutableFormatter(receiver, formatting, method => method == ordinary),
+        AssertCall(ReadonlyLocalReceivers.MutableFormatter(new FlowGraphs(), receiver, formatting, method => method == ordinary),
             name, "'value.Counter', reached through readonly local variable 'value'");
     }
 

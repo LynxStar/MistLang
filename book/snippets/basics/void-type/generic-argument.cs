@@ -1,12 +1,19 @@
-using Standard;
-
-static ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String Save(string name)
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    if (name == "")
+    public static int Main(string[] args)
     {
-        return ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String.Failure("a document needs a name");
+        ResultʹOwnedʹUnrestricted_Of_Void_And_String Save(string name)
+        {
+            if ((name == ""))
+            {
+                return new ResultʹOwnedʹUnrestricted_Of_Void_And_String(false, "Standard.String", ((object)"a document needs a name"));
+            }
+            return new ResultʹOwnedʹUnrestricted_Of_Void_And_String(true, "Standard.Void", default(object));
+        }
+        Console.WriteLine(("named: " + MistText.Format(Save("notes").Success)));
+        Console.WriteLine(("unnamed: " + MistText.Format(Save("").Success)));
+        return 0;
     }
-    return ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String.Success(Void.Instance);
 }
-System.Console.WriteLine($"named: {Save("notes").IsSuccess}");
-System.Console.WriteLine($"unnamed: {Save("").IsSuccess}");

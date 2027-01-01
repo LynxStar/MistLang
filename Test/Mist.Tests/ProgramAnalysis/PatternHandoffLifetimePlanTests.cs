@@ -26,7 +26,7 @@ public sealed class PatternHandoffLifetimePlanTests
         Expression condition = negated ? new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.LogicalNot, test, f.Boolean) : test;
         var branch = new IfStatement(condition, HandBuiltModel.Block(), HandBuiltModel.Block());
         var handoff = new PatternHandoff(new MovingPatternSite(pattern, binding, scrutinee, test, branch), source, Temporary: false);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
         plan.Bind(handoff);
 
@@ -46,7 +46,7 @@ public sealed class PatternHandoffLifetimePlanTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, f.Boolean);
         var branch = new IfStatement(test, HandBuiltModel.Block(), null);
         var handoff = new PatternHandoff(new MovingPatternSite(pattern, binding, scrutinee, test, branch), source, Temporary: false);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Bind(handoff);
         var step = matched ? new FlowStep(FlowStepKind.Bind, pattern, binding) : new FlowStep(FlowStepKind.Assume, test, Holds: false);
 
@@ -64,7 +64,7 @@ public sealed class PatternHandoffLifetimePlanTests
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding) { MovesScrutinee = true };
         var test = new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, f.Boolean);
         var branch = new IfStatement(test, HandBuiltModel.Block(), null);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.Cover(source);
         plan.Cover(binding);
         plan.Bind(new PatternHandoff(new MovingPatternSite(pattern, binding, scrutinee, test, branch), source, Temporary: false));

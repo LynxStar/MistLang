@@ -1,22 +1,11 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        int low = 0;
-        int mid = 50;
-        int high = 100;
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int low = ((int)0);
+        int mid = ((int)50);
+        int high = ((int)100);
     }
 }

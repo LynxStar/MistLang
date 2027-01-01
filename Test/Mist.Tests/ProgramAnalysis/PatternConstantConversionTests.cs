@@ -25,6 +25,8 @@ public sealed class PatternConstantConversionTests
     [InlineData("UInt32", "Int32", -1)]
     [InlineData("Char", "Int32", 65)]
     [InlineData("Byte", "Char", 'a')]
+    [InlineData("Int32", "Int64", 7L)]
+    [InlineData("UInt64", "Int64", -7L)]
     public void AConstantTheNumberCannotRepresentIsRefused(string held, string constant, object value)
     {
         Assert.All(Findings(held, constant, value), finding => Assert.Equal("MIST0197", finding));
@@ -40,6 +42,7 @@ public sealed class PatternConstantConversionTests
     [InlineData("Double", "Single", 3.5f)]
     [InlineData("Single", "Double", 3.5)]
     [InlineData("Single", "Int32", 3)]
+    [InlineData("UInt64", "Int64", 7L)]
     public void AConstantTheNumberCanRepresentIsAdmitted(string held, string constant, object value)
     {
         Assert.All(Findings(held, constant, value), Assert.Null);
@@ -84,14 +87,14 @@ public sealed class PatternConstantConversionTests
     [InlineData(typeof(ClassType), "Probe.Dog", "MIST0197", "MIST0196")]
     [InlineData(typeof(StructType), "Probe.Point", "MIST0197", "MIST0196")]
     [InlineData(typeof(AbstractType), "Probe.IShape", "MIST0197", "MIST0196")]
-    [InlineData(typeof(AbstractType), "System.IComparable", null, null)]
+    [InlineData(typeof(AbstractType), "System.IComparable", "MIST0197", "MIST0196")]
     [InlineData(typeof(ClassType), "System.Text.StringBuilder", "MIST0197", "MIST0196")]
     [InlineData(typeof(StructType), "System.DateTime", "MIST0197", "MIST0196")]
     [InlineData(typeof(ClassType), "System.Object", null, null)]
     [InlineData(typeof(ClassType), "System.ValueType", null, null)]
     [InlineData(typeof(StructType), "System.IntPtr", null, null)]
     [InlineData(typeof(StructType), "System.UIntPtr", null, null)]
-    public void AnOptionalOfADeclaredTypeMeetsALiteralOnlyWhereCSharpMightConvertIt(Type shape, string name, string? equal, string? ordered)
+    public void AnOptionalOfADeclaredTypeNeedsAProvenLiteralConversion(Type shape, string name, string? equal, string? ordered)
     {
         var kind = name.StartsWith("Probe.", StringComparison.Ordinal) ? MistAssemblyKind.Self : MistAssemblyKind.Ambient;
         var held = Declared(shape, name, kind);

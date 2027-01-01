@@ -31,6 +31,34 @@ public class Counter
     }
 }
 
+public struct Tally
+{
+    public int Count;
+
+    public void Add(int amount)
+    {
+        Count += amount;
+    }
+
+    public int Bump()
+    {
+        Count++;
+        return Count;
+    }
+}
+
+public class Ledger
+{
+    public Tally Current;
+    private int stored;
+
+    public int Total
+    {
+        get => stored;
+        set => stored = value;
+    }
+}
+
 public class Program
 {
     public static void Main()
@@ -41,6 +69,11 @@ public class Program
     public static int Divisor()
     {
         return 5;
+    }
+
+    private static string Snapshots(Tally before, int result, Tally after)
+    {
+        return $"{before.Count} -> {after.Count} (returned {result})";
     }
 
     public static void RunDemo()
@@ -160,6 +193,24 @@ public class Program
         ushort counted = 7;
         ++counted;
         Console.WriteLine($"byte 255++ -> {full}, sbyte -128-- -> {lowest}, ++ushort 7 -> {counted}");
+
+        var tally = new Tally();
+        tally.Add(1);
+        Console.WriteLine($"local: {Snapshots(tally, tally.Bump(), tally)}");
+        var digits = tally.Count * 10 + tally.Bump();
+        tally.Count += tally.Bump();
+        Console.WriteLine($"read then bump: {digits}, compound: {tally.Count}");
+
+        var first = new Ledger();
+        first.Current.Add(1);
+        Console.WriteLine($"field: {Snapshots(first.Current, first.Current.Bump(), first.Current)}");
+
+        var second = new Ledger();
+        var active = first;
+        func<int> move = () => { active = second; return 4; };
+        active.Total = 8;
+        active.Total += move();
+        Console.WriteLine($"after redirect: first {first.Total}, second {second.Total}, active count {active.Current.Count}");
 
         Console.WriteLine("=== CompoundAssignment Done ===");
     }

@@ -1,33 +1,23 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Dog
-{
-    public string Name;
-
-    public Dog(string name)
-    {
-        this.Name = "";
-        this.Name = name;
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Dog dog = new Dog("Rex");
         Dog same = dog;
-        System.Console.WriteLine(same.Name);
+        Console.WriteLine(same.Name);
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Dog
+{
+    public string Name;
+    public Dog(string name)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        this.Name = name;
     }
 }

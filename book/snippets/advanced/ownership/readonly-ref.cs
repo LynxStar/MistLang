@@ -1,29 +1,18 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class ReadonlyRefDemo
 {
-    public static void ReadPair(ref readonly Pair p)
+    public static void ReadPair(in Pair p)
     {
-        int sum = p.X + p.Y;
-        System.Console.WriteLine(System.FormattableString.Invariant($"readonly ref sum={sum}"));
+        int sum = (p.X + p.Y);
+        Console.WriteLine(("readonly ref sum=" + MistText.Format(sum)));
     }
-
     public static void Run()
     {
         Pair p = new Pair(3, 7);
-        ReadPair(in p);
+        ReadonlyRefDemo.ReadPair(in p);
         p.SetX(100);
-        System.Console.WriteLine($"after readonly ref={p.Describe()}");
-    }
-
-    public ReadonlyRefDemo()
-    {
-    }
-
-    public static ReadonlyRefDemo __CreateDefault()
-    {
-        return new ReadonlyRefDemo();
+        Console.WriteLine(("after readonly ref=" + p.Describe()));
     }
 }

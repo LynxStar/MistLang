@@ -19,7 +19,8 @@ public sealed class AbstractArgumentValueTests
     [InlineData(false, false, false, "MIST0649")]
     [InlineData(false, true, false, "MIST0649")]
     [InlineData(true, false, true, "MIST0649")]
-    public void AnAbstractCallNeedsAnExactValueEvenWhenTheLocalTypeMatches(bool exact, bool reassigned, bool aliased, string? diagnostic)
+    [InlineData(true, false, false, "MIST0649", true)]
+    public void AnAbstractCallNeedsAnExactValueEvenWhenTheLocalTypeMatches(bool exact, bool reassigned, bool aliased, string? diagnostic, bool rebound = false)
     {
         var built = new HandBuiltModel();
         var box = HandBuiltModel.Class("Box<>");
@@ -50,6 +51,21 @@ public sealed class AbstractArgumentValueTests
         if(aliased)
         {
             statements.Add(new LocalDeclarationStatement(new LocalVariable("alias", view) { IsRef = true }, new LocalReferenceExpression(HandBuiltModel.Node(), source)));
+        }
+
+        if(rebound)
+        {
+            var other = new LocalVariable("other", view);
+            var alias = new LocalVariable("alias", view) { IsRef = true };
+            static LocalReferenceExpression readLocal(LocalVariable variable)
+            {
+                return new LocalReferenceExpression(HandBuiltModel.Node(), variable);
+            }
+
+            statements.Add(new LocalDeclarationStatement(other, narrowValue));
+            statements.Add(new LocalDeclarationStatement(alias, readLocal(other)));
+            statements.Add(new RefRebindStatement(HandBuiltModel.Node(), readLocal(alias), readLocal(source)));
+            statements.Add(HandBuiltRefinements.Evaluate(new AssignmentExpression(HandBuiltModel.Node(), readLocal(alias), readLocal(other), view)));
         }
 
         statements.Add(new LocalDeclarationStatement(local, new LocalReferenceExpression(HandBuiltModel.Node(), source)));

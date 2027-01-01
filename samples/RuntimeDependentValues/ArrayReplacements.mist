@@ -1,0 +1,56 @@
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public class ArrayReplacements
+{
+    private int[] held;
+
+    private ArrayReplacements(int[] values) { held = values; }
+
+    private int Swap(int[] next)
+    {
+        held = next;
+        return held.Length;
+    }
+
+    private static int Replace(ref int[] target, int[] next)
+    {
+        target = next;
+        return target.Length;
+    }
+
+    private static string Measure<N:ZeroOrPositiveInt>(int[N] data, int after)
+    {
+        return $"{N}/{data.Length} -> {after}";
+    }
+
+    private static string Between<N:ZeroOrPositiveInt>(int before, int[N] data, int after)
+    {
+        return $"{before} -> {N}/{data.Length} -> {after}";
+    }
+
+    public static void Show(Range n)
+    {
+        int[] data = new int[n];
+        func<int> swap = () => { data = new int[2]; return data.Length; };
+        var localRead = Measure(data, swap());
+        var source = new ArrayReplacements(new int[n]);
+        var fieldRead = Measure(source.held, source.Swap(new int[2]));
+        Console.WriteLine($"later argument: local {localRead} field {fieldRead} ref {Parameter(new int[n], new int[3])}");
+
+        var other = new ArrayReplacements(new int[n]);
+        var middle = Between(other.Swap(new int[16]), other.held, other.Swap(new int[17]));
+        Console.WriteLine($"between writes: field {middle} ref {ParameterBetween(new int[n], new int[3], new int[5])}");
+    }
+
+    private static string Parameter(int[] data, int[] next)
+    {
+        return Measure(data, Replace(ref data, next));
+    }
+
+    private static string ParameterBetween(int[] data, int[] second, int[] third)
+    {
+        return Between(Replace(ref data, second), data, Replace(ref data, third));
+    }
+}

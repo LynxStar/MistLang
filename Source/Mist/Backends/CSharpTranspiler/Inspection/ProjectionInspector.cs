@@ -195,13 +195,13 @@ internal static class ProjectionInspector
             _ => "",
         };
 
-        return passing + TypeDisplay.Mist(type);
+        return passing + TypeDisplay.Structural(type);
     }
 
     private static string Spelled(Parameter parameter)
     {
         var passing = parameter.Modifier.IsRef ? "ref " : "";
-        return passing + TypeDisplay.Mist(parameter.Type);
+        return passing + TypeDisplay.Structural(parameter.Type);
     }
 
     private static bool IsProtected(MemberModifiers modifiers)

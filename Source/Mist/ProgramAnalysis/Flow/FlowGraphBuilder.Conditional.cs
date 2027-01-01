@@ -1,4 +1,6 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -13,7 +15,8 @@ internal sealed partial class FlowGraphBuilder
 
         foreach(var arm in choice.Arms)
         {
-            current.Steps.Add(Run(arm));
+            var transfer = new ArmTransfer(arm, choice);
+            current.Steps.Add(Run(arm) with { SelectionTarget = choice });
             scopes.Push(End(arm));
             var (matched, unmatched) = Pattern(arm.Pattern, current, new BindingInput(choice.Scrutinee));
             matched.Steps.Add(new FlowStep(FlowStepKind.Match, arm, SelectionTarget: choice));
@@ -33,7 +36,7 @@ internal sealed partial class FlowGraphBuilder
             }
 
             matched.Steps.Add(new FlowStep(FlowStepKind.Select, arm, SelectionTarget: choice));
-            matched = Expression(arm.Result, matched);
+            matched = Expression(transfer.Result.Value, matched);
             matched.Steps.Add(scopes.Pop() with { SelectionTarget = choice });
             exits.Add(matched);
             current = unmatched;
@@ -44,6 +47,30 @@ internal sealed partial class FlowGraphBuilder
         var selected = Join(exits);
         selected.Steps.Add(end);
         return selected;
+    }
+
+    private static bool Reachable(FlowBlock from, FlowBlock to)
+    {
+        var seen = new HashSet<FlowBlock>();
+        var pending = new Stack<FlowBlock>();
+        pending.Push(from);
+        while(pending.TryPop(out var block))
+        {
+            if(ReferenceEquals(block, to))
+            {
+                return true;
+            }
+
+            if(seen.Add(block))
+            {
+                foreach(var successor in block.Successors)
+                {
+                    pending.Push(successor);
+                }
+            }
+        }
+
+        return false;
     }
 
     private static bool HasConditionalReceiver(Expression expression)
@@ -83,7 +110,7 @@ internal sealed partial class FlowGraphBuilder
 
             case IndexExpression index:
                 current = Postfix(index.Receiver, current, skipped);
-                current = Expression(index.Index, Captured(index, current));
+                current = IndexArguments(index, Captured(index, current));
                 break;
 
             case InvocationExpression call:
@@ -99,12 +126,23 @@ internal sealed partial class FlowGraphBuilder
         return current;
     }
 
+    private FlowBlock IndexArguments(IndexExpression index, FlowBlock current)
+    {
+        foreach(var argument in index.Operands)
+        {
+            current = Expression(argument, current);
+        }
+
+        return current;
+    }
+
     private FlowBlock CallArguments(InvocationExpression call, FlowBlock current)
     {
         current = Captured(call, current, call.Arguments);
+        var index = 0;
         foreach(var argument in EmptySpread.InOrder(call.Arguments, call.EmptySpreads))
         {
-            current = Expression(argument, current);
+            current = Argument(argument, current, call.Arguments, call.Parameters, ref index);
             foreach(var capture in call.Captures.Where(capture => ReferenceEquals(capture.Initializer, argument)))
             {
                 current.Steps.Add(new FlowStep(FlowStepKind.Declare, capture.Declaration, capture));
@@ -112,6 +150,12 @@ internal sealed partial class FlowGraphBuilder
         }
 
         return current;
+    }
+
+    private FlowBlock Argument(Expression argument, FlowBlock current, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, ref int index)
+    {
+        var output = index < arguments.Count && ReferenceEquals(argument, arguments[index]) && ArgumentInput.At(arguments, parameters, index++).IsOutput;
+        return Expression(argument, current, isStorageReceiver: output);
     }
 
     private FlowBlock WithTarget(Expression target, FlowBlock current, Func<FlowBlock, FlowBlock> operate)
@@ -127,46 +171,44 @@ internal sealed partial class FlowGraphBuilder
         return Join(skipped);
     }
 
-    private FlowBlock Assignment(AssignmentExpression assignment, FlowBlock current)
+    private FlowBlock Assignment(SourceWrite write, FlowBlock current)
     {
-        return WithTarget(assignment.Target, current, block => Assign(assignment, block));
+        return WithTarget(write.Target, current, block => Assign(write, block));
     }
 
-    private FlowBlock Assign(AssignmentExpression assignment, FlowBlock current)
+    private FlowBlock Assign(SourceWrite write, FlowBlock current)
     {
-        if(!assignment.IsCoalescing)
+        if(write.Kind == WriteKind.Compound)
         {
-            if(StorageLocations.ReturnedReference(assignment.Target) is not null)
+            if(write.OldRead is { } read && !ReferenceEquals(write.Target, read))
             {
-                current.Steps.Add(Evaluate(assignment.Target));
+                current.Steps.Add(Evaluate(read));
             }
 
-            return Store(assignment, current);
+            current.Steps.Add(Run(write.Site));
+            return Store(write, current);
         }
 
-        current.Steps.Add(Evaluate(assignment.Target));
-        current.Steps.Add(Run(assignment));
-        var (present, absent) = Assumed(assignment.Target, Split(current), FlowStepKind.AssumePresence);
-        return Join(present, Store(assignment, absent));
-    }
-
-    private FlowBlock CompoundAssignment(CompoundAssignmentExpression compound, FlowBlock current)
-    {
-        if(!ReferenceEquals(compound.Target, compound.TargetRead))
+        if(!write.Coalescing)
         {
-            current.Steps.Add(Evaluate(compound.TargetRead));
+            if(StorageLocations.ReturnedReference(write.Target) is not null)
+            {
+                current.Steps.Add(Evaluate(write.Target));
+            }
+
+            return Store(write, current);
         }
 
-        current.Steps.Add(Run(compound));
-        current = Expression(compound.Value, current);
-        current.Steps.Add(Evaluate(compound));
-        return current;
+        current.Steps.Add(Evaluate(write.Target));
+        current.Steps.Add(Run(write.Site));
+        var (present, absent) = Assumed(write.Target, Split(current), FlowStepKind.AssumePresence);
+        return Join(present, Store(write, absent));
     }
 
-    private FlowBlock Store(AssignmentExpression assignment, FlowBlock current)
+    private FlowBlock Store(SourceWrite write, FlowBlock current)
     {
-        current = Expression(assignment.Value, current);
-        current.Steps.Add(Evaluate(assignment));
+        current = Expression(write.Operand, current);
+        current.Steps.Add(Evaluate(write.Site));
         return current;
     }
 

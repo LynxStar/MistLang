@@ -22,7 +22,7 @@ public sealed class LocalOwnershipDecisionTests
         var lender = new LocalVariable("lender", f.F.Engine);
         var local = new LocalVariable("local", f.F.Engine);
         var tiers = new BodyTiers(new CheckedBody(new object(), [], Holder.Owner));
-        var view = new BodyView(name => ReferenceEquals(lender, name) ? source : tiers.Of(name), Holder.Owner, _ => null, Signatures.Empty, new CloneDerivation([f.F.Engine]));
+        var view = new BodyView(new FlowGraphs(), name => ReferenceEquals(lender, name) ? source : tiers.Of(name), Holder.Owner, _ => null, Signatures.Empty, new CloneDerivation([f.F.Engine]));
         var use = new Use(new Place(lender), source, UseAction.Move, new object(), Until: local);
         Declare(tiers, local, use);
 
@@ -36,7 +36,7 @@ public sealed class LocalOwnershipDecisionTests
     {
         var local = new LocalVariable("local", f.F.Engine);
         var tiers = new BodyTiers(new CheckedBody(new object(), [], Holder.Owner));
-        var view = new BodyView(tiers.Of, Holder.Owner, _ => null, Signatures.Empty, new CloneDerivation([f.F.Engine]));
+        var view = new BodyView(new FlowGraphs(), tiers.Of, Holder.Owner, _ => null, Signatures.Empty, new CloneDerivation([f.F.Engine]));
         var use = new Use(new Place(new object()), Holder.Owner, UseAction.Move, new object(), Until: local);
         Declare(tiers, local, use);
 
@@ -53,7 +53,7 @@ public sealed class LocalOwnershipDecisionTests
         var lender = new LocalVariable("lender", f.F.Engine);
         var local = new LocalVariable("local", f.F.Engine);
         var tiers = new BodyTiers(new CheckedBody(new object(), [], Holder.Owner));
-        var view = new BodyView(tiers.Of, Holder.Owner, _ => null, Signatures.Empty, new CloneDerivation([f.F.Engine]));
+        var view = new BodyView(new FlowGraphs(), tiers.Of, Holder.Owner, _ => null, Signatures.Empty, new CloneDerivation([f.F.Engine]));
         var source = new Place(lender);
         var declaredAt = new object();
         Declare(tiers, local, new Use(source, Holder.Owner, UseAction.Move, declaredAt, Until: local));
@@ -76,7 +76,7 @@ public sealed class LocalOwnershipDecisionTests
         var lender = new LocalVariable("lender", f.F.Engine);
         var local = new LocalVariable("local", f.F.Engine);
         var tiers = new BodyTiers(new CheckedBody(new object(), [], Holder.Owner));
-        var view = new BodyView(name => ReferenceEquals(lender, name) ? Holder.ReadonlyRef : tiers.Of(name), Holder.Owner, _ => null, Signatures.Empty, new CloneDerivation([f.F.Engine]));
+        var view = new BodyView(new FlowGraphs(), name => ReferenceEquals(lender, name) ? Holder.ReadonlyRef : tiers.Of(name), Holder.Owner, _ => null, Signatures.Empty, new CloneDerivation([f.F.Engine]));
         Declare(tiers, local, new Use(new Place(lender), Holder.ReadonlyRef, UseAction.LiveView, new object(), Until: local));
         _ = tiers.Settle(view);
         var refusal = new Refusal(new Use(new Place(local), Holder.ReadonlyRef, UseAction.Move, new object()), Holder.ReadonlyRef);

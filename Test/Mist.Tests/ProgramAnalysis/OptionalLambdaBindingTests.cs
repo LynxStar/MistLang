@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
@@ -28,7 +27,7 @@ public sealed class OptionalLambdaBindingTests
         var f = new OptionalLambdaFragments(spelling, pure);
         Assert.Empty(f.Binding.Diagnostics.ToImmutableArray());
 
-        var bound = f.BindAt(site, OptionalLambdaFragments.Lambda(block));
+        var bound = f.BindAt(site, OptionalLambdaFragments.LambdaText(block));
         Assert.Empty(f.Binding.Diagnostics.ToImmutableArray());
         var lambda = Assert.IsType<LambdaExpression>(bound);
         Assert.Same(f.Signature, lambda.Type);
@@ -53,7 +52,7 @@ public sealed class OptionalLambdaBindingTests
         var signature = interner.GetOrCreateFunctionType([f.Binding.Built.Type("String")], resultType);
         f.Binding.Binding.TargetType = interner.GetOrCreateUnionType([signature, f.Binding.Built.Type("Void")]);
 
-        var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(OptionalLambdaFragments.Lambda(block), f.Binding.Binding, f.Binding.Builder));
+        var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression(OptionalLambdaFragments.LambdaText(block)), f.Binding.Binding, f.Binding.Builder));
 
         Assert.Empty(f.Binding.Diagnostics.ToImmutableArray());
         Assert.Same(signature, lambda.Type);
@@ -73,7 +72,7 @@ public sealed class OptionalLambdaBindingTests
         var interner = f.Binding.Built.Interner;
         var signature = interner.GetOrCreateFunctionType([f.Binding.Built.Type("String")], f.Signature);
         f.Binding.Binding.TargetType = interner.GetOrCreateUnionType([signature, f.Binding.Built.Type("Void")]);
-        var syntax = OptionalLambdaFragments.Lambda(block, OptionalLambdaFragments.Lambda(false));
+        var syntax = ParsedSyntax.Expression(OptionalLambdaFragments.LambdaText(block, "x => x"));
 
         var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(syntax, f.Binding.Binding, f.Binding.Builder));
 
@@ -93,7 +92,7 @@ public sealed class OptionalLambdaBindingTests
         var f = new OptionalLambdaFragments(pure: pure);
         f.Binding.Binding.TargetType = f.Signature;
 
-        var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(OptionalLambdaFragments.Lambda(block), f.Binding.Binding, f.Binding.Builder));
+        var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression(OptionalLambdaFragments.LambdaText(block)), f.Binding.Binding, f.Binding.Builder));
 
         Assert.Empty(f.Binding.Diagnostics.ToImmutableArray());
         Assert.Same(f.Signature, lambda.Type);
@@ -107,9 +106,9 @@ public sealed class OptionalLambdaBindingTests
     {
         var f = new OptionalLambdaFragments();
         f.Binding.Binding.TargetType = f.Target;
-        var body = BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode());
+        var syntax = ParsedSyntax.Expression(OptionalLambdaFragments.LambdaText(block, "true"));
 
-        var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(OptionalLambdaFragments.Lambda(block, body), f.Binding.Binding, f.Binding.Builder));
+        var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(syntax, f.Binding.Binding, f.Binding.Builder));
 
         Assert.Same(f.Signature, lambda.Type);
         var result = block ? Assert.IsType<ReturnStatement>(Assert.Single(lambda.Body!.Statements)).Value : lambda.Result;
@@ -128,15 +127,7 @@ public sealed class OptionalLambdaBindingTests
     {
         var f = new OptionalLambdaFragments();
         f.Binding.Binding.TargetType = f.Target;
-        var syntax = OptionalLambdaFragments.Lambda(block);
-        if(syntax.Lambda is ExpressionLambdaLambdaExpressionNode expression)
-        {
-            expression.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        }
-        else
-        {
-            ((BlockLambdaLambdaExpressionNode)syntax.Lambda).Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        }
+        var syntax = ParsedSyntax.Expression(OptionalLambdaFragments.LambdaText(block, head: "()"));
 
         _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindExpression(syntax, f.Binding.Binding, f.Binding.Builder));
         Assert.Equal("MIST0359", Assert.Single(f.Binding.Diagnostics.ToImmutableArray()).Number.Value);
@@ -150,7 +141,7 @@ public sealed class OptionalLambdaBindingTests
         var f = new OptionalLambdaFragments("optional-alias", pure: true);
         Assert.Empty(f.Binding.Diagnostics.ToImmutableArray());
 
-        var lambda = Assert.IsType<LambdaExpression>(f.BindAt("local", OptionalLambdaFragments.Lambda(block, local: true)));
+        var lambda = Assert.IsType<LambdaExpression>(f.BindAt("local", OptionalLambdaFragments.LambdaText(block, head: "local x")));
 
         Assert.True(lambda.IsLocal);
         Assert.True(((IFunctionType)lambda.Type).IsPure);
@@ -172,7 +163,7 @@ public sealed class OptionalLambdaBindingTests
             _ => new UnionType([f.Signature, second, f.Binding.Built.Type("Void")]),
         };
 
-        _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindExpression(OptionalLambdaFragments.Lambda(false), f.Binding.Binding, f.Binding.Builder));
+        _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression("x => x"), f.Binding.Binding, f.Binding.Builder));
         Assert.Equal("MIST0360", Assert.Single(f.Binding.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
@@ -180,10 +171,7 @@ public sealed class OptionalLambdaBindingTests
     public void UntargetedExplicitParametersStillInferTheFunctionType()
     {
         var f = new OptionalLambdaFragments();
-        var syntax = new LambdaFormExpressionNode
-        {
-            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x")), "String"),
-        };
+        var syntax = ParsedSyntax.Expression("(String x) => x");
 
         var lambda = Assert.IsType<LambdaExpression>(ExpressionBinder.BindExpression(syntax, f.Binding.Binding, f.Binding.Builder));
 
@@ -197,8 +185,8 @@ public sealed class OptionalLambdaBindingTests
         var f = new OptionalLambdaFragments();
         _ = f.Binding.Local("transform", f.Target);
 
-        var call = Assert.IsType<InvocationExpression>(f.Binding.Bind(BindingFragments.Identifier("transform"),
-            new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"text\"") })) }));
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(
+            ParsedSyntax.Postfix("""transform("text")"""), f.Binding.Binding, f.Binding.Builder));
 
         Assert.Null(call.ParameterTypes);
         Assert.Same(f.Target, call.Type);

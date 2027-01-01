@@ -1,38 +1,30 @@
-using Standard;
-
-namespace Snippet;
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct FixedSpan<TLength>
-    where TLength : IConstIntegral
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    public static int Length => ((int)TLength.Value);
-
-    private FixedSpan(Mist.Emission.CSharp.__StructInit marker)
+    public static int Main(string[] args)
     {
+        Snippet.FixedSpan_Of_Runtime_Int32 t1 = new Snippet.FixedSpan_Of_Runtime_Int32(8);
+        Console.WriteLine(MistText.Format(((object)t1.GetLength())));
+        return 0;
     }
+}
 
-    internal static FixedSpan<TLength> __FromParts(Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new FixedSpan<TLength>(default(Mist.Emission.CSharp.__StructInit));
-    }
-
+#nullable enable annotations
+namespace Snippet;
+public struct FixedSpan_Of_Runtime_Int32
+{
+    internal int __value_Snippet_FixedSpan___Length;
     public readonly int GetLength()
     {
-        return ((int)TLength.Value);
+        return this.__value_Snippet_FixedSpan___Length;
     }
-
-    public readonly string Describe()
+    public FixedSpan_Of_Runtime_Int32(int Length)
     {
-        return System.FormattableString.Invariant($"FixedSpan<{((int)TLength.Value)}>");
+        this.__value_Snippet_FixedSpan___Length = Length;
     }
-
-    public FixedSpan()
+    public override string ToString()
     {
-    }
-
-    public static FixedSpan<TLength> __CreateDefault()
-    {
-        return new FixedSpan<TLength>();
+        return "Snippet.FixedSpan";
     }
 }

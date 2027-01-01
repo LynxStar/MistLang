@@ -95,7 +95,7 @@ public sealed class NativeDefaultsTests
         derived.NativeSetterOverridesList.Add((new ConstructedType(owner, [passed]), slot, false));
         var reaching = TypeSubstitution.ForReceiver(new ConstructedType(derived, [built.Type("String")]));
 
-        Assert.Equal(supplied, NativeDefaults.Sets(slot, owner, new ConstructedType(owner, [built.Type(argument)]), [(derived, reaching)]));
+        Assert.Equal(supplied, NativeDefaults.Sets(new(slot), new ConstructedType(owner, [built.Type(argument)]), [(derived, reaching)]));
     }
 
     private (AbstractType Owner, Method Slot) Slot(bool hasBody)

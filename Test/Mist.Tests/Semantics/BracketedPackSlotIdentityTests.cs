@@ -27,8 +27,8 @@ public sealed class BracketedPackSlotIdentityTests
         ]);
         fixture.Register(family);
 
-        var empty = Resolve(fixture, firstPack: null);
-        var populated = Resolve(fixture, new BracketedPackListNode { TypeReference = BindingFragments.TypeName("Int64") });
+        var empty = Resolve(fixture, "Mixed<Int32, [], [String, Boolean], Double>");
+        var populated = Resolve(fixture, "Mixed<Int32, [Int64], [String, Boolean], Double>");
 
         Assert.Same(family, empty.Definition);
         Assert.Collection(empty.TypeArguments,
@@ -48,31 +48,10 @@ public sealed class BracketedPackSlotIdentityTests
         Assert.NotSame(empty, populated);
     }
 
-    private static ConstructedType Resolve(BindingFragments fixture, BracketedPackListNode? firstPack)
+    private static ConstructedType Resolve(BindingFragments fixture, string text)
     {
-        var reference = new NamedSingleTypeRefSingleTypeRefNode
-        {
-            Name = BindingFragments.Name("Mixed"),
-            TypeArgs = new TypeArgumentListNode
-            {
-                TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = BindingFragments.TypeName("Int32") },
-                TypeArguments = [
-                    new BracketedPackTypeArgumentTypeArgumentNode { PackElements = firstPack },
-                    new BracketedPackTypeArgumentTypeArgumentNode
-                    {
-                        PackElements = new BracketedPackListNode
-                        {
-                            TypeReference = BindingFragments.TypeName("String"),
-                            TypeReferences = [BindingFragments.TypeName("Boolean")],
-                        },
-                    },
-                    new TypeReferenceTypeArgumentTypeArgumentNode { Type = BindingFragments.TypeName("Double") },
-                ],
-            },
-        };
-
-        return Assert.IsType<ConstructedType>(
-            fixture.Builder.Resolver.Resolve(new TypeReferenceNode { First = reference }, fixture.Types));
+        var reference = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeReference);
+        return Assert.IsType<ConstructedType>(fixture.Builder.Resolver.Resolve(reference, fixture.Types));
     }
 
     private static ImmutableArray<IMistType> PackElements(IMistType argument)

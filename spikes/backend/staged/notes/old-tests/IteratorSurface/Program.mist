@@ -1,0 +1,18 @@
+using Standard;
+
+namespace IteratorSurface;
+
+public abstract ICursor : IEnumerator<int> {}
+public abstract INumbers : IEnumerable<int> {}
+
+public class Numbers : INumbers
+{
+    public struct Enumerator : ICursor
+    {
+        private int current;
+        public bool MoveNext() { current++; return current < 2; }
+        public int Current => current;
+    }
+
+    public Enumerator GetEnumerator() { return new Enumerator(); }
+}

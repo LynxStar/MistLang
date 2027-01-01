@@ -1,4 +1,6 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,9 +12,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
-/// What a member's signature promises about the object it is called on: whether its value depends on nothing but that
-/// object's own fields, and whether a call can leave another reference to the object behind. A task keeps running after
-/// the call that started it returns, so a member that starts one keeps a reference even when it stores none.
+/// Whether a member's value depends on nothing but the fields of the object it is called on, and whether a call can leave
+/// another reference to that object behind. A task keeps running after the call that started it returns, so a member that
+/// starts one keeps a reference even when it stores none.
 /// </summary>
 internal static class ObjectMembers
 {
@@ -37,7 +39,7 @@ internal static class ObjectMembers
         };
     }
 
-    public static bool KeepsPrivate(Method method)
+    public static bool KeepsPrivate(ThisEscapes escapes, Method method)
     {
         var declaration = method.SourceDeclaration ?? method;
         if(method.Modifiers.IsStatic || method.Modifiers.IsRef || RefStructs.Is(method.ReturnType) || method.ParametersList.Any(LendsRefStruct) || Suspends(declaration))
@@ -46,16 +48,16 @@ internal static class ObjectMembers
         }
 
         return (ProjectionLocality.Declared(declaration.Modifiers, declaration.DeclaringType) is { IsLocal: true } or { IsPure: true }
-            && !Origins.Shares(method.ReturnType)) || !ThisEscapes.Leaks(declaration);
+            && !Origins.Shares(method.ReturnType)) || !escapes.Leaks(declaration);
     }
 
-    public static bool KeepsPrivate(PropertyAccessor? getter, PropertyAccessor? setter, MemberModifiers owner, IMistType type, MemberType? declaring)
+    public static bool KeepsPrivate(ThisEscapes escapes, PropertyAccessor? getter, PropertyAccessor? setter, MemberModifiers owner, IMistType type, MemberType? declaring)
     {
         return !owner.IsRef && !RefStructs.Is(type)
-            && KeepsPrivate(getter, owner, declaring, Origins.Shares(type)) && KeepsPrivate(setter, owner, declaring, shares: false);
+            && KeepsPrivate(escapes, getter, owner, declaring, Origins.Shares(type)) && KeepsPrivate(escapes, setter, owner, declaring, shares: false);
     }
 
-    private static bool KeepsPrivate(PropertyAccessor? accessor, MemberModifiers owner, MemberType? declaring, bool shares)
+    private static bool KeepsPrivate(ThisEscapes escapes, PropertyAccessor? accessor, MemberModifiers owner, MemberType? declaring, bool shares)
     {
         if(accessor is null || accessor.IsAuto)
         {
@@ -64,34 +66,34 @@ internal static class ObjectMembers
 
         return !Suspends(accessor)
             && ((ProjectionLocality.Declared(ReadonlyInference.Declared(accessor, owner), declaring) is { IsLocal: true } or { IsPure: true } && !shares)
-                || !ThisEscapes.Leaks(accessor));
+                || !escapes.Leaks(accessor));
     }
 
-    public static bool BuildsPrivate(NewExpression creation)
+    public static bool BuildsPrivate(ThisEscapes escapes, NewExpression creation)
     {
         var definition = Requirement.Unrefined(creation.Type) switch
         {
             ConstructedType { Definition: ClassType generic } => generic,
             var plain => plain as ClassType,
         };
-        if(definition is null || !creation.Initializer.All(KeepsPrivate))
+        if(definition is null || !creation.Initializer.All(entry => KeepsPrivate(escapes, entry)))
         {
             return false;
         }
 
         var built = creation.Constructor is { } constructor ? ConstructorSignatures.DeclarationOf(constructor) : definition;
-        return !Suspends(built) && !ThisEscapes.Leaks(built);
+        return !Suspends(built) && !escapes.Leaks(built);
     }
 
-    private static bool KeepsPrivate(ObjectInitializerAssignment entry)
+    private static bool KeepsPrivate(ThisEscapes escapes, ObjectInitializerAssignment entry)
     {
         return entry switch
         {
             { IsTargetFailed: true } => false,
-            { Add: { DeclaringBlock: null } add } => KeepsPrivate(add),
+            { Add: { DeclaringBlock: null } add } => KeepsPrivate(escapes, add),
             { Member: FieldResult } => true,
             { Member: PropertyResult { Property: { DeclaringBlock: null } property } } =>
-                KeepsPrivate(null, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
+                KeepsPrivate(escapes, null, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
             _ => false,
         };
     }
@@ -133,10 +135,8 @@ internal static class ObjectMembers
     {
         return node switch
         {
-            FieldReferenceExpression { Field: var field } => IsOwnField(field),
-            PropertyReferenceExpression { Property: var property } => ReadsOwnState(property, reading),
-            MemberAccessExpression { IsConditional: false, Receiver: ThisExpression, Member: FieldResult { Field: var field } } => IsOwnField(field),
-            MemberAccessExpression { IsConditional: false, Receiver: ThisExpression, Member: PropertyResult { Property: var property } } => ReadsOwnState(property, reading),
+            _ when SourcePlace.Of(node) is { Conditional: false, OwnMember: Field field } => IsOwnField(field),
+            _ when SourcePlace.Of(node) is { Conditional: false, OwnMember: Property property } => ReadsOwnState(property, reading),
             MemberAccessExpression access => !access.IsConditional && Rules.SlotReads.IsLength(access),
             BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } or UnaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } => true,
             ImplicitConversionExpression { Operator: null or { Modifiers.IsIntrinsic: true } } => true,
@@ -154,6 +154,7 @@ internal static class ObjectMembers
     public static bool Suspends(object member)
     {
         var entered = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var content = FlowContent.Open();
         var pending = new Stack<object>([member]);
         while(pending.TryPop(out var next))
         {
@@ -162,58 +163,30 @@ internal static class ObjectMembers
                 continue;
             }
 
-            if(next is Method { Modifiers.IsAsync: true })
+            if(next is RunKind.Wait or Method { Modifiers.IsAsync: true })
             {
                 return true;
             }
 
-            foreach(var node in Bodies(next).SelectMany(BodyWalker.DescendantsAndSelf))
+            foreach(var node in MemberWaits.Roots(next).SelectMany(BodyWalker.DescendantsAndSelf))
             {
-                switch(node)
+                if(node is AsyncBlockExpression or AsyncExpression)
                 {
-                    case AsyncBlockExpression or AsyncExpression:
-                        return true;
-                    case InvocationExpression { Method: { } called }:
-                        pending.Push(called.SourceDeclaration ?? called);
-                        break;
-                    case PropertyReferenceExpression { Property: var property }:
-                        Push(pending, property.Getter, property.Setter);
-                        break;
-                    case MemberAccessExpression { Member: PropertyResult { Property: var property } }:
-                        Push(pending, property.Getter, property.Setter);
-                        break;
-                    case IndexExpression { Indexer: { } indexer }:
-                        Push(pending, indexer.Getter, indexer.Setter);
-                        break;
+                    return true;
+                }
+
+                foreach(var callee in content.WaitEdges(node, conservative: true))
+                {
+                    pending.Push(callee);
                 }
             }
 
-            if(PurityJudge.ChainedOf(next) is { } chained)
+            if(ConstructionCalls.ChainedOf(next) is { } chained)
             {
                 pending.Push(ConstructorSignatures.DeclarationOf(chained));
             }
         }
 
         return false;
-    }
-
-    private static void Push(Stack<object> pending, params PropertyAccessor?[] accessors)
-    {
-        foreach(var accessor in accessors.OfType<PropertyAccessor>())
-        {
-            pending.Push(accessor);
-        }
-    }
-
-    private static IEnumerable<object> Bodies(object member)
-    {
-        return member switch
-        {
-            Constructor constructor => PurityInference.InstanceInitializers(constructor).Concat(constructor.ChainArgumentsList).Prepend<object?>(constructor.Body).OfType<object>(),
-            Method method => new object?[] { method.Body }.OfType<object>(),
-            ConcreteType type => PurityInference.InstanceInitializers(type),
-            PropertyAccessor accessor => new object?[] { accessor.Body, accessor.ExpressionBody }.OfType<object>(),
-            _ => [],
-        };
     }
 }

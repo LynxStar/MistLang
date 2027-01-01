@@ -27,6 +27,11 @@ internal static class Assignability
 
     public static MistDiagnostic? JudgeSlot(ValueTarget target, TypeInterner interner)
     {
+        if(PriorFailure.RejectedNewtype(target.From) || PriorFailure.RejectedNewtype(target.To))
+        {
+            return null;
+        }
+
         var diagnostic = Judge(target, interner);
 
         return diagnostic == ProgramAnalysisDiagnostics.NoImplicitConversion && !target.RequiresIdentity
@@ -103,8 +108,7 @@ internal static class Assignability
     /// A ref struct converts to what is not one, an interface it implements or the top type, only by boxing, which
     /// ref-structs Requirement 3.11 refuses where the conversion happens. A copy to a base struct boxes nothing. Kept apart from
     /// <see cref="Judge(IMistType, IMistType, TypeInterner, Int128?)"/> because overload pairing also asks that whether a
-    /// conversion exists at all. A union boxes where every constituent the ref struct enters does; one holding a ref struct is
-    /// refused where it is written.
+    /// conversion exists at all. A union holding a ref struct is refused where it is written.
     /// </summary>
     public static MistDiagnostic? Boxing(IMistType from, IMistType to, TypeInterner interner)
     {

@@ -1,25 +1,40 @@
-using Standard;
-using System.IO;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        FileAccess access = FileAccess.ReadWrite;
-        foreach (FileAccess one in ((access) switch { var __e1 => System.Array.FindAll(new FileAccess[] { (FileAccess)(1), (FileAccess)(2) }, __e2 => (__e1 & __e2) != 0) }))
+        System.IO.FileAccess access = System.IO.FileAccess.ReadWrite;
         {
-            System.Console.WriteLine($"{one}");
+            System.IO.FileAccess t1 = access;
+            int index = 0;
+            while (true)
+            {
+                System.IO.FileAccess t2;
+                if ((index == 0))
+                {
+                    t2 = System.IO.FileAccess.Read;
+                }
+                else
+                {
+                    if ((index == 1))
+                    {
+                        t2 = System.IO.FileAccess.Write;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+                index = (index + 1);
+                bool t9 = object.Equals((t1 & t2), t2);
+                System.IO.FileAccess one = t2;
+                if (t9)
+                {
+                    Console.WriteLine(MistText.Format(one));
+                }
+            }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

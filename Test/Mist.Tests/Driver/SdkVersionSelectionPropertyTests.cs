@@ -93,6 +93,7 @@ public sealed class SdkVersionSelectionPropertyTests : IDisposable
             .FirstOrDefault();
     }
 
+    [Trait("Tier", "3")]
     [Property(MaxTest = 100)]
     public Property HighestCompatibleVersion_IsAlwaysSelected()
     {
@@ -135,6 +136,7 @@ public sealed class SdkVersionSelectionPropertyTests : IDisposable
         });
     }
 
+    [Trait("Tier", "3")]
     [Property(MaxTest = 100)]
     public Property NoCompatibleVersion_ReturnsNull()
     {
@@ -151,6 +153,7 @@ public sealed class SdkVersionSelectionPropertyTests : IDisposable
         });
     }
 
+    [Trait("Tier", "1")]
     [Property(MaxTest = 100)]
     public Property ParseSdkListOutput_SelectsHighestVersion()
     {

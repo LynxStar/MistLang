@@ -16,6 +16,153 @@ public sealed class PatternHandoffPathTests
 {
     private readonly LifetimeFragments f = new();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIfHandsItsTemporaryToTheVarBindingAlone(bool consume)
+    {
+        var node = HandBuiltModel.Node();
+        var made = f.New(1);
+        var binding = f.Local("t");
+        var test = new IsPatternExpression(node, made, new CatchAllPattern(node, f.Token, binding), f.Boolean);
+        var argument = Ref(binding);
+        var branch = new IfStatement(test, HandBuiltModel.Block(Run(f.Call(consume ? f.Take : f.Peek, argument))), null);
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(branch));
+
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
+        Assert.Same(made, handoff.Holder);
+        Assert.Same(binding, handoff.Site.Binding);
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(binding));
+        Assert.Equal(consume ? [new LifetimeMark(binding, Owned: false)] : [], plan.MarksAfter(argument));
+        Assert.Empty(LentValues.Once(new FlowGraphs(), branch));
+        Assert.Empty(LentValues.HeldScrutinees(new FlowGraphs(), [branch, test]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWhileHandsTheSelectionToTheBindingOnlyWhenEveryArmMakesATemporary(bool mixed)
+    {
+        var node = HandBuiltModel.Node();
+        var source = f.Local("source", f.Token, OwnershipKind.Owned);
+        var binding = f.Local("t");
+        var selection = new SwitchExpression(node, f.Condition(),
+            [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), f.New(1)),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, mixed ? Ref(source) : f.New(2))], f.Token);
+        var test = new IsPatternExpression(node, selection, new CatchAllPattern(node, f.Token, binding), f.Boolean);
+        var condition = new BinaryExpression(node, test, BinaryOperatorKind.LogicalAnd, f.Condition(), f.Boolean);
+        var loop = new WhileStatement(condition, HandBuiltModel.Block(Run(f.Call(f.Peek, Ref(binding)))));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(source, f.New(3)), loop));
+
+        Assert.Empty(LentValues.Repeated(new FlowGraphs(), loop));
+        if(mixed)
+        {
+            Assert.Empty(plan.Bound(loop));
+            Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(source));
+            return;
+        }
+
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(loop)));
+        Assert.Same(selection, handoff.Holder);
+        Assert.Same(binding, handoff.Site.Binding);
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(binding));
+    }
+
+    [Theory]
+    [InlineData("if", false, "temporary")]
+    [InlineData("if", false, "selection")]
+    [InlineData("if", false, "local")]
+    [InlineData("if", true, "temporary")]
+    [InlineData("if", true, "selection")]
+    [InlineData("if", true, "local")]
+    [InlineData("while", false, "temporary")]
+    [InlineData("while", false, "selection")]
+    [InlineData("while", false, "local")]
+    [InlineData("while", true, "temporary")]
+    [InlineData("while", true, "selection")]
+    [InlineData("while", true, "local")]
+    [InlineData("for-condition", false, "temporary")]
+    [InlineData("for-condition", false, "selection")]
+    [InlineData("for-condition", false, "local")]
+    [InlineData("for-condition", true, "temporary")]
+    [InlineData("for-condition", true, "selection")]
+    [InlineData("for-condition", true, "local")]
+    [InlineData("for-step", false, "temporary")]
+    [InlineData("for-step", false, "selection")]
+    [InlineData("for-step", false, "local")]
+    [InlineData("for-step", true, "temporary")]
+    [InlineData("for-step", true, "selection")]
+    [InlineData("for-step", true, "local")]
+    public void AnArmInsideAConditionOwnsTheTemporaryItsTestNames(string host, bool inGuard, string source)
+    {
+        var node = HandBuiltModel.Node();
+        var place = f.Local("place", f.Token, OwnershipKind.Owned);
+        var binding = f.Local("t");
+        Expression scrutinee = source switch
+        {
+            "temporary" => f.New(1),
+            "selection" => new SwitchExpression(node, f.Condition(),
+                [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), f.New(1)),
+                new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, f.New(2))], f.Token),
+            _ => Ref(place),
+        };
+        var test = new IsPatternExpression(node, scrutinee, new CatchAllPattern(node, f.Token, binding), f.Boolean);
+        var arm = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), inGuard ? test : null, inGuard ? f.Condition() : test);
+        var skipped = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, f.Condition());
+        var condition = new SwitchExpression(node, f.Condition(), [arm, skipped], f.Boolean);
+        Statement statement = host switch
+        {
+            "if" => new IfStatement(condition, HandBuiltModel.Block(), null),
+            "while" => new WhileStatement(condition, HandBuiltModel.Block()),
+            "for-condition" => new ForStatement(null, condition, null, HandBuiltModel.Block()),
+            _ => new ForStatement(null, f.Condition(), condition, HandBuiltModel.Block()),
+        };
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(place, f.New(3)), statement));
+
+        Assert.Empty(plan.Bound(statement));
+        Assert.Empty(plan.Bound(skipped));
+        Assert.Empty(LentValues.Once(new FlowGraphs(), statement).Concat(LentValues.Repeated(new FlowGraphs(), statement)));
+        Assert.Empty(LentValues.HeldScrutinees(new FlowGraphs(), [statement, arm, test]));
+        if(source == "local")
+        {
+            Assert.Empty(plan.Bound(arm));
+            Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(place));
+            return;
+        }
+
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(arm)));
+        Assert.Same(scrutinee, handoff.Holder);
+        Assert.Same(binding, handoff.Site.Binding);
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(binding));
+    }
+
+    [Fact]
+    public void AConditionTakesTheTemporaryAGuardNamesAndItsArmYields()
+    {
+        var node = HandBuiltModel.Node();
+        var named = f.Local("t");
+        var made = f.New(1);
+        var guard = new IsPatternExpression(node, made, new CatchAllPattern(node, f.Token, named), f.Boolean);
+        var yielded = Ref(named);
+        var arm = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), guard, yielded);
+        var other = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, f.New(2));
+        var selection = new SwitchExpression(node, f.Condition(), [arm, other], f.Token);
+        var binding = f.Local("r");
+        var branch = new IfStatement(new IsPatternExpression(node, selection, new CatchAllPattern(node, f.Token, binding), f.Boolean), HandBuiltModel.Block(), null);
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(branch));
+
+        Assert.Same(made, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(arm))).Holder);
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
+        Assert.Same(selection, handoff.Holder);
+        Assert.Same(binding, handoff.Site.Binding);
+        Assert.Contains(new LifetimeMark(named, Owned: false), plan.MarksAfter(yielded));
+        Assert.Empty(LentValues.Once(new FlowGraphs(), branch));
+    }
+
     [Fact]
     public void ALaterArmCanPassItsTemporaryBindingToAnOwningCall()
     {
@@ -30,7 +177,7 @@ public sealed class PatternHandoffPathTests
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, [first, second], f.Int32);
         var declaration = Declare(f.Local("n", f.Int32), choice);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(declaration));
 
         Assert.Same(scrutinee, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(first))).Holder);
         Assert.Same(scrutinee, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(second))).Holder);
@@ -74,7 +221,7 @@ public sealed class PatternHandoffPathTests
             _ => statement,
         };
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), statement));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(source, f.New(1)), statement));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(scope)));
         Assert.Same(source, handoff.Holder);
@@ -89,7 +236,7 @@ public sealed class PatternHandoffPathTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(current), MovingPattern(f.Local("node", f.Token, OwnershipKind.Owned)), f.Boolean);
         var loop = new ForStatement(Declare(current, f.Call(Maybe())), test, null, HandBuiltModel.Block());
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(loop));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(loop));
 
         Assert.Same(current, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(loop))).Holder);
     }
@@ -103,7 +250,7 @@ public sealed class PatternHandoffPathTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(source), conjunction, f.Boolean);
         var branch = new IfStatement(test, HandBuiltModel.Block(), null);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), branch));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(source, f.New(1)), branch));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.Same(moving, handoff.Site.Pattern);
@@ -122,7 +269,7 @@ public sealed class PatternHandoffPathTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), selection, MovingPattern(binding), f.Boolean);
         var branch = new IfStatement(test, HandBuiltModel.Block(Run(f.Call(f.Take, Ref(binding)))), null);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(maybe, f.New(1)), Declare(fallback, f.New(2)), branch));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(maybe, f.New(1)), Declare(fallback, f.New(2)), branch));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.True(handoff.Temporary);
@@ -137,7 +284,7 @@ public sealed class PatternHandoffPathTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), f.Call(Maybe()), MovingPattern(f.Local("t", f.Token, OwnershipKind.Owned)), f.Boolean);
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], test, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Boolean));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("ok", lambda.Type), lambda)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(f.Local("ok", lambda.Type), lambda)));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(test)));
         Assert.True(handoff.Temporary);
@@ -169,7 +316,7 @@ public sealed class PatternHandoffPathTests
         var branch = new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), scrutinee, MovingPattern(binding), f.Boolean), HandBuiltModel.Block(), null);
         statements.Add(branch);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block([.. statements]));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block([.. statements]));
 
         Assert.Empty(plan.Bound(branch));
     }
@@ -185,7 +332,7 @@ public sealed class PatternHandoffPathTests
             : new CloneExpression(HandBuiltModel.Node(), Ref(slot));
         var branch = new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), scrutinee, MovingPattern(f.Local("k", f.Token, OwnershipKind.Owned)), f.Boolean), HandBuiltModel.Block(), null);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(slot, f.New(1)), branch));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(slot, f.New(1)), branch));
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.True(handoff.Temporary);
@@ -200,7 +347,7 @@ public sealed class PatternHandoffPathTests
         var field = new Field("current", f.Token, OwnershipKind.Owned, default) { DeclaringType = f.Sink };
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(field), Ref(page), f.Token);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, Run(replace)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(declaration, Run(replace)));
 
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(declaration));
     }

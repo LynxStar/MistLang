@@ -70,5 +70,7 @@ public class Program
         var pair = [new Label("first"), new Label("second")];
         Console.WriteLine($"[da] pair[0]={pair[0].Describe()}");
         Console.WriteLine($"[da] pair[1]={pair[1].Describe()}");
+
+        JoinedPoint.Run();
     }
 }

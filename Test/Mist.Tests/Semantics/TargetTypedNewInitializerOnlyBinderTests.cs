@@ -1,10 +1,12 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -20,14 +22,13 @@ public sealed class TargetTypedNewInitializerOnlyBinderTests
         var constructor = Constructor(thing);
         thing.ConstructorsList.Add(constructor);
         f.Register(thing);
-        var initializerOnly = InitializerOnly();
-        var withParentheses = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
-        withParentheses.Initializer = new PropertyInitializerBlockNode();
+        var written = ParsedSyntax.Statement("Thing made = new { };");
+        var controlSyntax = ParsedSyntax.Statement("Thing control = new() { };");
 
-        var bound = Assert.IsType<NewExpression>(BindLocal(f, "made", initializerOnly).Initializer);
-        var control = Assert.IsType<NewExpression>(BindLocal(f, "control", withParentheses).Initializer);
+        var bound = Assert.IsType<NewExpression>(BindLocal(f, written).Initializer);
+        var control = Assert.IsType<NewExpression>(BindLocal(f, controlSyntax).Initializer);
 
-        Assert.Same(initializerOnly, bound.Node);
+        Assert.Same(InitializerOnly(written), bound.Node);
         Assert.Same(thing, bound.Type);
         Assert.Same(constructor, bound.Constructor);
         Assert.Empty(bound.Arguments);
@@ -50,11 +51,9 @@ public sealed class TargetTypedNewInitializerOnlyBinderTests
         _ = BindingFragments.Member(owner, "Pick", intType, other);
         other.ConstructorsList.Add(Constructor(other, intType, intType));
         _ = f.Local("api", owner);
-        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>(50);
-        call.Name = BindingFragments.Token("Pick");
-        call.Arguments = BindingFragments.Arguments(BindingFragments.Expression(InitializerOnly()));
+        var call = ParsedSyntax.Postfix("api.Pick(new { })");
 
-        var bound = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("api"), call));
+        var bound = Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(call, f.Binding, f.Builder));
 
         Assert.Same(chosen, bound.Method);
         Assert.Same(thing, Assert.IsType<NewExpression>(Assert.Single(bound.Arguments)).Type);
@@ -65,22 +64,25 @@ public sealed class TargetTypedNewInitializerOnlyBinderTests
     public void AnInferredLocal_IsRefusedForWantOfATargetAtTheExpression()
     {
         var f = new BindingFragments();
-        var initializerOnly = InitializerOnly();
+        var written = ParsedSyntax.Statement("var c = new { };");
 
-        var declaration = BindLocal(f, "c", initializerOnly, typed: false);
+        var declaration = BindLocal(f, written);
 
         Assert.True(declaration.Local.IsFailed);
-        Assert.Same(initializerOnly, Assert.IsType<ErrorExpression>(declaration.Initializer).Node);
+        Assert.Same(InitializerOnly(written), Assert.IsType<ErrorExpression>(declaration.Initializer).Node);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0378", diagnostic.Number.Value);
-        Assert.Equal(41, diagnostic.Position().Start.Column);
+        Assert.Equal(9, diagnostic.Position().Start.Column);
     }
 
-    private static TargetTypedNewExpressionNoArgsPrimaryNode InitializerOnly()
+    private static TargetTypedNewExpressionNoArgsPrimaryNode InitializerOnly(StatementNode syntax)
     {
-        var node = BindingFragments.At<TargetTypedNewExpressionNoArgsPrimaryNode>(40);
-        node.Initializer = new PropertyInitializerBlockNode();
-        return node;
+        var declaration = Assert.IsType<VariableDeclarationStatementStatementNode>(syntax).VariableDeclaration;
+        var initializer = declaration is TypedVariableDeclarationVariableDeclarationStatementNode typed
+            ? typed.Initializer
+            : Assert.IsType<InferredVariableDeclarationVariableDeclarationStatementNode>(declaration).Initializer;
+        return Assert.IsType<TargetTypedNewExpressionNoArgsPrimaryNode>(
+            Assert.IsType<PostfixExpressionUnaryNode>(MistAstGenerator.ExtractUnary(initializer)).Primary.Target);
     }
 
     private static Constructor Constructor(ClassType owner, params IMistType[] types)
@@ -92,15 +94,8 @@ public sealed class TargetTypedNewInitializerOnlyBinderTests
         };
     }
 
-    private static LocalDeclarationStatement BindLocal(BindingFragments f, string name, PrimaryNode value, bool typed = true)
+    private static LocalDeclarationStatement BindLocal(BindingFragments f, StatementNode declaration)
     {
-        var initializer = BindingFragments.Expression(value);
-        var declaration = new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = typed
-                ? new TypedVariableDeclarationVariableDeclarationStatementNode { Name = BindingFragments.Token(name), Type = BindingFragments.TypeName("Thing"), Initializer = initializer }
-                : new InferredVariableDeclarationVariableDeclarationStatementNode { Name = BindingFragments.Token(name), Initializer = initializer },
-        };
         return Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(declaration, f.Binding, f.Builder));
     }
 }

@@ -112,13 +112,13 @@ internal static partial class PatternBinder
     {
         if(MemberResolution.IsStaticStorage(found))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternSubpatternNotInstance, node, null, DiagnosticSnapshot.Type(matched, matched.Name), new NameValue(memberName));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternSubpatternNotInstance, node, null, DiagnosticSnapshot.Type(matched), new NameValue(memberName));
             return true;
         }
 
         if(found is MethodGroupResult or TypeResult or EnumMemberResult)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternSubpatternNotStorage, node, null, DiagnosticSnapshot.Type(matched, matched.Name), new NameValue(memberName));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternSubpatternNotStorage, node, null, DiagnosticSnapshot.Type(matched), new NameValue(memberName));
             return true;
         }
 

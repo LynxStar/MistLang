@@ -4,21 +4,22 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    private FactState FollowObjects(FactState state, FlowStep step)
+    private FactState FollowObjects(FactState state, FlowStep step, StepChanges changes)
     {
-        if(step.Kind != FlowStepKind.Evaluate)
+        foreach(var local in changes.ImplicitReceivers)
         {
-            return state;
+            state = ForgetMembers(state, local);
         }
 
         if(!state.Controlled.IsEmpty)
         {
-            foreach(var receiver in ObjectReach.Written(step.Node, effects))
+            foreach(var receiver in changes.ObjectReceivers)
             {
                 if(Named(reading.Evaluated(ref state, receiver)) is { } written)
                 {
@@ -26,7 +27,7 @@ internal sealed partial class FactFlow
                 }
             }
 
-            if(step.Node is Expression occurrence && Named(state.Results.GetValueOrDefault(occurrence)) is { } held
+            if(step.Kind == FlowStepKind.Evaluate && step.Node is Expression occurrence && Named(state.Results.GetValueOrDefault(occurrence)) is { } held
                 && state.Controlled.Contains(held))
             {
                 state = !holders.Objects.Keeps(occurrence) ? Release(state, held)
@@ -34,9 +35,14 @@ internal sealed partial class FactFlow
             }
         }
 
-        return step.Node is NewExpression creation && Named(state.Results.GetValueOrDefault(creation)) is { } built
-            && holders.Objects.Keeps(creation) && ObjectMembers.BuildsPrivate(creation)
+        return step.Kind == FlowStepKind.Evaluate && step.Node is NewExpression creation && Named(state.Results.GetValueOrDefault(creation)) is { } built
+            && holders.Objects.Keeps(creation) && ObjectMembers.BuildsPrivate(flowGraphs.ReceiverEscapes, creation)
             ? state with { Controlled = state.Controlled.Add(built) } : state;
+    }
+
+    private static FactState ForgetMembers(FactState state, LocalVariable local)
+    {
+        return state.Bindings.Get(local) is { } written ? Forget(state, written) : state;
     }
 
     private static Value? Named(Term? term)
@@ -74,17 +80,17 @@ internal sealed partial class FactFlow
 
     public ImmutableDictionary<LocalVariable, Value> LendingUncalled(object closure)
     {
-        return holders.Objects.LentTo(closure).ToImmutableDictionary(local => local, local => new Value(local.Type, local.Name, local.DeclarationNode!));
+        return holders.Objects.LentTo(closure).ToImmutableDictionary(local => local, local => flowGraphs.FactValues.Create(local.Type, local.Name, local.DeclarationNode!));
     }
 
     // Two names the callers always give one object share it inside as well, so a guard through either proves both.
-    public static FactState Lent(FactState entry, IReadOnlyList<ImmutableDictionary<LocalVariable, Value>> calls)
+    public FactState Lent(FactState entry, IReadOnlyList<ImmutableDictionary<LocalVariable, Value>> calls)
     {
         var given = new List<(LocalVariable Local, Value Value)>();
         foreach(var local in calls[0].Keys.Where(local => calls.All(call => call.ContainsKey(local))))
         {
             var same = given.Find(other => calls.All(call => ReferenceEquals(call[local], call[other.Local])));
-            var value = same.Value ?? FactReading.Fresh(ref entry, local.Type, local.Name, calls[0][local].Node);
+            var value = same.Value ?? reading.Fresh(ref entry, local.Type, local.Name, calls[0][local].Node);
             given.Add((local, value));
             entry = entry with { Bindings = entry.Bindings.Set(local, value), Controlled = entry.Controlled.Add(value) };
         }
@@ -110,7 +116,8 @@ internal sealed partial class FactFlow
             }
         }
 
-        var lost = joined.Bindings.Order.Where(holder => IsObjectState(holder) && !controlled.Contains(((MemberHolder)holder).Receiver)).ToList();
+        var lost = joined.Bindings.Order.Where(holder => holder is MemberHolder { Receiver: var owner } && IsObjectState(holder)
+            && Requirement.Unrefined(owner.Type) is not StructType && !controlled.Contains(owner)).ToList();
         return joined with { Controlled = controlled, Bindings = lost.Count == 0 ? joined.Bindings : joined.Bindings.Remove(lost) };
     }
 

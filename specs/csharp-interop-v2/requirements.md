@@ -220,10 +220,21 @@ The scope is the C# transpiler backend's interop pipeline (`PackageResolver`, `A
 #### Proof Code
 
 ```mist
+using Standard;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 
 namespace CSharpInteropV2;
+
+public sealed class Bucket : System.Collections.Generic.List<int>
+{
+    public Bucket(int capacity) : base(capacity)
+    {
+    }
+}
 
 public class Program
 {
@@ -235,7 +246,8 @@ public class Program
         // PROOF: JsonConvert.SerializeObject(int[]) resolves from Newtonsoft.Json,
         //        which is only available if the [packages] entry was restored AND
         //        its assemblies were passed to the AssemblyTypeProvider.
-        var json = Newtonsoft.Json.JsonConvert.SerializeObject(new int[] { 1, 2, 3 });
+        int[] data = [1, 2, 3];
+        var json = Newtonsoft.Json.JsonConvert.SerializeObject(data);
         Console.WriteLine($"json={json}");
 
         // PROOF: Framework reference resolution makes Microsoft.AspNetCore.App types
@@ -259,14 +271,74 @@ public class Program
         //        GetBytes also exposes Span<T>/ReadOnlySpan<T> overloads, which under
         //        Option A are also projected (ref structs are projected, not hidden); the
         //        string overload still resolves correctly alongside them.
-        var encoded = Encoding.UTF8.GetBytes("Hi");
+        var encoded = Encoding.UTF8?.GetBytes("Hi") ?? new byte[0];
         Console.WriteLine($"encodedLength={encoded.Length}");
 
         // PROOF: The supported decode overload GetString(byte[]) is also preserved.
-        var decoded = Encoding.UTF8.GetString(encoded);
+        var decoded = Encoding.UTF8?.GetString(encoded);
         Console.WriteLine($"decoded={decoded}");
 
+        // PROOF: Overload resolution selects the correct overload when multiple candidates
+        //        share the same arity but differ in parameter types. Path.GetFileName has
+        //        GetFileName(ReadOnlySpan<char>) listed BEFORE GetFileName(String) in the
+        //        member scope — without argument-type-based applicability filtering, the
+        //        wrong overload (ReadOnlySpan<char>) would be selected for a string argument.
+        var filePath = "/usr/local/bin/mist.exe";
+        var fileName = Path.GetFileName(filePath);
+        Console.WriteLine($"fileName={fileName}");
+        var fileExt = Path.GetExtension(filePath);
+        Console.WriteLine($"fileExt={fileExt}");
+
+        // PROOF: Extension methods from NuGet packages resolve on non-generic class receivers.
+        // DbContextOptionsBuilder is a class; UseNpgsql is an extension method in namespace
+        // Microsoft.EntityFrameworkCore from the Npgsql.EntityFrameworkCore.PostgreSQL package.
+        // This exercises the structural equality fix in ExtensionRegistry.IsApplicable —
+        // without it, the projected receiver type (disconnected shell) would not match the
+        // cached type instance resolved during Pass 2, producing the historical code MIST_UNDEFINED_MEMBER.
+        DemoEfCoreExtensions();
+        DemoCollections();
+
         Console.WriteLine("--- C# Interop V2 Done ---");
+    }
+
+    private static int Position(ref int reads)
+    {
+        reads++;
+        return 0;
+    }
+
+    private static void DemoCollections()
+    {
+        var bucket = new Bucket(3);
+        bucket.Add(7);
+        int reads = 0;
+        int[] numbers = [8];
+        _ = numbers[Position(ref reads)];
+        Console.WriteLine($"bucket capacity={bucket.Capacity}, count={bucket.Count}, index calls={reads}");
+
+        var text = new StringBuilder("123");
+        text.Length = 2;
+        text[0] = 'A';
+        Console.WriteLine($"builder length={text.Length}, chars={text[0]}{text[1]}");
+
+        var entries = new Dictionary<string, int>();
+        entries.Add("first", 2);
+        int[3] scores = [entries["first"], 5, 7];
+        Console.WriteLine($"scores first={scores.First()}, count={scores.Count()}, empty={Enumerable.Empty<int>().Count()}");
+
+        var minimum = 4;
+        var maximum = 7;
+        var above = Queryable.AsQueryable<int>(scores).Where(n => n > minimum);
+        var between = Queryable.AsQueryable<int>(scores).Where(n => n > minimum).Where(m => m < maximum);
+        var query = between.ToString();
+        Console.WriteLine($"filters one={above.Count()}, two={between.Count()}, quoted={query.Contains("Where(n => ") && query.Contains("Where(m => ")}");
+    }
+
+    public static void DemoEfCoreExtensions()
+    {
+        var builder = new DbContextOptionsBuilder();
+        builder.UseNpgsql("Host=localhost;Database=demo");
+        Console.WriteLine($"efConfigured={builder.IsConfigured}");
     }
 
     public static void Main()
@@ -286,6 +358,13 @@ streamLength=2
 canRead=True
 encodedLength=2
 decoded=Hi
+fileName=mist.exe
+fileExt=.exe
+efConfigured=True
+bucket capacity=3, count=1, index calls=1
+builder length=2, chars=A2
+scores first=2, count=3, empty=0
+filters one=2, two=1, quoted=True
 --- C# Interop V2 Done ---
 ```
 

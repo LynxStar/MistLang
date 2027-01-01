@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Statements;
@@ -15,9 +14,7 @@ public sealed class RefLocalInitializerBindingTests
     public void ARefLocalWithoutAnInitializerIsRefusedOnceAndItsUsesAreNotBlamed(string written)
     {
         var f = new BindingFragments();
-        OwnershipSpecifierNode specifier = written == "ref" ? new RefSpecifierOwnershipSpecifierNode() : new ReadonlyRefSpecifierOwnershipSpecifierNode();
-
-        var local = Bind(f, specifier);
+        var local = Bind(f, $"{written} Int32 r;");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0374", diagnostic.Number.Value);
@@ -31,20 +28,15 @@ public sealed class RefLocalInitializerBindingTests
     {
         var f = new BindingFragments();
 
-        var local = Bind(f, specifier: null);
+        var local = Bind(f, "Int32 r;");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.False(local.IsFailed);
     }
 
-    private static LocalVariable Bind(BindingFragments f, OwnershipSpecifierNode? specifier)
+    private static LocalVariable Bind(BindingFragments f, string text)
     {
-        var declaration = BindingFragments.At<UninitializedVariableDeclarationNode>();
-        declaration.OwnershipSpecifier = specifier;
-        declaration.Type = BindingFragments.TypeName("Int32");
-        declaration.Name = BindingFragments.Token("r");
-        var statement = new UninitializedVariableStatementStatementNode { UninitializedVariable = declaration };
-
+        var statement = ParsedSyntax.Statement(text);
         return Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(statement, f.Binding, f.Builder)).Local;
     }
 }

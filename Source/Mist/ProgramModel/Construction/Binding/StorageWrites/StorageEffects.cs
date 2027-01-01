@@ -72,7 +72,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
                     break;
 
                 case IndexExpression { Indexer: { } indexer } index when Reads(index, written, alsoRead):
-                    Member(indexer, StorageAccess.Read, index.Receiver.Type, [index.Index.Type], into);
+                    Member(indexer, StorageAccess.Read, index.Receiver.Type, [.. index.Arguments.Select(argument => argument.Type)], into);
                     break;
 
                 case ExtensionPropertyAccessExpression extension when Reads(extension, written, alsoRead):
@@ -136,7 +136,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
                 break;
 
             case IndexExpression { Indexer: { } indexer } index:
-                Member(indexer, StorageAccess.Write, index.Receiver.Type, [index.Index.Type, value], into);
+                Member(indexer, StorageAccess.Write, index.Receiver.Type, [.. index.Arguments.Select(argument => argument.Type), value], into);
                 break;
 
             case IndexExpression element:
@@ -206,7 +206,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
         into.Edges.Add(new StorageEdge(property, side, closing));
     }
 
-    private static TypeSubstitution? BlockClosing(ExtensionBlock block, IMistType receiverType)
+    private TypeSubstitution? BlockClosing(ExtensionBlock block, IMistType receiverType)
     {
         if(block.TypeParametersList.Count == 0)
         {
@@ -214,7 +214,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
         }
 
         return block.ResolvedReceiverType is { } declared
-            && TypeArgumentInference.Unify(declared, receiverType, block.TypeParametersList) is { } arguments
+            && TypeArgumentInference.Unify(declared, receiverType, block.TypeParametersList, interner.Emitted) is { } arguments
                 ? TypeSubstitution.ForParameters(block.TypeParametersList, arguments)
                 : null;
     }

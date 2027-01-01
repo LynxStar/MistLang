@@ -1,10 +1,9 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 using Sources = System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.FunctionValueUses.Callable>;
 
 namespace Mist.ProgramAnalysis;
@@ -20,14 +19,8 @@ internal sealed partial class FunctionValueUses
 
     private static int? Position(MemberAccessExpression access)
     {
-        if(access.Member is not FieldResult field)
-        {
-            return null;
-        }
-
-        var type = TupleOf(access.Receiver);
-        var named = type as NamedTupleType;
-        return (named?.Underlying ?? type as TupleType)?.DeclaredIndex(field.Field, named?.ElementNames);
+        return SourcePlace.Of(access).Field is { } field && TupleOf(access.Receiver) is { } tuple
+            ? SourcePlace.TupleField(tuple, field)?.Index : null;
     }
 
     private static ITupleType? TupleOf(Expression receiver)
@@ -70,10 +63,10 @@ internal sealed partial class FunctionValueUses
             return null;
         }
 
-        return Operands.Unwrapped(target) switch
+        return SourcePlace.Of(Operands.Unwrapped(target)) switch
         {
-            LocalReferenceExpression local => Targets(state, local.Local),
-            MemberAccessExpression access when Position(access) is { } position && Locations(state, access.Receiver) is { } parents
+            { Local: { } local } => Targets(state, local),
+            { Site: MemberAccessExpression access } when Position(access) is { } position && Locations(state, access.Receiver) is { } parents
                 => parents.Select(parent => (object)new ElementSlot(parent, position, TupleOf(access.Receiver)!.ElementTypes.Count)).ToImmutableHashSet(),
             _ => null,
         };
@@ -160,14 +153,14 @@ internal sealed partial class FunctionValueUses
     private State Exchange(State state, Expression exchange, bool report)
     {
         var result = state;
-        foreach(var (target, value) in Exchanges.Stores(exchange))
+        foreach(var (target, value) in SourceWrite.ExchangePairs(exchange))
         {
             var sources = exchange is SwapExpression && Locations(state, value) is { } slots
                 ? ReadLocations(state, slots) : ValueOf(state, value);
             result = Assign(result, target, sources, report);
         }
 
-        if(exchange is ReplaceExpression replace && Locations(state, replace.Slot) is { } original)
+        if(exchange is ReplaceExpression replace && Locations(state, SourceWrite.Of(replace).Target) is { } original)
         {
             result = Remember(result, exchange, ReadLocations(state, original));
         }

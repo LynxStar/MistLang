@@ -1,32 +1,28 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-public class KeyValueStore<K, V>
+internal class StoreExample
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private K key;
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private V value;
-
-    public KeyValueStore(K key, V value)
+    public static string Describe()
     {
-        MistǀReceiver<K>.Rebind(ref this.key, key);
-        MistǀReceiver<V>.Rebind(ref this.value, value);
+        return new KeyValueStore_Of_String_And_Int32("age", 30).Describe();
     }
+}
 
-    public K GetKey()
+#nullable enable annotations
+namespace Snippet;
+public class KeyValueStore_Of_String_And_Int32
+{
+    private string key;
+    private int value;
+    public KeyValueStore_Of_String_And_Int32(string key, int value)
     {
-        return this.key;
+        this.key = key;
+        this.value = value;
     }
-
-    public V GetValue()
-    {
-        return this.value;
-    }
-
     public string Describe()
     {
-        return $"{MistInvariant.Text(this.key)} => {MistInvariant.Text(this.value)}";
+        string t1 = this.key;
+        string t3 = MistText.Format(this.value);
+        return ((t1 + " => ") + t3);
     }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -32,7 +33,7 @@ public sealed class MistAssembly(
     /// and <see cref="Synthetic"/> singletons are never written.
     /// </para>
     /// </summary>
-    internal List<Method> EntryPoints { get; } = [];
+    internal Collection<Method> EntryPoints { get; } = new(Storage<Method>(kind));
 
     IReadOnlyList<IMethod> IAssembly.EntryPoints => EntryPoints;
 
@@ -43,7 +44,7 @@ public sealed class MistAssembly(
     /// <summary>
     /// In processing order.
     /// </summary>
-    internal List<CompilationUnit> CompilationUnits { get; } = [];
+    internal Collection<CompilationUnit> CompilationUnits { get; } = new(Storage<CompilationUnit>(kind));
 
     IReadOnlyList<CompilationUnit> IAssembly.CompilationUnits => CompilationUnits;
 
@@ -56,10 +57,19 @@ public sealed class MistAssembly(
     /// registration and narrowed once to the names that are namespaces, before any type is resolved.
     /// </para>
     /// </summary>
-    public ImmutableArray<string> GlobalUsings { get; internal set; } = globalUsings.IsDefault
-        ? ImmutableArray<string>.Empty
-        : globalUsings
-        ;
+    public ImmutableArray<string> GlobalUsings
+    {
+        get;
+        internal set
+        {
+            if(!HasMistSource)
+            {
+                throw new InvalidOperationException("Only source assemblies have global usings.");
+            }
+
+            field = value;
+        }
+    } = globalUsings.IsDefault ? [] : globalUsings;
 
     IReadOnlyList<string> IAssembly.GlobalUsings => GlobalUsings;
 
@@ -86,10 +96,17 @@ public sealed class MistAssembly(
     /// Whether this assembly's types have Mist declarations, and so are the compiler's to resolve
     /// members on and emit.
     /// </summary>
-    public bool HasMistSource => Kind is
-        MistAssemblyKind.Self or
-        MistAssemblyKind.Reference or
-        MistAssemblyKind.Standard;
+    public bool HasMistSource => IsSource(Kind);
+
+    private static bool IsSource(MistAssemblyKind kind)
+    {
+        return kind is MistAssemblyKind.Self or MistAssemblyKind.Reference or MistAssemblyKind.Standard;
+    }
+
+    private static IList<T> Storage<T>(MistAssemblyKind kind)
+    {
+        return IsSource(kind) ? new List<T>() : ImmutableArray<T>.Empty;
+    }
 
     public override string ToString()
     {

@@ -6,7 +6,6 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -149,7 +148,7 @@ internal static class FlagsBinder
 
     internal static EnumType? Compared(RelationalNode operand, BindingContext ctx, BuilderContext context)
     {
-        return Compared(Trial(() => OperatorBinder.BindRelational(operand, ctx, context, out _), ctx, context).Bound, context);
+        return Compared(ctx.Attempt(context, (child, builder) => OperatorBinder.BindRelational(operand, child, builder, out _), nestedScope: true).Bound, context);
     }
 
     internal static string? Comparison(IMistType type, BuilderContext context)
@@ -180,7 +179,7 @@ internal static class FlagsBinder
             return false;
         }
 
-        var (bound, failed) = Trial(() => ContextualExpressionTrials.BindAgainst(new UnboundContextualExpression(expression), null, ctx, context), ctx, context);
+        var (bound, failed) = AsArray(expression, ctx, context);
 
         return failed && MayCombine(bound, context);
     }
@@ -190,7 +189,6 @@ internal static class FlagsBinder
     /// literals that could be flags values left to each candidate's slot. A second choice that finds nothing
     /// leaves the first one's answer standing, so its error stays the call's. Selection accepts a lambda for its
     /// result's type alone, so a candidate whose array refuses what the lambda lists is not one that can be called.
-    /// Nor is one that would construct a primitive from such a literal, which selection accepts for want of a constructor.
     /// </summary>
     internal static (IReadOnlyList<Expression> Arguments, OverloadChoice<T> Choice) Choose<T>(
         IReadOnlyList<Expression> arguments, ArgumentListNode? written, BindingContext ctx, BuilderContext context,
@@ -199,7 +197,7 @@ internal static class FlagsBinder
     {
         var (first, wanted) = ctx.Flags.Withhold(() => select(arguments));
 
-        if(written is null || (Answers(first, arguments, context) && !(wanted && CannotBeCalled(first, arguments, ctx, context))) || !(wanted || arguments.Any(argument => MayCombine(argument, context))))
+        if(written is null || (Answers(first, arguments, context) && !(wanted && MisfitsLambda(first, arguments, ctx, context))) || !(wanted || arguments.Any(argument => MayCombine(argument, context))))
         {
             return (arguments, first);
         }
@@ -260,7 +258,7 @@ internal static class FlagsBinder
             return null;
         }
 
-        var (natural, failed) = Trial(() => ExpressionBinder.BindExpression(written, ctx, context), ctx, context);
+        var (natural, failed) = ctx.Attempt(context, (child, builder) => ExpressionBinder.BindExpression(written, child, builder), nestedScope: true);
 
         if(!MayCombine(natural, context) || (!failed && select(natural) is { } first && Answers(first, [natural], context)))
         {
@@ -275,7 +273,7 @@ internal static class FlagsBinder
 
         var open = new UnboundContextualExpression(written);
 
-        return select(open) is { Selected: { } } second && Slot(second, 0, 1, context) is var slot && Target(slot, context) is not null
+        return select(open) is { Selected: { } } second && second.Form.Arguments[0].Target is var slot && Target(slot, context) is not null
             ? ContextualExpressionTrials.BindAgainst(open, slot, ctx, context)
             : null;
     }
@@ -302,19 +300,13 @@ internal static class FlagsBinder
     {
         return choice.Selected is not null && ctx.Flags.Withhold(() => arguments.Where((argument, i) => argument is UnboundLambdaExpression lambda
             && HoldsForeignElement(
-                Trial(() => LambdaTrials.BindAgainst(lambda, Slot(choice, i, arguments.Count, context), ctx, context), ctx, context).Bound,
+                LambdaTrials.TryAgainst(lambda, choice.Form.Arguments[i].Target, ctx, context).Bound,
                 inSecondChoice: true, context.ProgramModel.TypeInterner)).Any()).Result;
     }
 
-    private static bool CannotBeCalled<T>(OverloadChoice<T> choice, IReadOnlyList<Expression> arguments, BindingContext ctx, BuilderContext context)
-        where T : class, IOverload
+    private static BindingAttempt<Expression> AsArray(ExpressionNode expression, BindingContext ctx, BuilderContext context)
     {
-        return MisfitsLambda(choice, arguments, ctx, context) || (choice.Selected is not null && arguments.Where((argument, i) =>
-            argument is UnboundContextualExpression { Syntax: var written }
-            && ArgumentBinder.TargetTypedArguments(written) is { } given
-            && EmittedType.IsPrimitive(Slot(choice, i, arguments.Count, context))
-            && given.GetAllExpressions().Any(expression => IsLiteral(expression)
-                && MayCombine(Trial(() => ContextualExpressionTrials.BindAgainst(new(expression), null, ctx, context), ctx, context).Bound, context))).Any());
+        return ctx.Attempt(context, (child, builder) => ContextualExpressionTrials.BindAgainst(new(expression), null, child, builder), nestedScope: true);
     }
 
     private static bool Answers<T>(OverloadChoice<T> choice, IReadOnlyList<Expression> arguments, BuilderContext context)
@@ -322,18 +314,7 @@ internal static class FlagsBinder
     {
         return choice.Ambiguous.Count > 0
             || (choice.Selected is not null && !arguments.Where((argument, i) =>
-                MayCombine(argument, context) && Target(Slot(choice, i, arguments.Count, context), context) is not null).Any());
-    }
-
-    private static IMistType Slot<T>(OverloadChoice<T> choice, int index, int count, BuilderContext context)
-        where T : class, IOverload
-    {
-        var interner = context.ProgramModel.TypeInterner;
-        var parameters = ValuePack.Expand(choice.Selected!.ParametersList, choice.Substitution, interner);
-        var parameter = parameters[ValuePack.SlotOf(parameters, count, index)];
-
-        return choice.Substitution.Apply(
-            count != parameters.Count && ValuePack.ElementOf(parameter) is { } element ? element : parameter.Type, interner);
+                MayCombine(argument, context) && Target(choice.Form.Arguments[i].Target, context) is not null).Any());
     }
 
     private static bool MayCombine(Expression value, BuilderContext context)
@@ -382,24 +363,5 @@ internal static class FlagsBinder
             ErrorExpression failed => failed.Children,
             _ => [],
         };
-    }
-
-    internal static (T Bound, bool Failed) Trial<T>(Func<T> bind, BindingContext ctx, BuilderContext context)
-    {
-        T bound = default!;
-        var enclosing = ctx.Scope;
-        ctx.Scope = new BodyScope(enclosing);
-
-        try
-        {
-            var withheld = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(bind));
-            withheld.Discard();
-
-            return (bound, withheld.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        }
-        finally
-        {
-            ctx.Scope = enclosing;
-        }
     }
 }

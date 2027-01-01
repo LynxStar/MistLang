@@ -1,0 +1,5 @@
+namespace Enums;
+
+public enum Code : long { default Ok = 200, Missing = 404 }
+public enum Mode { Off, default On, Paused }
+public enum Quality : string { default Okay = "ok", Poor = "bad" }

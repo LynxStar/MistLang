@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -11,7 +12,7 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class CloneConversionRefusals
 {
-    public static readonly IReadOnlyDictionary<CastOperator, ConversionRefusal> None = new Dictionary<CastOperator, ConversionRefusal>();
+    public static readonly IReadOnlyDictionary<CastOperator, ConversionRefusal> None = ImmutableDictionary<CastOperator, ConversionRefusal>.Empty;
 
     public static IReadOnlyDictionary<CastOperator, ConversionRefusal> Judge(
         IEnumerable<SourceRoot> conversions, Func<SourceRoot, IEnumerable<Diagnostic>> analyze)

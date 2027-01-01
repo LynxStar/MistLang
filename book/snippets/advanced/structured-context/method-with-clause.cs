@@ -1,62 +1,45 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Service
-{
-    public static string Describe()
-    {
-        var name = (string)MistContext.Peek<string>();
-        var count = (int)MistContext.Peek<int>();
-        return System.FormattableString.Invariant($"name={name}, count={count}");
-    }
-
-    public Service()
-    {
-    }
-
-    public static Service __CreateDefault()
-    {
-        return new Service();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
+        string name = "alpha";
+        string t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = name;
+        try
         {
-            var name = "alpha";
-            MistContext.Push<string>(name);
+            int count = 5;
+            int t2 = MistContext.slot1.Value;
+            MistContext.slot1.Value = count;
             try
             {
-                {
-                    var count = 5;
-                    MistContext.Push<int>(count);
-                    try
-                    {
-                        string result = Service.Describe();
-                        System.Console.WriteLine(result);
-                    }
-                    finally
-                    {
-                        MistContext.Pop<int>();
-                    }
-                }
+                string result = Service.Describe();
+                Console.WriteLine(result);
             }
             finally
             {
-                MistContext.Pop<string>();
+                MistContext.slot1.Value = t2;
             }
         }
+        finally
+        {
+            MistContext.slot0.Value = t1;
+        }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Service
+{
+    public static string Describe()
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        string name = MistContext.slot0.Value;
+        int count = MistContext.slot1.Value;
+        string t1 = name;
+        string t2 = MistText.Format(count);
+        return ((("name=" + t1) + ", count=") + t2);
     }
 }

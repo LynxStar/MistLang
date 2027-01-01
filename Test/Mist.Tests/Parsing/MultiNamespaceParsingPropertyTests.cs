@@ -5,30 +5,19 @@ using FsCheck;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
 using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class MultiNamespaceParsingPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static ParseResult ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        return Parser.Parse(tokens, bag);
-    }
-
     [Property(Arbitrary = new[] { typeof(MistMultiNamespaceGenerator) }, MaxTest = 100)]
     public bool MultiNamespaceSource_ParsesWithoutErrors(
         MultiNamespaceSource input)
     {
-        var result = ParseSource(input.Source);
+        var result = ParsedSyntax.ParseFile(input.Source, "test.mist").Result;
 
         if(result.Root is not CompilationUnitNode)
         {
@@ -46,7 +35,7 @@ public class MultiNamespaceParsingPropertyTests
     public bool MixedNamespaces_ParsesWithoutErrors(
         MixedNamespaceSource input)
     {
-        var result = ParseSource(input.Source);
+        var result = ParsedSyntax.ParseFile(input.Source, "test.mist").Result;
 
         if(result.Root is not CompilationUnitNode)
         {
@@ -64,7 +53,7 @@ public class MultiNamespaceParsingPropertyTests
     public bool ParsedItems_AreValidTopLevelItems(
         MultiNamespaceSource input)
     {
-        var result = ParseSource(input.Source);
+        var result = ParsedSyntax.ParseFile(input.Source, "test.mist").Result;
 
         if(result.Root is not CompilationUnitNode cu)
         {
@@ -85,7 +74,7 @@ public class MultiNamespaceParsingPropertyTests
     [Fact]
     public void EmptySource_ParsesWithoutErrors()
     {
-        var result = ParseSource("");
+        var result = ParsedSyntax.ParseFile("", "test.mist").Result;
         Assert.NotNull(result);
         Assert.NotNull(result.Root);
         _ = Assert.IsType<CompilationUnitNode>(result.Root);
@@ -96,25 +85,12 @@ public class MultiNamespaceParsingPropertyTests
         Assert.Empty(cu.Usings);
     }
 
-    [Fact]
-    public void SingleFileScopedNamespace_ParsesCorrectly()
+    [Theory]
+    [InlineData("namespace MyApp;\nclass Program { }")]
+    [InlineData("namespace MyApp {\n    class Program { }\n}")]
+    public void SingleNamespace_ParsesCorrectly(string source)
     {
-        var source = "namespace MyApp;\nclass Program { }";
-        var result = ParseSource(source);
-
-        Assert.NotNull(result.Root);
-        _ = Assert.IsType<CompilationUnitNode>(result.Root);
-        Assert.Empty(result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var cu = (CompilationUnitNode)result.Root;
-        Assert.True(cu.Items.Length >= 1);
-    }
-
-    [Fact]
-    public void SingleBlockNamespace_ParsesCorrectly()
-    {
-        var source = "namespace MyApp {\n    class Program { }\n}";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.NotNull(result.Root);
         _ = Assert.IsType<CompilationUnitNode>(result.Root);
@@ -137,7 +113,7 @@ namespace Second {
 
 class C { }
 ";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.NotNull(result.Root);
         _ = Assert.IsType<CompilationUnitNode>(result.Root);
@@ -158,7 +134,7 @@ class C { }
     public void TypesOnly_ParsesCorrectly()
     {
         var source = "class A { }\nstruct B { }\nabstract IC { }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.NotNull(result.Root);
         _ = Assert.IsType<CompilationUnitNode>(result.Root);

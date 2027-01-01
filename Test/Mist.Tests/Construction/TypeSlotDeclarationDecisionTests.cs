@@ -21,14 +21,21 @@ public sealed class TypeSlotDeclarationDecisionTests
     {
         var shape = Shape();
         var builder = Builder();
+        var declaration = ParsedSyntax.Parse($$"""
+            abstract Shape {
+                type Converted{{TypeParameters(firstArity)}};
+                type Converted{{TypeParameters(secondArity)}};
+            }
+            """, MistParser.WithPositions.ParseTypeBodyDeclaration);
 
-        builder.Resolve(Slot("Converted", firstArity, offset: 10), shape);
-        builder.Resolve(Slot("Converted", secondArity, offset: 40), shape);
+        builder.Resolve(((AssociatedTypeMemberMemberDeclarationNode)declaration.Members[0]).AssociatedType, shape);
+        builder.Resolve(((AssociatedTypeMemberMemberDeclarationNode)declaration.Members[1]).AssociatedType, shape);
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0038", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(41, diagnostic.Position().Start.Column);
+        var start = diagnostic.Position().Start;
+        Assert.Equal((3, 5), (start.Line, start.Column));
         Assert.Contains("'Shape'", diagnostic.Message);
         Assert.Contains("'Converted'", diagnostic.Message);
         Assert.Equal(firstArity, Assert.Single(shape.TypeSlotsList).TypeParametersList.Count);
@@ -42,15 +49,14 @@ public sealed class TypeSlotDeclarationDecisionTests
     public void ModifiersOnASlotAreRefusedOnceAndTheSlotIsStillDeclared(string written)
     {
         var shape = Shape();
-        var slot = Slot("Item", 0, offset: 30);
-        slot.Modifiers = [.. written.Split(' ').Select(Modifier)];
+        var slot = ParsedSyntax.Parse($"{written} type Item;", MistParser.WithPositions.ParseAssociatedTypeSlotDeclaration);
 
         Builder().Resolve(slot, shape);
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0039", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(31, diagnostic.Position().Start.Column);
+        Assert.Equal(1, diagnostic.Position().Start.Column);
         Assert.Equal("Item", Assert.Single(shape.TypeSlotsList).Name);
     }
 
@@ -60,9 +66,9 @@ public sealed class TypeSlotDeclarationDecisionTests
         var shape = Shape();
         var builder = Builder();
 
-        builder.Resolve(Slot("Item", 0, offset: 10), shape);
-        builder.Resolve(Slot("Items", 0, offset: 20), shape);
-        builder.Resolve(Slot("Converted", 1, offset: 30), shape);
+        builder.Resolve(Slot("type Item;"), shape);
+        builder.Resolve(Slot("type Items;"), shape);
+        builder.Resolve(Slot("type Converted<T0>;"), shape);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal(["Item", "Items", "Converted<>"], shape.TypeSlotsList.Select(slot => slot.Name));
@@ -78,29 +84,13 @@ public sealed class TypeSlotDeclarationDecisionTests
         return new AbstractType("Shape", "Probe", f.Types, null, null);
     }
 
-    private static AssociatedTypeSlotDeclarationNode Slot(string name, int arity, int offset)
+    private static AssociatedTypeSlotDeclarationNode Slot(string text)
     {
-        var slot = BindingFragments.At<AssociatedTypeSlotDeclarationNode>(offset);
-        slot.Name = BindingFragments.Token(name);
-        if(arity > 0)
-        {
-            var parameters = Enumerable.Range(0, arity)
-                .Select(i => new RegularTypeParameterTypeParameterNode { Name = BindingFragments.Token($"T{i}") })
-                .ToList();
-            slot.TypeParams = new TypeParameterListNode { TypeParameter = parameters[0], TypeParameters = [.. parameters.Skip(1)] };
-        }
-
-        return slot;
+        return ParsedSyntax.Parse(text, MistParser.WithPositions.ParseAssociatedTypeSlotDeclaration);
     }
 
-    private static ModifierNode Modifier(string written)
+    private static string TypeParameters(int arity)
     {
-        return written switch
-        {
-            "public" => new PublicModifierModifierNode(),
-            "private" => new PrivateModifierModifierNode(),
-            "static" => new StaticModifierModifierNode(),
-            _ => throw new ArgumentException("Unknown modifier", nameof(written)),
-        };
+        return arity == 0 ? "" : $"<{string.Join(", ", Enumerable.Range(0, arity).Select(i => $"T{i}"))}>";
     }
 }

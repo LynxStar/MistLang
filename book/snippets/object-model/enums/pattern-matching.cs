@@ -1,29 +1,19 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Direction d = Direction.North;
-        bool isNorth = (d == Direction.North);
-        bool isSouth = (d == Direction.South);
-        System.Console.WriteLine($"d is Direction.North = {isNorth}");
-        System.Console.WriteLine($"d is Direction.South = {isSouth}");
+        bool isNorth = object.Equals(d, Direction.North);
+        bool isSouth = object.Equals(d, Direction.South);
+        Console.WriteLine(("d is Direction.North = " + MistText.Format(isNorth)));
+        Console.WriteLine(("d is Direction.South = " + MistText.Format(isSouth)));
         Color c = Color.Green;
-        bool isGreen = (c == Color.Green);
-        bool isRed = (c == Color.Red);
-        System.Console.WriteLine($"c is Color.Green = {isGreen}");
-        System.Console.WriteLine($"c is Color.Red = {isRed}");
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        bool isGreen = object.Equals(c, Color.Green);
+        bool isRed = object.Equals(c, Color.Red);
+        Console.WriteLine(("c is Color.Green = " + MistText.Format(isGreen)));
+        Console.WriteLine(("c is Color.Red = " + MistText.Format(isRed)));
     }
 }

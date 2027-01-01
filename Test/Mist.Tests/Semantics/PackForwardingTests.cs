@@ -1,110 +1,135 @@
-using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 3: where a spread of an open value pack is admitted (variadics Requirements 12.7, 12.8). The
-// destination must take the same pack for every instantiation, and the binder's answer is the argument
-// it leaves in the model: the spread itself where a value pack parameter absorbs it, and a refusal
-// everywhere the destination's shape is fixed or its own pack is constrained beyond the forwarded one.
-[Trait("Tier", "3")]
-public sealed class PackForwardingTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class PackForwardingTests
 {
-    public PackForwardingTests()
-        : base("MistPackForwarding_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Boxed<params TArgs>
-        {
-            public Boxed(params TArgs values) { }
-            public int Apply(params TArgs args) { return TArgs.Length; }
-        }
-
-        public abstract INamed { string Name(); }
-
-        public class Sinks
-        {
-            public static int Named<params TArgs>(params TArgs args) where TArgs : INamed { return TArgs.Length; }
-            public static int Zeroed<params TArgs>(params TArgs args) where TArgs : default { return TArgs.Length; }
-            public static int Count<params TArgs>(params TArgs args) { return TArgs.Length; }
-            public static int Tagged<params TArgs>(string tag, params TArgs args) { return TArgs.Length; }
-            public static int Lead<params TRest>(int first, params TRest rest) { return first; }
-            public static int Sum3(int a, int b, int c) { return a + b + c; }
-            public static int One(int x) { return x; }
-            public static int All(params int[] xs) { return 0; }
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
-    private const string OnePack = "<params TArgs>(params TArgs args)";
-
     [Theory]
-    [InlineData(OnePack, "Sinks.Count(args...)")]
-    [InlineData(OnePack, "Sinks.Count<[TArgs...]>(args...)")]
-    [InlineData(OnePack, "Sinks.Tagged(\"t\", args...)")]
-    [InlineData("<params TArgs>(Boxed<TArgs...> b, params TArgs args)", "b.Apply(args...)")]
-    [InlineData("<params TArgs>(params TArgs args) where TArgs : INamed", "Sinks.Named(args...)")]
-    [InlineData("<params TArgs>(params TArgs args) where TArgs : default", "Sinks.Zeroed(args...)")]
-    public void ASpreadIntoAParameterOverTheSamePack_StaysASpreadOfThatPack(string signature, string call)
+    [InlineData("open", "Sinks.Count(args...)")]
+    [InlineData("open", "Sinks.Count<[TArgs...]>(args...)")]
+    [InlineData("open", "Sinks.Tagged(\"t\", args...)")]
+    [InlineData("same receiver pack", "b.Apply(args...)")]
+    [InlineData("named", "Sinks.Named(args...)")]
+    [InlineData("default", "Sinks.Zeroed(args...)")]
+    public void ASpreadIntoAParameterOverTheSamePack_StaysASpreadOfThatPack(string source, string call)
     {
-        var forwarder = Forwarder($"public static int Run{signature} {{ return {call}; }}");
-        var invocation = Assert.IsType<InvocationExpression>(Returned(forwarder));
+        var (f, pack) = Forwarding(source);
+        var invocation = Assert.IsType<InvocationExpression>(f.BindPostfix(call));
 
+        Assert.Empty(f.Errors());
         _ = Assert.IsType<SpreadExpression>(invocation.Arguments[^1]);
 
         var slot = Assert.IsType<TupleType>(invocation.ParameterTypes![^1]);
         var element = Assert.IsType<SpreadType>(Assert.Single(slot.ElementTypes));
-        Assert.Same(forwarder.TypeParametersList[0], element.Operand);
+        Assert.Same(pack, element.Operand);
     }
 
     [Fact]
     public void ASpreadIntoAConstructorOverTheSamePack_StaysASpread()
     {
-        var forwarder = Forwarder(
-            "public static Boxed<TArgs...> Run<params TArgs>(params TArgs args) { return new Boxed<TArgs...>(args...); }");
-        var creation = Assert.IsType<NewExpression>(Returned(forwarder));
+        var (f, _) = Forwarding("open");
+        var creation = Assert.IsType<NewExpression>(f.BindPostfix("new Boxed<TArgs...>(args...)"));
 
+        Assert.Empty(f.Errors());
         _ = Assert.IsType<SpreadExpression>(Assert.Single(creation.Arguments));
     }
 
     [Theory]
-    [InlineData(OnePack, "Sinks.Sum3(args...)")]
-    [InlineData(OnePack, "Sinks.One(args...)")]
-    [InlineData(OnePack, "Sinks.Lead(args...)")]
-    [InlineData(OnePack, "Sinks.All(args...)")]
-    [InlineData(OnePack, "Sinks.Count(1, args...)")]
-    [InlineData("<params TArgs>(Boxed<int, string> b, params TArgs args)", "b.Apply(args...)")]
-    [InlineData("<params TArgs, Type[]:TOther>(Boxed<TOther...> b, params TArgs args)", "b.Apply(args...)")]
-    [InlineData(OnePack, "Sinks.Named(args...)")]
-    [InlineData(OnePack, "Sinks.Named<[TArgs...]>(args...)")]
-    [InlineData(OnePack, "Sinks.Zeroed(args...)")]
-    [InlineData("<params TArgs>(params TArgs args) where TArgs : default", "Sinks.Named(args...)")]
-    public void ASpreadIntoAnythingElse_IsRefused(string signature, string call)
+    [InlineData("open", "Sinks.Sum3(args...)")]
+    [InlineData("open", "Sinks.One(args...)")]
+    [InlineData("open", "Sinks.Lead(args...)")]
+    [InlineData("open", "Sinks.All(args...)")]
+    [InlineData("open", "Sinks.Count(1, args...)")]
+    [InlineData("closed receiver pack", "b.Apply(args...)")]
+    [InlineData("other receiver pack", "b.Apply(args...)")]
+    [InlineData("open", "Sinks.Named(args...)")]
+    [InlineData("open", "Sinks.Named<[TArgs...]>(args...)")]
+    [InlineData("open", "Sinks.Zeroed(args...)")]
+    [InlineData("default", "Sinks.Named(args...)")]
+    public void ASpreadIntoAnythingElse_IsRefused(string source, string call)
     {
-        var diagnostics = BuildRun(
-            "", $"public class Forwarder {{ public static int Run{signature} {{ return {call}; }} }}");
+        var (f, _) = Forwarding(source);
+        _ = f.BindPostfix(call);
 
-        _ = Assert.Single(Errors(diagnostics, "MIST0415"));
+        _ = Assert.Single(f.Errors("MIST0415"));
     }
 
-    private Method Forwarder(string method)
+    private static (BindingFragments Binding, TypeParameter Pack) Forwarding(string source)
     {
-        var model = BuildModel("", $"public class Forwarder {{ {method} }}", "", out var diagnostics);
+        var f = new PackFragments();
+        var binding = f.Binding;
+        var named = new AbstractType("INamed", "Probe", binding.Types, null, null);
+        _ = CallFragments.Method(named, "Name", f.Text, isStatic: false);
+        var pack = f.Pack("TArgs", binding.Types);
+        binding.Register(pack);
+        _ = binding.Local("args", f.OpenTuple(pack));
+        var namedConstraint = new TypeConstraint(named);
+        var defaultConstraint = new KeywordConstraint(TypeParameterConstraintKind.Default);
+        if(source == "named")
+        {
+            pack.ConstraintsList.Add(namedConstraint);
+        }
+        else if(source == "default")
+        {
+            pack.ConstraintsList.Add(defaultConstraint);
+        }
 
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        var sinks = f.Class("Sinks");
+        _ = CallFragments.Method(sinks, "Sum3", f.Int, true, f.Int, f.Int, f.Int);
+        _ = CallFragments.Method(sinks, "One", f.Int, true, f.Int);
+        var all = CallFragments.Method(sinks, "All", f.Int, true, f.Types.Resolver.ConstructArray(f.Int, length: null));
+        all.ParametersList[0].IsFlattened = true;
+        Sink(f, sinks, "Count");
+        Sink(f, sinks, "Tagged", first: f.Text);
+        Sink(f, sinks, "Lead", first: f.Int);
+        Sink(f, sinks, "Named", namedConstraint);
+        Sink(f, sinks, "Zeroed", defaultConstraint);
 
-        return Assert.Single(Assert.IsType<ClassType>(model.TypesByFQN["Probe.Forwarder"]).MethodsList);
+        var box = f.Class("Boxed<>");
+        var slot = f.Pack("TArgs", box.Scope, owner: box);
+        box.TypeParametersList.Add(slot);
+        var tuple = f.OpenTuple(slot);
+        var apply = CallFragments.Method(box, "Apply", f.Int, false, tuple);
+        apply.ParametersList[0].IsFlattened = true;
+        var constructor = CallFragments.Constructor(box, tuple);
+        constructor.ParametersList[0].IsFlattened = true;
+        if(source.EndsWith("receiver pack", StringComparison.Ordinal))
+        {
+            var other = f.Pack("TOther", binding.Types);
+            IMistType[] elements = source switch
+            {
+                "same receiver pack" => [new SpreadType(pack)],
+                "other receiver pack" => [new SpreadType(other)],
+                _ => [f.Int, f.Text],
+            };
+            _ = binding.Local("b", new ConstructedType(box, [f.PackValue(slot, elements)]));
+        }
+
+        return (binding, pack);
     }
 
-    private static Expression? Returned(Method method)
+    private static void Sink(PackFragments f, ClassType owner, string name, TypeParameterConstraint? constraint = null, IMistType? first = null)
     {
-        return Assert.Single(method.Body!.Statements.OfType<ReturnStatement>()).Value;
+        var method = CallFragments.Method(owner, name, f.Int, isStatic: true);
+        var pack = f.Pack("TArgs", method.Scope!);
+        method.TypeParametersList.Add(pack);
+        if(constraint is not null)
+        {
+            pack.ConstraintsList.Add(constraint);
+        }
+
+        if(first is not null)
+        {
+            method.ParametersList.Add(new Parameter("first", first));
+        }
+
+        method.ParametersList.Add(new Parameter("args", f.OpenTuple(pack)) { IsFlattened = true });
     }
 }

@@ -35,13 +35,9 @@ internal static class DecimalOperandFacts
 
         if(operand is LocalReferenceExpression local && !OperandFacts.IsMutable(ctx, local.Local))
         {
-            for(var current = scope; current is not null; current = current.Parent)
+            foreach(var held in Held(ctx, scope, local.Local))
             {
-                if(current is BodyScope body && ctx.DecimalFacts.TryGetValue(body, out var facts)
-                    && facts.TryGetValue(local.Local, out var held))
-                {
-                    values = values.And(held);
-                }
+                values = values.And(held);
             }
         }
 
@@ -56,11 +52,22 @@ internal static class DecimalOperandFacts
         return values;
     }
 
+    public static IEnumerable<RealSet> Held(BindingContext ctx, Scope scope, LocalVariable local)
+    {
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is BodyScope body && ctx.DecimalFacts.TryGetValue((body.Identity, local), out var held))
+            {
+                yield return held;
+            }
+        }
+    }
+
     public static void Declared(BindingContext ctx, BodyScope scope, LocalVariable local, Expression? initializer)
     {
         if(initializer is not null && RealRequirement.KindOf(local.Type) == RealKind.Decimal && !OperandFacts.IsMutable(ctx, local))
         {
-            Facts(ctx, scope)[local] = For(ctx, scope, initializer);
+            ctx.DecimalFacts.Set((scope.Identity, local), For(ctx, scope, initializer));
         }
     }
 
@@ -73,19 +80,8 @@ internal static class DecimalOperandFacts
             return;
         }
 
-        var facts = Facts(ctx, scope);
+        var facts = ctx.DecimalFacts;
         var values = holds ? narrowed : narrowed.Not();
-        facts[local] = facts.TryGetValue(local, out var existing) ? existing.And(values) : values;
-    }
-
-    private static Dictionary<LocalVariable, RealSet> Facts(BindingContext ctx, BodyScope scope)
-    {
-        if(!ctx.DecimalFacts.TryGetValue(scope, out var facts))
-        {
-            facts = new Dictionary<LocalVariable, RealSet>(ReferenceEqualityComparer.Instance);
-            ctx.DecimalFacts[scope] = facts;
-        }
-
-        return facts;
+        facts.Set((scope.Identity, local), facts.TryGetValue((scope.Identity, local), out var existing) ? existing.And(values) : values);
     }
 }

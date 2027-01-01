@@ -1,32 +1,31 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-internal class IntFactory<T>
-    where T : Mist.Emission.CSharp.__IConstruct_int<T>
+internal class Program
 {
-    private readonly System.Func<int, T> __construct_T_0;
-
-    public T Create(int value)
+    public static void Main()
     {
-        return __construct_T_0(value);
+        Console.WriteLine(MistText.Format(((object)new IntFactory_Of_Snippet_Counter().Create(3).Value)));
     }
+}
 
-    public IntFactory() : this(default(Mist.Emission.CSharp.__DefaultInit), (__arg0_0) => T.__New(__arg0_0))
+#nullable enable annotations
+namespace Snippet;
+internal class Counter
+{
+    public int Value;
+    public Counter(int value)
     {
+        this.Value = value;
     }
+}
 
-    public IntFactory(System.Func<int, T> __construct_T_0) : this(default(Mist.Emission.CSharp.__DefaultInit), __construct_T_0)
+#nullable enable annotations
+namespace Snippet;
+internal class IntFactory_Of_Snippet_Counter
+{
+    public Counter Create(int value)
     {
-    }
-
-    protected IntFactory(Mist.Emission.CSharp.__DefaultInit marker, System.Func<int, T> __construct_T_0)
-    {
-        this.__construct_T_0 = __construct_T_0;
-    }
-
-    public static IntFactory<T> __CreateDefault(System.Func<int, T> __construct_T_0)
-    {
-        return new IntFactory<T>(default(Mist.Emission.CSharp.__DefaultInit), __construct_T_0);
+        return new Counter(value);
     }
 }

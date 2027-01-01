@@ -1,47 +1,42 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace ResultDispositionExample;
-
 public class Program
 {
-    public static ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String Save(string name)
+    public static ResultʹOwnedʹUnrestricted_Of_Void_And_String Save(string name)
     {
-        if (name == "")
+        if ((name == ""))
         {
-            return ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String.Failure("a document needs a name");
+            return new ResultʹOwnedʹUnrestricted_Of_Void_And_String(false, "Standard.String", ((object)"a document needs a name"));
         }
-        System.Console.WriteLine($"saved {name}");
-        return ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String.Success(Void.Instance);
+        Console.WriteLine(("saved " + name));
+        return new ResultʹOwnedʹUnrestricted_Of_Void_And_String(true, "Standard.Void", default(object));
     }
-
-    public static ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String SaveBoth(string first, string second)
+    public static ResultʹOwnedʹUnrestricted_Of_Void_And_String SaveBoth(string first, string second)
     {
-        var __e1 = Save(first);
-        if (!__e1.IsSuccess)
+        ResultʹOwnedʹUnrestricted_Of_Void_And_String t2 = Program.Save(first);
+        if (t2.Success)
         {
-            return ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String.Failure(((string)__e1.Value));
         }
-        return Save(second);
+        else
+        {
+            return new ResultʹOwnedʹUnrestricted_Of_Void_And_String(false, "Standard.String", ((object)((string)t2.Payload)));
+        }
+        return Program.Save(second);
     }
-
     public static void Main()
     {
-        Save("");
-        ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String outcome = SaveBoth("draft", "");
+        Program.Save("");
+        ResultʹOwnedʹUnrestricted_Of_Void_And_String outcome = Program.SaveBoth("draft", "");
+        string reason = default(string);
         {
-            if (outcome.Value is string reason)
+            string t1 = ((string)outcome.Payload);
+            bool t2 = (t1 is not null);
+            if (t2)
             {
-                System.Console.WriteLine($"not saved: {reason}");
+                reason = t1;
+                Console.WriteLine(("not saved: " + reason));
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

@@ -95,6 +95,32 @@ public struct Clock : Ticking
     }
 }
 
+public abstract Stepped<N:int>
+{
+    int Value { get; set; }
+
+    int Advance()
+    {
+        Value += N;
+        return Value;
+    }
+}
+
+public struct Total : Stepped<2>
+{
+    private int current;
+
+    int Stepped<2>.Value
+    {
+        get { return current; }
+        set { current = value; }
+    }
+}
+
+public class DefaultSizes : Sized<2>, Sized<3>
+{
+}
+
 public class Program
 {
     private static string Describe<T>(Named<T> named) { return named.Name(); }
@@ -154,6 +180,19 @@ public class Program
         var first = clock.Tick();
         var second = clock.Tick();
         Console.WriteLine($"  ticks {first}, {second}; the struct holds {clock.Ticks}");
+
+        var total = new Total();
+        total.Value = 3;
+        var advanced = total.Advance();
+        Console.WriteLine($"  default step: returned {advanced}, stored {total.Value}");
+
+        Ticking ticking = new Clock();
+        var start = ticking.Tick();
+        var next = ticking.Tick();
+        var sizes = new DefaultSizes();
+        Sized<2> small = sizes;
+        Sized<3> large = sizes;
+        Console.WriteLine($"  through abstracts: ticks {start}, {next}, count {counted.Count}, defaults {small.Size()}, {large.Size()}");
 
         Console.WriteLine("=== Explicit Closing Implementations Done ===");
     }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -63,7 +64,7 @@ internal sealed class FrameLifetimes(IReadOnlyDictionary<Pattern, Expression> sc
 
     public ImmutableDictionary<LocalVariable, LocalFrame> Transfer(ImmutableDictionary<LocalVariable, LocalFrame> state, FlowStep step)
     {
-        if(step is { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } rebound } rebind })
+        if(step.Kind == FlowStepKind.Evaluate && SourceBinding.Of(step.Node) is { Kind: WriteKind.RefRebind, Local: var rebound } rebind)
         {
             var old = state.GetValueOrDefault(rebound);
             var origin = FrameScopes.Referent(rebind.Source, state);

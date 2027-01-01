@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -27,7 +26,7 @@ public sealed class ClauseBindingBindingTests
         var method = new Method("Use", type, [new Parameter("p", type)], DeclarationFragments.Public)
         {
             Scope = fragment.Scope,
-            Body = new Block(new BlockNode { Statements = [Returning(BindingFragments.Expression(BindingFragments.Identifier(named)))] }),
+            Body = new Block(ParsedSyntax.Block($"{{ return {named}; }}")),
         };
         method.ContextBindingsList.Add(new ContextBinding(type, "ctx"));
 
@@ -36,10 +35,5 @@ public sealed class ClauseBindingBindingTests
         var bound = Assert.IsType<LocalReferenceExpression>(Assert.IsType<ReturnStatement>(Assert.Single(method.Body!.Statements)).Value).Local;
         Assert.Equal(clause, bound.IsClauseBound);
         Assert.Equal(clause, bound.IsContextBound);
-    }
-
-    private static ReturnStatementStatementNode Returning(ExpressionNode value)
-    {
-        return new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = value } };
     }
 }

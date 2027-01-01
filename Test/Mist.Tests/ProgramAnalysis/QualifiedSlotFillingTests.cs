@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -17,8 +18,8 @@ public sealed class QualifiedSlotFillingTests
         var forInt = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
         var forText = QualifiedFixture.Qualified(shape.Concrete, shape.OfText, "Pick", shape.Text);
 
-        Assert.Same(forInt, QualifiedAnswers.Method(shape.Concrete, shape.OfInt, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfInt), shape.Interner));
-        Assert.Same(forText, QualifiedAnswers.Method(shape.Concrete, shape.OfText, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfText), shape.Interner));
+        Assert.Same(forInt, QualifiedAnswers.Method(CloneDerivation.Empty, shape.Concrete, shape.OfInt, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfInt), shape.Interner));
+        Assert.Same(forText, QualifiedAnswers.Method(CloneDerivation.Empty, shape.Concrete, shape.OfText, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfText), shape.Interner));
         Assert.Empty(shape.Fragment.Run(new ConformanceAnalyzer()));
     }
 
@@ -41,10 +42,10 @@ public sealed class QualifiedSlotFillingTests
         shape.Concrete.ConformancesList.Add(new ConformanceDeclaration(shape.Concrete, shape.OfInt, "Filling",
             [new MethodMapping(next, closed, shape.OfInt)], [], HandBuiltModel.Node(80)));
 
-        Assert.Same(next, QualifiedAnswers.At(shape.Concrete, shape.OfInt, text)?.Member);
-        Assert.Same(last, QualifiedAnswers.At(shape.Concrete, shape.OfInt, tock)?.Member);
-        Assert.Same(shape.Slot, QualifiedAnswers.At(shape.Concrete, shape.OfInt, shape.Slot)?.Member);
-        Assert.Same(text, QualifiedAnswers.At(shape.Concrete, shape.OfText, text)?.Member);
+        Assert.Same(next, QualifiedAnswers.At(CloneDerivation.Empty, shape.Concrete, shape.OfInt, text)?.Member);
+        Assert.Same(last, QualifiedAnswers.At(CloneDerivation.Empty, shape.Concrete, shape.OfInt, tock)?.Member);
+        Assert.Same(shape.Slot, QualifiedAnswers.At(CloneDerivation.Empty, shape.Concrete, shape.OfInt, shape.Slot)?.Member);
+        Assert.Same(text, QualifiedAnswers.At(CloneDerivation.Empty, shape.Concrete, shape.OfText, text)?.Member);
     }
 
     [Fact]
@@ -53,7 +54,7 @@ public sealed class QualifiedSlotFillingTests
         var shape = new QualifiedFixture();
         _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
 
-        Assert.Null(QualifiedAnswers.Method(shape.Concrete, shape.OfText, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfText), shape.Interner));
+        Assert.Null(QualifiedAnswers.Method(CloneDerivation.Empty, shape.Concrete, shape.OfText, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfText), shape.Interner));
         var unfilled = Assert.Single(shape.Fragment.Run(new ConformanceAnalyzer()));
         Assert.Equal("MIST0183", unfilled.Number.Value);
         Assert.Contains("does not fill slot 'string Pick()'", unfilled.Message, StringComparison.Ordinal);
@@ -68,14 +69,14 @@ public sealed class QualifiedSlotFillingTests
         _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
         _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfText, "Pick", shape.Text);
 
-        Assert.Same(forInt, QualifiedAnswers.Method(shape.Concrete, shape.OfInt, label, shape.SubstitutionAt(shape.Concrete, shape.OfInt), shape.Interner));
-        Assert.Null(QualifiedAnswers.Method(shape.Concrete, shape.OfText, label, shape.SubstitutionAt(shape.Concrete, shape.OfText), shape.Interner));
+        Assert.Same(forInt, QualifiedAnswers.Method(CloneDerivation.Empty, shape.Concrete, shape.OfInt, label, shape.SubstitutionAt(shape.Concrete, shape.OfInt), shape.Interner));
+        Assert.Null(QualifiedAnswers.Method(CloneDerivation.Empty, shape.Concrete, shape.OfText, label, shape.SubstitutionAt(shape.Concrete, shape.OfText), shape.Interner));
         Assert.Contains("does not fill slot 'string Label()'", Assert.Single(shape.Fragment.Run(new ConformanceAnalyzer())).Message, StringComparison.Ordinal);
 
         var forText = QualifiedFixture.Qualified(shape.Concrete, shape.OfText, "Label", shape.Text);
 
-        Assert.Same(forText, QualifiedAnswers.Method(shape.Concrete, shape.OfText, label, shape.SubstitutionAt(shape.Concrete, shape.OfText), shape.Interner));
-        Assert.Same(forInt, QualifiedAnswers.Method(shape.Concrete, shape.OfInt, label, shape.SubstitutionAt(shape.Concrete, shape.OfInt), shape.Interner));
+        Assert.Same(forText, QualifiedAnswers.Method(CloneDerivation.Empty, shape.Concrete, shape.OfText, label, shape.SubstitutionAt(shape.Concrete, shape.OfText), shape.Interner));
+        Assert.Same(forInt, QualifiedAnswers.Method(CloneDerivation.Empty, shape.Concrete, shape.OfInt, label, shape.SubstitutionAt(shape.Concrete, shape.OfInt), shape.Interner));
     }
 
     [Fact]
@@ -88,8 +89,8 @@ public sealed class QualifiedSlotFillingTests
         var fillers = ConformanceAnalyzer.Fillers(shape.Concrete).ToList();
         var substitution = shape.SubstitutionAt(shape.Concrete, shape.OfInt);
 
-        Assert.Same(qualified, ConformanceAnswers.Method(shape.Slot, substitution, fillers, null, shape.Interner, closing: shape.OfInt, conformer: shape.Concrete)?.Member);
-        Assert.Same(plain, ConformanceAnswers.Method(shape.Slot, substitution, fillers, null, shape.Interner)?.Member);
+        Assert.Same(qualified, ConformanceAnswers.Method(CloneDerivation.Empty, shape.Slot, substitution, fillers, null, shape.Interner, closing: shape.OfInt, conformer: shape.Concrete)?.Member);
+        Assert.Same(plain, ConformanceAnswers.Method(CloneDerivation.Empty, shape.Slot, substitution, fillers, null, shape.Interner)?.Member);
     }
 
     [Fact]
@@ -110,7 +111,7 @@ public sealed class QualifiedSlotFillingTests
         var derived = shape.Fragment.Class("D");
         derived.BaseType = shape.Concrete;
 
-        Assert.Same(inherited, QualifiedAnswers.Method(derived, shape.OfInt, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfInt), shape.Interner));
+        Assert.Same(inherited, QualifiedAnswers.Method(CloneDerivation.Empty, derived, shape.OfInt, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfInt), shape.Interner));
     }
 
     [Fact]
@@ -140,7 +141,7 @@ public sealed class QualifiedSlotFillingTests
 
         Method? answer(ClassType type, MistType closing)
         {
-            return QualifiedAnswers.Method(type, closing, shape.Slot, shape.SubstitutionAt(shape.Concrete, closing), shape.Interner);
+            return QualifiedAnswers.Method(CloneDerivation.Empty, type, closing, shape.Slot, shape.SubstitutionAt(shape.Concrete, closing), shape.Interner);
         }
     }
 
@@ -150,7 +151,7 @@ public sealed class QualifiedSlotFillingTests
         var shape = new QualifiedFixture(withDefault: true);
         _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
 
-        var answers = QualifiedAnswers.Call(shape.Concrete, shape.Slot);
+        var answers = QualifiedAnswers.Call(CloneDerivation.Empty, shape.Concrete, shape.Slot);
 
         Assert.NotNull(answers);
         Assert.Equal([true, false], answers.Select(answer => answer.Qualified));
@@ -198,7 +199,7 @@ public sealed class QualifiedSlotFillingTests
         _ = QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfText, "Count", shape.Text);
         var fillers = ConformanceAnalyzer.Fillers(shape.Concrete).ToList();
 
-        Assert.Same(forInt, ConformanceAnswers.Property(slot, shape.SubstitutionAt(shape.Concrete, shape.OfInt), fillers, null, shape.Interner, shape.Concrete, shape.OfInt)?.Member);
+        Assert.Same(forInt, ConformanceAnswers.Property(CloneDerivation.Empty, slot, shape.SubstitutionAt(shape.Concrete, shape.OfInt), fillers, null, shape.Interner, shape.Concrete, shape.OfInt)?.Member);
         Assert.Empty(shape.Fragment.Run(new ConformanceAnalyzer()));
     }
 }

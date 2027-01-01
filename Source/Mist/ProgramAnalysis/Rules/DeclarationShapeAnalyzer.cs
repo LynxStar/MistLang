@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -23,26 +24,28 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        var declarations = new DeclaredNames();
         foreach(var type in context.Types)
         {
             if(type is MemberType member and not ConcreteType { CloneSource: not null })
             {
-                foreach(var parameter in DependentNameConflicts(member))
+                var names = declarations.Of(member);
+                foreach(var parameter in DependentNameConflicts(member, names))
                 {
                     Report(context, member.DeclarationNode, ProgramAnalysisDiagnostics.DependentParameterConflictsWithMember, new NameValue(parameter.Name), DiagnosticSnapshot.Type(member));
                 }
 
-                foreach(var named in MembersNamedLikeParameters(member))
+                foreach(var named in MembersNamedLikeParameters(member, names))
                 {
                     Report(context, named.Node, ProgramAnalysisDiagnostics.TypeParameterConflictsWithMember, new NameValue(named.Name), DiagnosticSnapshot.Type(member));
                 }
 
-                foreach(var repeat in DuplicateNames.InType(member))
+                foreach(var repeat in DuplicateNames.InType(names))
                 {
                     ReportRepeat(context, ProgramAnalysisDiagnostics.DuplicateMemberName, repeat, DiagnosticSnapshot.Type(member), new NameValue(repeat.Name));
                 }
 
-                CheckSignatureNames(context, member.MethodsList);
+                CheckMethodDeclarations(context, member.MethodsList);
             }
 
             switch(type)
@@ -64,7 +67,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                     CheckDefaults(context, concrete);
                     CheckOperators(context, concrete);
                     CheckSignatures(context, concrete);
-                    CheckRedeclarations(context, concrete);
+                    CheckRedeclarations(context, concrete, declarations);
                     CheckImplicitChains(context, concrete);
                     break;
 
@@ -95,7 +98,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
         foreach(var block in context.Extensions)
         {
-            CheckSignatureNames(context, block.MethodsList);
+            CheckMethodDeclarations(context, block.MethodsList);
 
             foreach(var declaration in ExtensionSignatureDecision.ReceiverNameConflicts(block))
             {
@@ -139,14 +142,12 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         }
     }
 
-    public static IEnumerable<TypeParameter> DependentNameConflicts(MemberType type)
+    public static IEnumerable<TypeParameter> DependentNameConflicts(MemberType type, ImmutableArray<DeclaredName> names)
     {
-        var members = (type as ConcreteType)?.FieldsList.Select(field => field.Name) ?? [];
-        members = members
-            .Concat(type.PropertiesList.Select(property => property.Name))
-            .Concat(type.MethodsList.Select(method => method.Name))
-            .Concat(type.NestedTypes.Select(nested => MistType.StripArity(nested.Name)));
-        var named = members.ToHashSet(StringComparer.Ordinal);
+        var named = names.Where(member => member.Kind is DeclaredNameKind.Field or DeclaredNameKind.Property
+                or DeclaredNameKind.Method or DeclaredNameKind.NestedType)
+            .Select(member => member.Name)
+            .ToHashSet(StringComparer.Ordinal);
 
         foreach(var parameter in type.TypeParametersList)
         {
@@ -157,12 +158,12 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         }
     }
 
-    public static IEnumerable<(string Name, SyntaxNode? Node)> MembersNamedLikeParameters(MemberType type)
+    public static IEnumerable<(string Name, SyntaxNode? Node)> MembersNamedLikeParameters(MemberType type, ImmutableArray<DeclaredName> names)
     {
         foreach(var parameter in type.TypeParametersList)
         {
             if(parameter is { IsDependent: false, IsPack: false }
-                && Members(type).FirstOrDefault(member => member.Name == parameter.Name) is { Name: { } name, Node: var node })
+                && Members(names).FirstOrDefault(member => member.Name == parameter.Name) is { Name: { } name, Node: var node })
             {
                 yield return (name, node);
             }
@@ -411,7 +412,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void CheckRedeclarations(AnalysisContext context, ConcreteType type)
+    private static void CheckRedeclarations(AnalysisContext context, ConcreteType type, DeclaredNames declarations)
     {
         var interner = context.Model.TypeInterner;
         var path = new List<ConstructedType>();
@@ -420,6 +421,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             .Concat(NativeSlotFills.Collisions(type, interner).Where(collision => collision.Kind != NativeSlotKind.None).Select(collision => collision.Member.Member))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var reportedAgainstProjected = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var members = Members(declarations.Of(type)).Where(member => member.Node is not null && !slotted.Contains(member.Source)).ToArray();
 
         for(var baseType = type.BaseType; Inherits(baseType) is { } ancestor && seen.Add(ancestor); baseType = ancestor.BaseType)
         {
@@ -431,9 +433,10 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             var inheritance = TypeSubstitution.ForPath(null, path, interner);
             var projected = ancestor.Assembly.Kind == MistAssemblyKind.Ambient;
 
-            foreach(var member in Members(type).Where(member => member.Node is not null && !slotted.Contains(member.Source)))
+            var inherited = Members(declarations.Of(ancestor));
+            foreach(var member in members)
             {
-                if(!Members(ancestor).Any(other => other.Name == member.Name && Hides(member, other, inheritance, interner, projected))
+                if(!inherited.Any(other => other.Name == member.Name && Hides(member, other, inheritance, interner, projected))
                     || (projected && !reportedAgainstProjected.Add(member.Source)))
                 {
                     continue;
@@ -463,38 +466,18 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static bool Hides(Member member, Member inherited, TypeSubstitution inheritance, TypeInterner interner, bool projected)
+    private static bool Hides(DeclaredName member, DeclaredName inherited, TypeSubstitution inheritance, TypeInterner interner, bool projected)
     {
-        return member.Overload is not { } later || inherited.Overload is not { } earlier
+        return member.Source is not IOverload later || inherited.Source is not IOverload earlier
             || (projected
                 ? OverloadSignature.RepeatsProjected(later, earlier, inheritance, interner, slot: false)
                 : OverloadSignature.Repeats(later, earlier, inheritance, interner));
     }
 
-    private static IEnumerable<Member> Members(MemberType type)
+    private static IEnumerable<DeclaredName> Members(ImmutableArray<DeclaredName> names)
     {
-        foreach(var method in type.MethodsList.Where(method => method.ImplementedClosing is null))
-        {
-            yield return new Member(method.Name, method.DeclarationNode, method, method);
-        }
-
-        foreach(var indexer in type.IndexersList)
-        {
-            yield return new Member("this[]", indexer.DeclarationNode, indexer, indexer);
-        }
-
-        foreach(var property in type.PropertiesList.Where(property => property.ImplementedClosing is null))
-        {
-            yield return new Member(property.Name, property.DeclarationNode, null, property);
-        }
-
-        if(type is ConcreteType concrete)
-        {
-            foreach(var field in concrete.FieldsList)
-            {
-                yield return new Member(field.Name, field.DeclarationNode, null, field);
-            }
-        }
+        return names.Where(member => member.Qualification is null
+            && member.Kind is DeclaredNameKind.Method or DeclaredNameKind.Indexer or DeclaredNameKind.Property or DeclaredNameKind.Field);
     }
 
     private static ConcreteType? Inherits(MistType? baseType)
@@ -551,12 +534,22 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                 .SequenceEqual(right.ParametersList.Select(parameter => parameter.Type.FullyQualifiedName));
     }
 
-    private readonly record struct Member(string Name, SyntaxNode? Node, IOverload? Overload, object Source);
+    internal static MethodDeclarationNode? InvalidDropDeclaration(Method method)
+    {
+        return method is { Name: "Drop", ParametersList.Count: > 0, DeclarationNode: MethodDeclarationNode declaration }
+            ? declaration
+            : null;
+    }
 
-    private static void CheckSignatureNames(AnalysisContext context, List<Method> methods)
+    private static void CheckMethodDeclarations(AnalysisContext context, List<Method> methods)
     {
         foreach(var method in methods)
         {
+            if(InvalidDropDeclaration(method) is { } declaration)
+            {
+                context.Report(ProgramAnalysisDiagnostics.DropMethodHasParameters, declaration, declaration.Name.Span, []);
+            }
+
             foreach(var repeat in DuplicateNames.InSignature(method))
             {
                 ReportRepeat(context, ProgramAnalysisDiagnostics.ParameterNamedLikeTypeParameter, repeat, new NameValue(repeat.Name), new NameValue(method.Name));

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis;
@@ -14,7 +15,7 @@ internal sealed class ReturnedNames
     private bool iterating;
     private bool grown;
 
-    public object? OwnerIn(ValueBody body, bool byReference)
+    public object? OwnerIn(FlowGraphs flowGraphs, ValueBody body, bool byReference)
     {
         var asked = (body, byReference);
         if(owners.TryGetValue(asked, out var known))
@@ -35,7 +36,7 @@ internal sealed class ReturnedNames
             grown = false;
             foreach(var each in owners.Where(entry => entry.Value is null).Select(entry => entry.Key).ToList())
             {
-                if(Returned(each.Body, each.ByReference) is { } owner)
+                if(Returned(flowGraphs, each.Body, each.ByReference) is { } owner)
                 {
                     (owners[each], grown) = (owner, true);
                 }
@@ -47,7 +48,7 @@ internal sealed class ReturnedNames
         return owners[asked];
     }
 
-    private object? Returned(ValueBody body, bool byReference)
+    private object? Returned(FlowGraphs flowGraphs, ValueBody body, bool byReference)
     {
         var values = body.Root is Expression result ? [result] : BodyWalker.Returned(body.Root, byReference).ToList();
         if(values.Count == 0)
@@ -55,7 +56,7 @@ internal sealed class ReturnedNames
             return null;
         }
 
-        var names = new ValueNames(body, this);
+        var names = new ValueNames(flowGraphs, body, this);
         return values.Select(value => names.NamedBy(value, byReference)).FirstOrDefault(owner => owner is not null);
     }
 }

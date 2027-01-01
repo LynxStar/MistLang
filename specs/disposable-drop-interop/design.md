@@ -8,7 +8,7 @@ The design introduces a single new boolean flag (`IsDisposableDrop`) on `ClassTy
 
 Key design principles:
 - **Explicit over implicit**: An explicit `Drop()` method always takes precedence over IDisposable-based drops.
-- **CLR-only**: Only CLR types projected from .NET assemblies receive automatic IDisposable detection. Mist types implementing `IDisposable` are unaffected.
+- **Inherited CLR disposal**: In a `with`, the emitter also disposes a Mist class that inherits its `IDisposable` implementation from a CLR base class. The class's declared cleanup retains precedence through Mist base references.
 - **No cascading**: IDisposable fields do not trigger synthetic drop inference on their containing Mist types.
 
 ## Architecture

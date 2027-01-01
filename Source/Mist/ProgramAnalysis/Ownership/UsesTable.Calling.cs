@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -8,7 +9,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -32,6 +32,8 @@ internal static partial class UsesTable
     internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false, IMistType? ReportType = null)
     {
         public Stands? Evaluated { get; init; }
+
+        public int Ordinal { get; init; }
     }
 
     internal readonly record struct CallResult(object Root, IMistType Type);
@@ -41,8 +43,9 @@ internal static partial class UsesTable
         CallResult? result = null, ImmutableArray<object> releases = default)
     {
         var source = result?.Root as Expression;
-        var hold = source is null ? null : HoldOf(source, view);
-        var pending = source is not null && !ReferenceEquals(hold, source) && view.Taker(source) is not AsyncExpression { IsLift: true };
+        var task = source is null ? null : Produced(source, view);
+        var hold = source is null ? null : HoldOf(source, task);
+        var pending = task is { Role: not TaskRole.Lift } && !ReferenceEquals(hold, source);
         var operands = new List<Stands>();
         var uses = new List<Use>();
         var refused = new List<RowRefusal>();
@@ -63,11 +66,10 @@ internal static partial class UsesTable
             take(Receive(called, member, signature, pending, view));
         }
 
-        (Place Source, Place Destination, object At)? forward = null;
+        ForwardLoan? forward = null;
         var returnedLoan = member is Method method ? (method.SourceDeclaration ?? method).ReturnedLoanParameter : null;
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var argument in arguments)
         {
-            var argument = arguments[i];
             var stands = argument.Evaluated ?? Operand(argument.Value, view);
             operands.Add(stands);
             var passed = Pass(argument, stands, member, view);
@@ -91,20 +93,20 @@ internal static partial class UsesTable
                 }
             }
 
-            if(i == returnedLoan && member is Method { ReturnsWholeLoan: true } && passed.Refused is null)
+            if(argument.Ordinal == returnedLoan && member is Method { ReturnsWholeLoan: true } && passed.Refused is null)
             {
                 if(passed.Uses is [{ Action: UseAction.Borrow } lending] && result?.Root is Expression expression
                     && view.Taker(expression) is LocalDeclarationStatement { Local: var binding }
                     && view.TierOf(binding) == Holder.Borrowed)
                 {
-                    forward = (lending.Place, new Place(binding), at);
+                    forward = new ForwardLoan(lending.Place, new Place(binding), at);
                 }
                 else
                 {
                     passed = Refuse(RowReason.RetainedArrayLease, argument.Value, "a returned whole-value loan requires a borrowed binding");
                 }
             }
-            else if(i == returnedLoan && passed.Refused is null)
+            else if(argument.Ordinal == returnedLoan && passed.Refused is null)
             {
                 passed = result is { } produced && passed.Uses is [var use] && OwnershipTable.Granted(use.Action) is { } tier
                     ? ((ImmutableArray<Use> Uses, RowRefusal? Refused))([use with { Until = new RetainedBy(new Place(produced.Root), tier) }], null)
@@ -116,9 +118,9 @@ internal static partial class UsesTable
 
         uses.AddRange(ContextArguments(ReadAt(signature, member, at), at, view, member));
 
-        if(source is not null && pending && hold is null && uses.FindIndex(use => OwnershipTable.Granted(use.Action) is not null) is var lent and >= 0)
+        if(task is not null && pending && hold is null && uses.FindIndex(use => OwnershipTable.Granted(use.Action) is not null) is var lent and >= 0)
         {
-            refused.Add(EscapingTask(at, Lending.By(uses[lent]), EscapingThrough(source, view)));
+            refused.Add(EscapingTask(at, Lending.By(uses[lent]), EscapingThrough(task)));
         }
 
         var yielded = member is not Method { ReturnsWholeLoan: true } && result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
@@ -133,10 +135,9 @@ internal static partial class UsesTable
             Releases = releases.IsDefault ? [] : releases,
             Uses = [.. uses.Select(use => use.Until is null && OwnershipTable.Granted(use.Action) is not null ? use with { Until = pending ? hold : null } : use)],
             Starts = yielded is { Root: var root } ? [new Place(root)] : [],
-            MayCarryFrom = yielded is not null && returnedLoan is null
-                ? [.. uses.Where(use => use.Action == UseAction.Borrow && use.Until is null).Select(use => use.Place)]
-                : [],
-            ForwardLoan = forward,
+            Storage = yielded is not null && returnedLoan is null
+                ? CarryLoans.From([.. uses.Where(use => use.Action == UseAction.Borrow && use.Until is null).Select(use => use.Place)])
+                : forward,
             Refused = [.. refused],
         });
     }
@@ -158,18 +159,21 @@ internal static partial class UsesTable
 
     internal static object? HoldOf(Expression source, BodyView view)
     {
-        var task = view.Taker(source) is AsyncExpression lifted ? lifted : source;
+        return HoldOf(source, Produced(source, view));
+    }
 
-        if(task is not (AsyncExpression or AsyncBlockExpression or InvocationExpression) || (task is InvocationExpression && !TaskResult.IsTask(task.Type)))
-        {
-            return source;
-        }
+    private static TaskUse? Produced(Expression source, BodyView view)
+    {
+        return TaskUse.Produced(source, view.Taker, view.Body, view.Returns is not null);
+    }
 
-        return view.Taker(task) switch
+    private static object? HoldOf(Expression source, TaskUse? task)
+    {
+        return task?.FirstHolder switch
         {
-            MemberAccessExpression callee when view.Taker(callee) is InvocationExpression awaited && ReferenceEquals(TaskResult.Dropped(awaited), task) => source,
-            LocalDeclarationStatement declaration => declaration.Local,
-            ExpressionStatement statement => BlockOf(statement, view),
+            null or { Role: TaskRole.Await } => source,
+            { Role: TaskRole.Declaration } declaration => declaration.Local,
+            { Role: TaskRole.Discard, Site: Block block } => block,
             _ => null,
         };
     }
@@ -181,33 +185,19 @@ internal static partial class UsesTable
 
     private static Lending? Lender(LocalVariable local, BodyView view)
     {
-        var bound = (view.DeclarationOf(local) as LocalDeclarationStatement)?.Initializer;
-        IEnumerable<Expression> tasks = bound switch
+        if(view.DeclarationOf(local) is not LocalDeclarationStatement { Initializer: { } bound }
+            || Produced(bound, view) is not { } task || !ReferenceEquals(HoldOf(bound, task), local))
         {
-            AsyncExpression lifted => [lifted.Operand, lifted],
-            InvocationExpression or AsyncBlockExpression => [bound],
-            _ => [],
-        };
+            return null;
+        }
 
-        return tasks.SelectMany(task => Of(Ran(task), view)).SelectMany(made => made.Uses).Where(use => ReferenceEquals(use.Until, local)).Select(use => (Lending?)Lending.By(use)).FirstOrDefault();
+        return task.Producers().SelectMany(node => Of(Ran(node), view)).SelectMany(made => made.Uses)
+            .Where(use => ReferenceEquals(use.Until, local)).Select(use => (Lending?)Lending.By(use)).FirstOrDefault();
     }
 
     private static FlowStep Ran(Expression node)
     {
         return new FlowStep(node is NewExpression { Initializer.Count: > 0 } ? FlowStepKind.Run : FlowStepKind.Evaluate, node);
-    }
-
-    private static Block? BlockOf(Statement statement, BodyView view)
-    {
-        for(var at = view.Taker(statement); at is not null; at = view.Taker(at))
-        {
-            if(at is Block block)
-            {
-                return block;
-            }
-        }
-
-        return null;
     }
 
     private static (ImmutableArray<Use> Uses, RowRefusal? Refused) Receive(CallReceiver receiver, object? member, MemberSignature signature, bool pending, BodyView view)
@@ -337,16 +327,13 @@ internal static partial class UsesTable
             {
                 var holder = stands.Places is [var place] ? view.HolderOf(place) : (Holder?)null;
 
-                var kind = Operands.Unwrapped(value) switch
+                var kind = SourcePlace.Of(Operands.Unwrapped(value)) switch
                 {
-                    LocalReferenceExpression => RefOperandKind.Binding,
-                    ThisExpression => RefOperandKind.Receiver,
-                    FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field.StorageSource ?? field, field.DeclaringType, view.Clones)
+                    { Local: not null } => RefOperandKind.Binding,
+                    { Self: true } => RefOperandKind.Receiver,
+                    { Field: { } field, BoundHolder: var owner } when OwnedSlots.IsOwned(field.StorageSource ?? field, owner, view.Clones)
                         => RefOperandKind.OwningField,
-                    MemberAccessExpression { Member: FieldResult { Field: var field } } access
-                        when OwnedSlots.IsOwned(field.StorageSource ?? field, access.BoundReceiverType ?? access.Receiver.Type, view.Clones)
-                        => RefOperandKind.OwningField,
-                    BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: var declaring } } when OwnedDeclarations.IsOwned(declaring)
+                    { Backing: { Modifiers.IsStatic: false, DeclaringType: var declaring } } when OwnedDeclarations.IsOwned(declaring)
                         => RefOperandKind.OwningField,
                     _ => RefOperandKind.Other,
                 };
@@ -420,50 +407,46 @@ internal static partial class UsesTable
 
     private static List<CallArgument> Arguments(
         IReadOnlyList<Expression> values, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> writtenRef,
-        IReadOnlyList<IMistType>? boundTypes = null, IReadOnlyList<Parameter>? declared = null)
+        IReadOnlyList<IMistType>? boundTypes = null, IReadOnlyList<Parameter>? declared = null, CallForm? form = null)
     {
         var passed = new List<CallArgument>();
 
-        for(var index = 0; parameters is { Count: > 0 } && index < values.Count; index++)
+        foreach(var input in ArgumentInput.Bind(values, parameters, writtenRef))
         {
-            if(ValuePack.SlotOf(parameters, values.Count, index) is var slot && slot >= 0 && slot < parameters.Count)
+            if(input.Formal is { } parameter)
             {
-                var parameter = parameters[slot];
-                var bound = boundTypes is not null && slot < boundTypes.Count ? boundTypes[slot] : parameter.Type;
-                var destination = ArgumentDestination(values[index], declared?[slot] ?? parameter, bound, values.Count - (parameters.Count - 1));
-
-                passed.Add(new CallArgument(values[index], parameter, index < writtenRef.Count && writtenRef[index], destination));
+                var bound = input.In(boundTypes) ?? parameter.Type;
+                var destination = ArgumentDestination(input, input.In(declared) ?? parameter, bound, form);
+                passed.Add(new CallArgument(input.Source, parameter, input.WrittenRef == true, destination) { Ordinal = input.Ordinal });
             }
         }
 
         return passed;
     }
 
-    private static IMistType ArgumentDestination(Expression value, Parameter parameter, IMistType bound, int collected)
+    private static IMistType ArgumentDestination(ArgumentInput input, Parameter parameter, IMistType bound, CallForm? form)
     {
-        if(parameter.IsFlattened && ParamsCollection.ElementOf(parameter.Type) is { } element && TypeParameterOccurrences.In(element).Count == 0
-            && !(collected == 1 && (ConversionRelation.IsImplicit(value.Type, bound) || ConstantConversion.Fits(value, bound))))
+        if(ValuePack.ElementOf(parameter) is not { } element || TypeParameterOccurrences.In(element).Count != 0)
         {
-            return element;
+            return parameter.Type;
         }
 
-        return parameter.Type;
+        var whole = form?.TakesCollectionWhole(input.Index)
+            ?? (input.PackSize is null or 1 && (ConversionRelation.IsImplicit(input.Source.Type, bound) || ConstantConversion.Fits(input.Source, bound)));
+        return whole ? parameter.Type : element;
     }
 
     private static (object? Member, Parameter Parameter)? SlotOf(Expression argument, BodyView view)
     {
-        (Method? Member, IReadOnlyList<Expression> Values, IReadOnlyList<Parameter>? Parameters) taker = view.Taker(argument) switch
+        var taker = view.Taker(argument);
+        if(taker is InvocationExpression or NewExpression)
         {
-            InvocationExpression call => (call.Method, call.Arguments, call.Parameters),
-            NewExpression creation => (creation.Constructor, creation.Arguments, creation.Constructor?.ParametersList),
-            _ => (null, [], null),
-        };
-
-        foreach(var passed in Arguments(taker.Values, taker.Parameters, []))
-        {
-            if(ReferenceEquals(passed.Value, argument))
+            foreach(var input in ArgumentInput.Of(taker))
             {
-                return (taker.Member, passed.Parameter);
+                if(ReferenceEquals(input.Source, argument) && input.Formal is { } parameter)
+                {
+                    return (CallArguments.Callee(taker), parameter);
+                }
             }
         }
 

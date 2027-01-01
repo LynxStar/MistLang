@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -12,8 +13,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 /// <summary>
-/// Two abstracts one receiver reaches declare defaults of one signature that differ in what they require of a type
-/// argument (generic-discipline-and-borrow-contracts Requirement 15.2).
+/// Defaults of one signature that one receiver reaches, told apart only by what they require of a type argument
+/// (generic-discipline-and-borrow-contracts Requirement 15.2).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ConstrainedRivalSelectionTests
@@ -51,7 +52,7 @@ public sealed class ConstrainedRivalSelectionTests
             Assert.NotNull(selected);
             Assert.Same(expected, selected.DefaultDeclaration ?? selected);
             Assert.Same(held is "class" or "struct" ? expected.DeclaringType : null, selected.DefaultClosing);
-            Assert.Null(QualifiedMemberAnalyzer.Ambiguity(
+            Assert.Null(QualifiedMemberAnalyzer.Ambiguity(CloneDerivation.Empty,
                 expected, receiver, HandBuiltModel.Node(50), selected.DefaultClosing, typeArguments: [argument]));
         }
     }
@@ -76,7 +77,7 @@ public sealed class ConstrainedRivalSelectionTests
             Assert.Same(left, choice.Selected);
         }
 
-        Assert.NotNull(QualifiedMemberAnalyzer.Ambiguity(left, receiver, HandBuiltModel.Node(50), left.DeclaringType, typeArguments: [word]));
+        Assert.NotNull(QualifiedMemberAnalyzer.Ambiguity(CloneDerivation.Empty, left, receiver, HandBuiltModel.Node(50), left.DeclaringType, typeArguments: [word]));
     }
 
     [Theory]

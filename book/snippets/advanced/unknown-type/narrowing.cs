@@ -1,27 +1,21 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        object maybeInt = 17;
+        object maybeInt = ((object)17);
+        int narrowed = default(int);
         {
-            if (maybeInt is int narrowed)
+            object t1 = maybeInt;
+            bool t2 = (((object)t1) is int);
+            if (t2)
             {
-                int doubled = narrowed + narrowed;
-                System.Console.WriteLine(System.FormattableString.Invariant($"narrowed int doubled: {doubled}"));
+                narrowed = ((int)((object)t1));
+                int doubled = (narrowed + narrowed);
+                Console.WriteLine(("narrowed int doubled: " + MistText.Format(doubled)));
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

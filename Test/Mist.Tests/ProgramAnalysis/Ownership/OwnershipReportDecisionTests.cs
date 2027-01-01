@@ -147,7 +147,7 @@ public sealed class OwnershipReportDecisionTests
         var pattern = PatternFragments.Tuple(r.Gauge, null, true);
         var at = Ref(b, 13);
 
-        var found = Single(new Refusal(Use(new Place(b), UseAction.Move, at, Holder.Borrowed), Holder: Holder.Borrowed), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+        var found = Single(new Refusal(Use(new Place(b), UseAction.Move, at, Holder.Borrowed, made: new PatternMove(pattern)), Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.MovingPatternSourceNotOwner, found.Descriptor);
         Assert.Same(at.Node, found.At);

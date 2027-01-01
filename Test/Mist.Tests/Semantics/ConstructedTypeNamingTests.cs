@@ -1,13 +1,3 @@
-// Tier 1 (Unit): how a constructed generic names itself. Definition and arguments are constructed
-// directly; nothing upstream runs.
-//
-// This has no observable effect on emitted output today, which is exactly why it needs a test of its
-// own. TypeNameEmitter and TypeDisplay both build their own spelling and strip the arity marker
-// independently, and the only other consumer -- the overload shadowing key in CandidateSet -- only
-// ever compares one of these names against another, so any format at all is self-consistent there.
-// A wrong name is therefore invisible until something new reports it, and by then the cause is a
-// long way from the symptom.
-
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -15,6 +5,7 @@ namespace Mist.Tests.Semantics;
 
 public sealed class ConstructedTypeNamingTests
 {
+    [Trait("Tier", "1")]
     [Fact]
     public void AConstructedGeneric_IsNamedWithItsArgumentsInPlaceOfTheArityMarker()
     {
@@ -23,6 +14,7 @@ public sealed class ConstructedTypeNamingTests
         Assert.Equal("Box<Int32>", constructed.Name);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void AConstructedGenericOfHigherArity_IsNamedWithEveryArgument()
     {
@@ -33,6 +25,7 @@ public sealed class ConstructedTypeNamingTests
         Assert.Equal("Map<String, Int32>", constructed.Name);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ANestedConstruction_IsNamedThroughItsArgument()
     {
@@ -43,9 +36,9 @@ public sealed class ConstructedTypeNamingTests
     }
 
     /// <summary>
-    /// The qualified name carries the definition's namespace, which is what distinguishes two
-    /// constructions of same-named definitions from different namespaces.
+    /// The namespace is what distinguishes constructions of two definitions that share a name.
     /// </summary>
+    [Trait("Tier", "1")]
     [Fact]
     public void AConstructedGeneric_IsQualifiedByItsDefinitionsNamespace()
     {
@@ -54,6 +47,7 @@ public sealed class ConstructedTypeNamingTests
         Assert.Equal("Probe.Box<Int32>", constructed.FullyQualifiedName);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ANestedTypeThroughAnInstantiation_IsNamedUnderIt()
     {
@@ -81,6 +75,7 @@ public sealed class ConstructedTypeNamingTests
         Assert.Equal("Mask<-1>", wrapped.Name);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ADefinitionWithNoArityMarker_KeepsItsWholeName()
     {

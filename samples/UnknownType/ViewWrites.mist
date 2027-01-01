@@ -1,0 +1,47 @@
+using Standard;
+
+namespace UnknownType;
+
+public struct Point { public int X; }
+public struct Segment { public Point Start; }
+public struct Figure { public Segment Edge; }
+
+public class Drawing<T>
+{
+    public Point At;
+    public Figure Shape;
+    private string label;
+
+    public Drawing(string label)
+    {
+        this.label = label;
+    }
+
+    public readonly string Read()
+    {
+        return label;
+    }
+}
+
+public class ViewWrites
+{
+    private static Drawing<T> Make<T>(string label)
+    {
+        return new Drawing<T>(label);
+    }
+
+    public static void RunDemo()
+    {
+        Drawing<unknown> direct = Make<unknown>("direct");
+        var drawing = Make<int>("widened");
+        Drawing<unknown> view = drawing;
+        Console.WriteLine($"readonly {direct.Read()} {view.Read()}");
+
+        view.At.X = 1;
+        var initial = drawing.At.X;
+        view.At.X += 2;
+        view.Shape.Edge.Start.X = 4;
+        view.Shape.Edge.Start.X += 5;
+        Console.WriteLine($"writes {initial} then {view.At.X} original={drawing.At.X} nested={drawing.Shape.Edge.Start.X}");
+    }
+}

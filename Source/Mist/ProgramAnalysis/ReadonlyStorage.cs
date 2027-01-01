@@ -1,5 +1,5 @@
-using System.Runtime.CompilerServices;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -39,8 +38,6 @@ internal sealed record ReadonlyHit(MistDiagnostic Descriptor, Expression At, str
 
 internal static class ReadonlyStorage
 {
-    private static readonly ConditionalWeakTable<AnalysisContext, HashSet<object>> Deferred = new();
-
     /// <summary>
     /// Null for a node of a lambda, local function or async block inside a constructor: it can run after construction, so
     /// the constructor's right to initialize readonly fields does not cover it.
@@ -48,7 +45,7 @@ internal static class ReadonlyStorage
     public static object? MemberOf(AnalysisContext context, object node)
     {
         var member = context.MemberOf(node);
-        return member is Constructor && Deferred.GetValue(context, Collect).Contains(node) ? null : member;
+        return member is Constructor && context.DeferredConstructorWrites.Contains(node) ? null : member;
     }
 
     public static bool Defers(object node)
@@ -56,7 +53,7 @@ internal static class ReadonlyStorage
         return node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression;
     }
 
-    private static HashSet<object> Collect(AnalysisContext context)
+    internal static IReadOnlySet<object> DeferredConstructorWrites(AnalysisContext context)
     {
         var nested = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach(var node in context.Nodes.Where(node => Defers(node) && context.MemberOf(node) is Constructor))
@@ -80,15 +77,14 @@ internal static class ReadonlyStorage
                 return hit;
             }
 
-            if(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
-                && OwnedTypes.IsValueHolder(receiver.Type))
+            if(SourcePlace.Of(current).ValueHolder is { } receiver)
             {
                 current = Operands.Unwrapped(receiver);
                 whole = false;
                 continue;
             }
 
-            if(current is LocalReferenceExpression { Local: var local } && patternLender?.Invoke(local) is { } lender)
+            if(SourcePlace.Of(current).Local is { } local && patternLender?.Invoke(local) is { } lender)
             {
                 foreach(var source in Operands.Selected(lender))
                 {
@@ -115,16 +111,14 @@ internal static class ReadonlyStorage
             return new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, current, through, null);
         }
 
-        return current switch
+        return SourcePlace.Of(current) switch
         {
-            LocalReferenceExpression { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local, member, clones) is { } kind
+            { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local, member, clones) is { } kind
                 && (partLevel is null || !ChangesReceiver(local, member, partLevel))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, local.Name, kind),
-            ThisExpression when !OwnedTypes.IsValue(Requirement.Unrefined(current.Type))
+            { Self: true } when !OwnedTypes.IsValue(Requirement.Unrefined(current.Type))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, "this", "receiver"),
-            FieldReferenceExpression { Field: { } field } when IsFixed(field, current, member)
-                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
-            MemberAccessExpression { Member: FieldResult { Field: { } field } } when IsFixed(field, current, member)
+            { Field: { } field } when IsFixed(field, current, member)
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
             _ => null,
         };
@@ -144,7 +138,7 @@ internal static class ReadonlyStorage
 
         return field.Modifiers.IsStatic
             ? constructor.Modifiers.IsStatic
-            : !constructor.Modifiers.IsStatic && target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+            : !constructor.Modifiers.IsStatic && SourcePlace.Of(target).OwnFieldTarget;
     }
 
     /// <summary>
@@ -169,17 +163,7 @@ internal static class ReadonlyStorage
     {
         return property is { Setter: { IsInit: false } setter, Modifiers.IsStatic: false }
             && (setter.IsAuto || new object?[] { setter.Body, setter.ExpressionBody }.OfType<object>().SelectMany(BodyWalker.DescendantsAndSelf)
-                .SelectMany(Written).Any(target => Operands.Unwrapped(target) is BackingFieldReferenceExpression));
-    }
-
-    private static IEnumerable<Expression> Written(object node)
-    {
-        return node switch
-        {
-            AssignmentExpression assignment => [assignment.Target],
-            CompoundAssignmentExpression compound => [compound.Target],
-            _ => Exchanges.Written(node),
-        };
+                .SelectMany(SourceWrite.Direct).Any(write => Operands.Unwrapped(write.Target) is BackingFieldReferenceExpression));
     }
 
     public static bool InheritsReadonly(IMistType? holder, MemberType? declaring)
@@ -220,6 +204,6 @@ internal static class ReadonlyStorage
 
         return property.Modifiers.IsStatic
             ? constructor.Modifiers.IsStatic
-            : !constructor.Modifiers.IsStatic && target is PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+            : !constructor.Modifiers.IsStatic && SourcePlace.Of(target).OwnPropertyTarget;
     }
 }

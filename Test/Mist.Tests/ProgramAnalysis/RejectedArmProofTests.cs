@@ -299,9 +299,9 @@ public sealed class RejectedArmProofTests
     }
 
     [Theory]
-    [InlineData(1L, null)]
-    [InlineData(2L, "MIST0272")]
-    public void AnArmNoValueReachesOwesNoProof(long nested, string? expected)
+    [InlineData(1L)]
+    [InlineData(2L)]
+    public void ARefinedArmOwesProofEvenIfAnOuterMatchRulesItOut(long nested)
     {
         var h = new HandBuiltRefinements();
         var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
@@ -310,7 +310,7 @@ public sealed class RejectedArmProofTests
 
         var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(switched(1L, inner, h.Literal(1L, offset: 3))));
 
-        RefinedPositionProofTests.AssertReportedAtTheValue(findings, expected);
+        RefinedPositionProofTests.AssertReportedAtTheValue(findings, "MIST0272");
 
         SwitchExpression switched(long constant, Expression matched, Expression otherwise)
         {

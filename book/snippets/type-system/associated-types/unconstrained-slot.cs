@@ -1,8 +1,5 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-internal interface Container<Element>
+internal interface Container
 {
-    Element Get(int index);
 }

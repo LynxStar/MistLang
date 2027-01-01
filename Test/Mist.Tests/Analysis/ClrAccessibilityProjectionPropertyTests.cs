@@ -9,6 +9,7 @@ using Property = FsCheck.Property;
 
 namespace Mist.Tests.Analysis;
 
+[Trait("Tier", "2")]
 public class ClrAccessibilityProjectionPropertyTests
 {
     private static readonly Type FixtureType = typeof(AllAccessibilityLevels);

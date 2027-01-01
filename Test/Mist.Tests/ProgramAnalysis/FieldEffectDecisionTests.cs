@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -56,7 +57,7 @@ public sealed class FieldEffectDecisionTests
             _ => throw new InvalidOperationException(form),
         };
 
-        Assert.Equal(writes, new FieldEffects().MayWrite(node));
+        Assert.Equal(writes, new FieldEffects(new FlowGraphs()).MayWrite(node));
     }
 
     [Theory]
@@ -93,7 +94,7 @@ public sealed class FieldEffectDecisionTests
             _ => throw new InvalidOperationException(form),
         };
 
-        Assert.Equal(writes, new FieldEffects().MayWrite(node));
+        Assert.Equal(writes, new FieldEffects(new FlowGraphs()).MayWrite(node));
     }
 
     private static ImplicitConversionExpression Converted(FieldEffectFragments f, bool copiesClone)

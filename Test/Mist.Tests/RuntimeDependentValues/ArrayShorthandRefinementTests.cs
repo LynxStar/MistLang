@@ -33,15 +33,14 @@ public sealed class ArrayShorthandRefinementTests
 
     private ConstructedType Shorthand(string length)
     {
-        var rank = BindingFragments.At<NamedSizedArrayRankArrayRankSuffixNode>();
-        rank.Length = BindingFragments.Name(length);
+        var rank = (NamedSizedArrayRankArrayRankSuffixNode)ParsedSyntax.Parse($"[{length}]", MistParser.WithPositions.ParseArrayRankSuffix);
 
         return Assert.IsType<ConstructedType>(f.Builder.Resolver.ResolveNamedLength(rank, f.Built.Type("Int32"), f.Scope));
     }
 
     private IMistType Generic(string length)
     {
-        return f.Builder.Resolver.ResolveTypeArguments(BindingFragments.TypeArguments("Int32", length), f.Scope, array)[1];
+        return f.Builder.Resolver.ResolveTypeArguments(ParsedSyntax.Parse($"<Int32, {length}>", MistParser.WithPositions.ParseTypeArgumentList), f.Scope, array)[1];
     }
 
     [Fact]

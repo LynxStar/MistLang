@@ -1,80 +1,130 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class Label
 {
     public readonly string text;
     public readonly int code;
-
     public Label(string text, int code)
     {
-        this.text = "";
-        this.code = default(int);
         this.text = text;
         this.code = code;
     }
-
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Label({this.text}, {this.code})");
+        string t1 = this.text;
+        string t3 = MistText.Format(this.code);
+        return (((("Label(" + t1) + ", ") + t3) + ")");
     }
 }
 
-public readonly struct Severity : System.IEquatable<Severity>
+#nullable enable annotations
+using HashCode = System.HashCode;
+namespace Snippet;
+public readonly struct Severity
 {
-    private byte numberλ { get; init; }
-
-    public static readonly Severity Critical = new Severity { numberλ = 0 };
-    public static readonly Severity Warning = new Severity { numberλ = 1 };
-    public static readonly Severity Info = new Severity { numberλ = 2 };
-
-    private static readonly System.Runtime.CompilerServices.StrongBox<Label>? CriticalλHeld = new System.Runtime.CompilerServices.StrongBox<Label>(new Label("CRITICAL", 1));
-    private static readonly System.Runtime.CompilerServices.StrongBox<Label>? WarningλHeld = new System.Runtime.CompilerServices.StrongBox<Label>(new Label("WARNING", 2));
-    private static readonly System.Runtime.CompilerServices.StrongBox<Label>? InfoλHeld = new System.Runtime.CompilerServices.StrongBox<Label>(new Label("INFO", 3));
-
-    public Label Value => numberλ switch
+    internal readonly byte __position;
+    public static readonly Severity Critical = new Severity(0, true);
+    public static readonly Severity Warning = new Severity(1, true);
+    public static readonly Severity Info = new Severity(2, true);
+    private static readonly Label __payload0 = Snippet.Severity.Initialize_Critical();
+    private static readonly Label __payload1 = Snippet.Severity.Initialize_Warning();
+    private static readonly Label __payload2 = Snippet.Severity.Initialize_Info();
+    internal static Label Initialize_Critical()
     {
-        1 => Snippet.Severity.WarningλHeld!.Value,
-        2 => Snippet.Severity.InfoλHeld!.Value,
-        _ => Snippet.Severity.CriticalλHeld!.Value,
-    };
-
-    public static implicit operator Label(Severity e) => e.Value;
-
-    public static explicit operator Severity?(Label value)
-    {
-        if(Equals(value, Snippet.Severity.CriticalλHeld!.Value)) return Snippet.Severity.Critical;
-        if(Equals(value, Snippet.Severity.WarningλHeld!.Value)) return Snippet.Severity.Warning;
-        if(Equals(value, Snippet.Severity.InfoλHeld!.Value)) return Snippet.Severity.Info;
-        return null;
+        return new Label("CRITICAL", 1);
     }
-
+    internal static Label Initialize_Warning()
+    {
+        return new Label("WARNING", 2);
+    }
+    internal static Label Initialize_Info()
+    {
+        return new Label("INFO", 3);
+    }
+    private Severity(byte tag, bool __1)
+    {
+        this.__position = tag;
+    }
+    public Label Value
+    {
+        get
+        {
+            if ((this.__position == 0))
+            {
+                return Snippet.Severity.__payload0;
+            }
+            if ((this.__position == 1))
+            {
+                return Snippet.Severity.__payload1;
+            }
+            if ((this.__position == 2))
+            {
+                return Snippet.Severity.__payload2;
+            }
+            throw new System.InvalidOperationException();
+        }
+    }
+    public override string ToString()
+    {
+        if ((this.__position == 0))
+        {
+            return "Critical";
+        }
+        if ((this.__position == 1))
+        {
+            return "Warning";
+        }
+        if ((this.__position == 2))
+        {
+            return "Info";
+        }
+        throw new System.InvalidOperationException();
+    }
+    public override bool Equals(object other)
+    {
+        return ((other is Severity) && ((this.__position == ((Severity)other).__position) || object.Equals(this.Value, ((Severity)other).Value)));
+    }
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(this.Value);
+    }
+    public static implicit operator Label(Severity member)
+    {
+        return member.Value;
+    }
     [System.Text.Json.Serialization.JsonConstructor]
     public Severity(Label value)
     {
-        if ((Severity?)value is { } equal) { this = equal; return; }
-        var text = System.Text.Json.JsonSerializer.Serialize<Label>(value);
-        if (System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Critical.Value) == text) { this = Snippet.Severity.Critical; return; }
-        if (System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Warning.Value) == text) { this = Snippet.Severity.Warning; return; }
-        if (System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Info.Value) == text) { this = Snippet.Severity.Info; return; }
-        throw new System.Text.Json.JsonException("The value is no variant of the enum 'Severity'.");
+        if (object.Equals(value, Snippet.Severity.__payload0))
+        {
+            this = Snippet.Severity.Critical;
+            return;
+        }
+        if (object.Equals(value, Snippet.Severity.__payload1))
+        {
+            this = Snippet.Severity.Warning;
+            return;
+        }
+        if (object.Equals(value, Snippet.Severity.__payload2))
+        {
+            this = Snippet.Severity.Info;
+            return;
+        }
+        if (object.Equals(System.Text.Json.JsonSerializer.Serialize(value), System.Text.Json.JsonSerializer.Serialize(Snippet.Severity.__payload0)))
+        {
+            this = Snippet.Severity.Critical;
+            return;
+        }
+        if (object.Equals(System.Text.Json.JsonSerializer.Serialize(value), System.Text.Json.JsonSerializer.Serialize(Snippet.Severity.__payload1)))
+        {
+            this = Snippet.Severity.Warning;
+            return;
+        }
+        if (object.Equals(System.Text.Json.JsonSerializer.Serialize(value), System.Text.Json.JsonSerializer.Serialize(Snippet.Severity.__payload2)))
+        {
+            this = Snippet.Severity.Info;
+            return;
+        }
+        throw new System.Text.Json.JsonException();
     }
-
-    public bool Equals(Severity other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<Label>.Default.Equals(Value, other.Value);
-
-    public override bool Equals(object? other) => other is Severity variant && Equals(variant);
-
-    public override int GetHashCode() => Value is { } value ? System.Collections.Generic.EqualityComparer<Label>.Default.GetHashCode(value) : 0;
-
-    public static bool operator ==(Severity left, Severity right) => left.Equals(right);
-
-    public static bool operator !=(Severity left, Severity right) => !left.Equals(right);
-
-    public override string ToString() => numberλ switch
-    {
-        1 => "Warning",
-        2 => "Info",
-        _ => "Critical",
-    };
 }

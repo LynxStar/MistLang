@@ -29,6 +29,22 @@ public sealed class ParseIncompleteLocationTests
         Assert.StartsWith(opening, incomplete.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AfterALoneCarriageReturnTheMessageAndLocationAgree()
+    {
+        var source = new SourceText("parse-incomplete.mist", "\r}");
+        var diagnostics = new DiagnosticBag();
+        var tokens = new Mist.Lexing.MistLexer().Lex(source, diagnostics);
+
+        _ = new Mist.Parsing.MistParser().Parse(tokens, diagnostics);
+
+        var incomplete = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(ParserDiagnostics.ParseIncomplete, incomplete.Descriptor);
+        var start = incomplete.Position().Start;
+        Assert.Equal((2, 1), (start.Line, start.Column));
+        Assert.StartsWith("Unexpected '}' at line 2.", incomplete.Message, StringComparison.Ordinal);
+    }
+
     private static TokenStream Tokens(string text)
     {
         var tokens = ImmutableArray.CreateBuilder<Token>();

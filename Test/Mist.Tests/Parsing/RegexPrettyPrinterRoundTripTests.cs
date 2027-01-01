@@ -5,17 +5,15 @@ using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class RegexPrettyPrinterRoundTripTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     /// Avoids unescaped backticks and unescaped backslashes (which need special handling).
     private static Gen<char> GenSafeRegexChar()
     {
@@ -131,10 +129,7 @@ public class RegexPrettyPrinterRoundTripTests
 
     private static (CompilationUnitNode? Root, List<Diagnostic> Errors) ParseSource(string source)
     {
-        var sourceText = new SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(source, "test.mist");
 
         var errors = bag.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)

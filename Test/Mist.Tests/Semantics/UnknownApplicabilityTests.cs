@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "1")]
 public sealed class UnknownApplicabilityTests
 {
     private static ClassType Named(string name, string ns = "Standard")

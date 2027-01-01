@@ -1,12 +1,9 @@
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
-using Mist.Generated;
 using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public sealed class FunctionAllocationParseTests
 {
     [Theory]
@@ -17,22 +14,12 @@ public sealed class FunctionAllocationParseTests
     public void SourceToAstToPrettyPrinter_FunctionElementsKeepTheAllocationSize(string allocation)
     {
         var source = $"class Probe {{ void Run() {{ var items = {allocation}; }} }}";
-        var first = Parse(source);
+        var first = ParsedSyntax.ParseFileOrFail(source, "probe.mist");
         var printed = MistPrettyPrinter.Print(first, source);
-        var second = Parse(printed);
+        var second = ParsedSyntax.ParseFileOrFail(printed, "probe.mist");
 
         Assert.Contains(allocation, printed, StringComparison.Ordinal);
         Assert.Equal(Shape(first), Shape(second));
-    }
-
-    private static CompilationUnitNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var text = new SourceText("probe.mist", source);
-        var result = new MistParser().Parse(new MistLexer().Lex(text, diagnostics), diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        return Assert.IsType<CompilationUnitNode>(result.Root);
     }
 
     private static string Shape(Storm.Runtime.SyntaxNode node)

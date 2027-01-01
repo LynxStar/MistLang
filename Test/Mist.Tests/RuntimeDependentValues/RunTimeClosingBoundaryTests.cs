@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -75,28 +74,6 @@ public sealed class RunTimeClosingBoundaryTests
         Assert.Same(length, lifted.TypeArguments[1]);
         Assert.Same(cells, RunTimeClosings.Lift(cells, voidType, Interner));
         Assert.False(RunTimeClosings.Qualifies(rings));
-    }
-
-    [Fact]
-    public void TheBoundaryTypeIsTheSameWhicheverRouteTheBackendTakes()
-    {
-        var captured = slots.Closed(ring, Argument("capture"));
-        var parameter = slots.Closed(cell, Argument("dependent parameter"));
-        bool carried;
-        bool valued;
-
-        using(SlotRoutes.Enter([]))
-        {
-            carried = RunTimeClosings.Qualifies(captured) && RunTimeClosings.Qualifies(parameter);
-        }
-
-        using(SlotRoutes.Enter([ring.TypeParametersList[0], cell.TypeParametersList[0]]))
-        {
-            valued = RunTimeClosings.Qualifies(captured) && RunTimeClosings.Qualifies(parameter);
-        }
-
-        Assert.True(carried);
-        Assert.True(valued);
     }
 
     [Fact]

@@ -1,3 +1,6 @@
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Expressions;
@@ -12,7 +15,7 @@ namespace Mist.ProgramAnalysis;
 
 internal static partial class CloneDispatch
 {
-    private static CallableReachability? PruneCallableSites(List<(object Node, Scope? Scope)> nodes, List<MemberClosing> closings,
+    private static CallableReachability? PruneCallableSites(FlowGraphs flowGraphs, List<(object Node, Scope? Scope)> nodes, List<MemberClosing> closings,
         Dictionary<FunctionReferenceExpression, SourceRoot> groups, HashSet<SourceRoot> nestedBodies,
         List<(Expression Site, SourceRoot Body)> callableUses, HashSet<object> getterRoots,
         Func<object, bool> active, bool includeEscapes)
@@ -27,9 +30,9 @@ internal static partial class CloneDispatch
         var roots = groups.Where(pair => recorded.Contains((pair.Key.Method.Scope, pair.Key.Node))
                 || pair.Key.Method.DeclaringType is AbstractType || CloneCalls.IsSlot(pair.Key.Method)
                 || ((pair.Key.Method.SourceDeclaration ?? pair.Key.Method).Body is { } target && !active(target))
-                || (TypeInitializer.StaticCall(pair.Key.Method, pair.Key.Receiver) is { Type: { } type } && TypeInitializer.Of(type).IsPrecise))
+                || (InitializationCalls.StaticCall(pair.Key.Method, pair.Key.Receiver) is { Type: { } type } && new TypeInitializer(type).IsPrecise))
             .Select(pair => pair.Value).Union(nestedBodies).Where(body => active(body.Root));
-        var abstractTargets = AbstractTargets(nodes, closings);
+        var abstractTargets = AbstractTargets(flowGraphs.Clones, nodes, closings);
         foreach(var pattern in nodes.Select(entry => entry.Node).OfType<PropertyPattern>())
         {
             foreach(var part in pattern.Subpatterns)
@@ -53,7 +56,7 @@ internal static partial class CloneDispatch
         var callers = callableUses.Where(use => active(use.Body.Root))
             .SelectMany(use => bindings.Callees(use.Site).Select(root => (Root: root, use.Body)))
             .ToLookup(pair => pair.Root, pair => pair.Body, ReferenceEqualityComparer.Instance);
-        var reachability = FunctionValueUses.FindReachability(roots, callers, bindings.Targets, bindings.Getters, trackedGetters, includeEscapes);
+        var reachability = FunctionValueUses.FindReachability(flowGraphs, roots, callers, bindings.Targets, bindings.Getters, trackedGetters, includeEscapes);
         var reached = new CallableReachability(reachability, nestedBodies);
         var groupsBySite = groups.Keys.ToLookup(group => (group.Method.Scope, group.Node));
 
@@ -70,7 +73,7 @@ internal static partial class CloneDispatch
         return reached;
     }
 
-    private static ILookup<SyntaxNode, ClosingSite> AbstractTargets(List<(object Node, Scope? Scope)> nodes, List<MemberClosing> closings)
+    private static ILookup<SyntaxNode, ClosingSite> AbstractTargets(CloneDerivation clones, List<(object Node, Scope? Scope)> nodes, List<MemberClosing> closings)
     {
         var calls = new List<AbstractCall>();
         foreach(var (node, scope) in nodes)
@@ -104,7 +107,7 @@ internal static partial class CloneDispatch
 
         var values = nodes.Where(entry => entry.Node is Expression expression && IsConcreteValue(expression))
             .Select(entry => (ValueType(((Expression)entry.Node).Type), (object?)DeclarationScope(entry.Scope))).ToHashSet();
-        return AbstractClosings(calls, values, closings).ToLookup(site => site.Dispatch!.Call.Node);
+        return AbstractClosings(clones, calls, values, closings).ToLookup(site => site.Dispatch!.Call.Node);
     }
 
     private sealed class CallableReachability

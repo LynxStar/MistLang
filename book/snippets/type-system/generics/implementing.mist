@@ -15,3 +15,8 @@ public class GenericBox<T> : IGenericContainer<T>
         return item;
     }
 }
+
+class BoxExample
+{
+    public static IGenericContainer<int> Create() { return new GenericBox<int>(42); }
+}

@@ -23,24 +23,25 @@ public sealed class TypeParameterNameTests
     [InlineData("distinct", 0)]
     public void ARepeatedNameIsRefusedAtEachRepeat(string shape, int findings)
     {
-        var nodes = shape switch
+        var written = shape switch
         {
-            "dependent-twice" => new[] { Dependent("N", 10), Dependent("N", 20) },
-            "ordinary-then-dependent" => [Ordinary("N", 10), Dependent("N", 20)],
-            "ordinary-twice" => [Ordinary("T", 10), Ordinary("T", 20)],
-            "three-of-one-name" => [Dependent("N", 10), Ordinary("N", 20), Dependent("N", 30)],
-            _ => [Dependent("N", 10), Ordinary("T", 20)],
+            "dependent-twice" => "<N : int, N : int>",
+            "ordinary-then-dependent" => "<N, N : int>",
+            "ordinary-twice" => "<T, T>",
+            "three-of-one-name" => "<N : int, N, N : int>",
+            _ => "<N : int, T>",
         };
+        var parameters = ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeParameterList);
         var diagnostics = new DiagnosticBag();
         var box = new ClassType("Box<>", "Probe", new Scope(null), null, null);
 
         TypeParameterPopulator.Populate(
-            box, box.Scope, box, new TypeParameterListNode { TypeParameter = nodes[0], TypeParameters = [.. nodes.Skip(1)] }, diagnostics);
+            box, box.Scope, box, parameters, diagnostics);
 
         var reported = diagnostics.ToImmutableArray();
         Assert.Equal(findings, reported.Length);
         Assert.All(reported, diagnostic => Assert.Equal("MIST0408", diagnostic.Number.Value));
-        Assert.Equal(nodes.Length, box.TypeParametersList.Count);
+        Assert.Equal(1 + parameters.TypeParameters.Length, box.TypeParametersList.Count);
     }
 
     [Fact]
@@ -50,9 +51,9 @@ public sealed class TypeParameterNameTests
         var box = new ClassType("Box<>", "Probe", new Scope(null), null, null);
 
         TypeParameterPopulator.Populate(
-            box, box.Scope, box, new TypeParameterListNode { TypeParameter = Dependent("N", 10), TypeParameters = [Dependent("N", 40)] }, diagnostics);
+            box, box.Scope, box, ParsedSyntax.Parse("<N : int, N : int>", MistParser.WithPositions.ParseTypeParameterList), diagnostics);
 
-        Assert.Equal(41, Assert.Single(diagnostics.ToImmutableArray()).Position().Start.Column);
+        Assert.Equal(11, Assert.Single(diagnostics.ToImmutableArray()).Position().Start.Column);
     }
 
     [Theory]
@@ -86,20 +87,5 @@ public sealed class TypeParameterNameTests
         };
 
         Assert.Equal(conflicts ? parameter : null, TypeParameterPopulator.NamedLike(nested, holder));
-    }
-
-    private static TypeParameterNode Dependent(string name, int offset)
-    {
-        var node = BindingFragments.At<DependentTypeParameterTypeParameterNode>(offset);
-        node.Name = BindingFragments.Token(name);
-        node.ValueType = new IntTypePrimitiveTypeNode();
-        return node;
-    }
-
-    private static TypeParameterNode Ordinary(string name, int offset)
-    {
-        var node = BindingFragments.At<RegularTypeParameterTypeParameterNode>(offset);
-        node.Name = BindingFragments.Token(name);
-        return node;
     }
 }

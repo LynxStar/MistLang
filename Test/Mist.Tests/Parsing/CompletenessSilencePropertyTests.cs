@@ -6,25 +6,22 @@ using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
-using Mist.Lexing;
-using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 /// **Validates: Requirements 3.2**
+[Trait("Tier", "2")]
 public class CompletenessSilencePropertyTests
 {
-    private static readonly MistLexer Lexer = new();
-    private static readonly MistParser Parser = new();
-
     private static ImmutableArray<Diagnostic> ParseAndGetDiagnostics(string source)
     {
         var sourceText = new SourceText("test.mist", source);
         var lexBag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, lexBag);
+        var tokens = LexedText.Scan(sourceText, lexBag);
 
         var parseBag = new DiagnosticBag();
-        _ = Parser.Parse(tokens, parseBag);
+        _ = ParsedSyntax.ParseTokens(tokens, parseBag);
 
         return parseBag.ToImmutableArray();
     }

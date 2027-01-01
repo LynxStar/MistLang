@@ -5,14 +5,14 @@ using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
+using WithPositions = Mist.Generated.MistParser.WithPositions;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "2")]
 public class AbstractRoundTripPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     private static Storm.Runtime.Token Tok(string lexeme)
     {
         return new(
@@ -45,20 +45,6 @@ public class AbstractRoundTripPropertyTests
         }
     }
 #pragma warning restore CA1034
-
-    private static MethodDeclarationNode MakeAbstractMethod(
-        string name,
-        TypeReferenceNode? returnType = null,
-        ParameterListNode? parameters = null)
-    {
-        return new MethodDeclarationNode
-        {
-            Name = Tok(name),
-            ReturnType = returnType ?? new TypeReferenceNode { First = new VoidSingleTypeRefSingleTypeRefNode() },
-            Parameters = parameters,
-            Body = new CallableNoBodyCallableBodyNode(),
-        };
-    }
 
     private static TypeBodyDeclarationNode MakeAbstractDecl(
         string name,
@@ -170,15 +156,6 @@ public class AbstractRoundTripPropertyTests
             Items = typeDecls.ToImmutableArray().AsTopLevelItems(),
         };
     }
-
-    private static readonly TypeReferenceNode VoidType = new() { First = new VoidSingleTypeRefSingleTypeRefNode() };
-    private static readonly TypeReferenceNode IntType = new()
-    {
-        First = new PrimitiveSingleTypeRefSingleTypeRefNode
-        {
-            PrimitiveType = new IntTypePrimitiveTypeNode(),
-        }
-    };
 
     private static readonly string[] AbstractNames =
         ["IAlpha", "IBeta", "IGamma", "IDelta", "IEpsilon", "IZeta"];
@@ -385,10 +362,7 @@ public class AbstractRoundTripPropertyTests
             return false.ToProperty().Label("printed1 was empty");
         }
 
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", printed1);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(printed1, "test.mist");
 
         var errors = bag.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -411,137 +385,69 @@ public class AbstractRoundTripPropertyTests
             .Label($"Mismatch.\nPrinted1:\n{printed1}\nPrinted2:\n{printed2}");
     }
 
-    [Fact]
-    public void RoundTrip_EmptyAbstract()
+    [Theory]
+    [InlineData("abstract IEmpty {}")]
+    [InlineData("""
+        abstract IWorker
+        {
+            void DoWork();
+            int GetValue();
+            void Process(int x);
+        }
+        """)]
+    [InlineData("""
+        abstract IBase
+        {
+            void BaseMethod();
+        }
+
+        abstract IDerived : IBase
+        {
+            void DerivedMethod();
+        }
+        """)]
+    [InlineData("""
+        abstract IRunnable
+        {
+            void Run();
+        }
+
+        class Runner : IRunnable
+        {
+            void Run() {}
+        }
+        """)]
+    [InlineData("""
+        abstract IComparable
+        {
+            int CompareTo();
+        }
+
+        struct Point : IComparable
+        {
+            int x;
+        }
+        """)]
+    [InlineData("""
+        abstract IShape
+        {
+            int Area();
+            void Draw();
+        }
+
+        public class Circle : IShape
+        {
+            int radius;
+        }
+
+        struct Square : IShape
+        {
+            int side;
+        }
+        """)]
+    public void AbstractDeclarations_RoundTrip(string source)
     {
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode
-            {
-                TypeBody = MakeAbstractDecl("IEmpty",
-                    ImmutableArray<MethodDeclarationNode>.Empty),
-            });
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_AbstractWithMethods()
-    {
-        var methods = ImmutableArray.Create(
-            MakeAbstractMethod("DoWork"),
-            MakeAbstractMethod("GetValue", IntType),
-            MakeAbstractMethod("Process", VoidType,
-                new ParameterListNode
-                {
-                    Parameter = new ParameterNode
-                    {
-                        Type = IntType,
-                        Name = Tok("x"),
-                    },
-                }));
-
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode
-            {
-                TypeBody = MakeAbstractDecl("IWorker", methods),
-            });
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_AbstractInheritance()
-    {
-        var baseAbstract = MakeAbstractDecl("IBase",
-            ImmutableArray.Create(MakeAbstractMethod("BaseMethod")));
-        var derivedAbstract = MakeAbstractDecl("IDerived",
-            ImmutableArray.Create(MakeAbstractMethod("DerivedMethod")),
-            parentAbstractName: "IBase");
-
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode { TypeBody = baseAbstract },
-            new BodyTypeTypeDeclarationNode { TypeBody = derivedAbstract });
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_ClassImplementingAbstract()
-    {
-        var abstractDecl = MakeAbstractDecl("IRunnable",
-            ImmutableArray.Create(MakeAbstractMethod("Run")));
-
-        var classDecl = MakeClassDecl("Runner",
-            ImmutableArray.Create<MemberDeclarationNode>(
-                new MethodMemberMemberDeclarationNode
-                {
-                    Method = MakeMethod("Run", VoidType, ImmutableArray<StatementNode>.Empty),
-                }),
-            baseOrAbstractName: "IRunnable");
-
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode { TypeBody = abstractDecl },
-            new BodyTypeTypeDeclarationNode { TypeBody = classDecl });
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_StructImplementingAbstract()
-    {
-        var abstractDecl = MakeAbstractDecl("IComparable",
-            ImmutableArray.Create(MakeAbstractMethod("CompareTo", IntType)));
-
-        var structDecl = MakeStructDecl("Point",
-            ImmutableArray.Create<MemberDeclarationNode>(
-                new FieldMemberMemberDeclarationNode
-                {
-                    Field = MakeField("x", IntType),
-                }),
-            abstractName: "IComparable");
-
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode { TypeBody = abstractDecl },
-            new BodyTypeTypeDeclarationNode { TypeBody = structDecl });
-
-        AssertRoundTrip(ast);
-    }
-
-    [Fact]
-    public void RoundTrip_MixedDeclarations()
-    {
-        var abstractDecl = MakeAbstractDecl("IShape",
-            ImmutableArray.Create(
-                MakeAbstractMethod("Area", new TypeReferenceNode
-                {
-                    First = new PrimitiveSingleTypeRefSingleTypeRefNode
-                    {
-                        PrimitiveType = new IntTypePrimitiveTypeNode(),
-                    }
-                }),
-                MakeAbstractMethod("Draw")));
-
-        var classDecl = MakeClassDecl("Circle",
-            ImmutableArray.Create<MemberDeclarationNode>(
-                new FieldMemberMemberDeclarationNode
-                {
-                    Field = MakeField("radius", IntType),
-                }),
-            baseOrAbstractName: "IShape",
-            modifiers: ImmutableArray.Create<ModifierNode>(new PublicModifierModifierNode()));
-
-        var structDecl = MakeStructDecl("Square",
-            ImmutableArray.Create<MemberDeclarationNode>(
-                new FieldMemberMemberDeclarationNode
-                {
-                    Field = MakeField("side", IntType),
-                }),
-            abstractName: "IShape");
-
-        var ast = MakeCompilationUnit(
-            new BodyTypeTypeDeclarationNode { TypeBody = abstractDecl },
-            new BodyTypeTypeDeclarationNode { TypeBody = classDecl },
-            new BodyTypeTypeDeclarationNode { TypeBody = structDecl });
+        var ast = ParsedSyntax.Parse(source, WithPositions.ParseCompilationUnit);
 
         AssertRoundTrip(ast);
     }
@@ -551,10 +457,7 @@ public class AbstractRoundTripPropertyTests
         var printed1 = MistPrettyPrinter.Print(ast);
         Assert.False(string.IsNullOrWhiteSpace(printed1), "Pretty-printed output should not be empty");
 
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", printed1);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
+        var (result, bag) = ParsedSyntax.ParseFile(printed1, "test.mist");
 
         var errors = bag.ToImmutableArray()
             .Where(d => d.Severity == DiagnosticSeverity.Error)

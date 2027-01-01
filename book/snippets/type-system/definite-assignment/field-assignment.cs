@@ -1,40 +1,30 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Connection
-{
-    public string Host;
-    public int Port;
-
-    public Connection(string host, int port)
-    {
-        this.Host = "";
-        this.Port = default(int);
-        this.Host = host;
-        this.Port = port;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"{this.Host}:{this.Port}");
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Connection conn = new Connection("localhost", 8080);
-        System.Console.WriteLine(conn.Describe());
+        Console.WriteLine(conn.Describe());
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Connection
+{
+    public string Host;
+    public int Port;
+    public Connection(string host, int port)
     {
+        this.Host = host;
+        this.Port = port;
     }
-
-    public static Program __CreateDefault()
+    public string Describe()
     {
-        return new Program();
+        string t1 = this.Host;
+        string t3 = MistText.Format(this.Port);
+        return ((t1 + ":") + t3);
     }
 }

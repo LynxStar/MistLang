@@ -41,7 +41,7 @@ public static partial class ProjectFileParser
 
             foreach(var (name, entry) in table)
             {
-                if(string.IsNullOrWhiteSpace(name) || name is "." or ".." || !ValidNamePattern().IsMatch(name)
+                if(string.IsNullOrWhiteSpace(name) || name is "." or ".." || ManifestNameRejection(name) is not null
                     || $"{configuration.Name}.Generated.{name}".Length > MaxNameLength)
                 {
                     return invalid(name, "invalid generator name or generated identity exceeds 128 characters");

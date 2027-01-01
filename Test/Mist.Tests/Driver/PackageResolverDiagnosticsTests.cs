@@ -5,14 +5,11 @@ using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Driver;
 
-/// <summary>
-/// An invalid version string fails NuGetVersion.TryParse before any feed is contacted, so only the
-/// Newtonsoft.Json cases need a network or a cached package.
-/// </summary>
 public sealed class PackageResolverDiagnosticsTests
 {
     private const string TargetFramework = "net10.0";
 
+    [Trait("Tier", "2")]
     [Fact]
     public void EmptyPackages_ReturnsEmptyResultWithZeroFailures()
     {
@@ -29,6 +26,7 @@ public sealed class PackageResolverDiagnosticsTests
         Assert.False(diagnostics.HasErrors);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void DefaultPackages_ReturnsEmptyResultWithZeroFailures()
     {
@@ -45,6 +43,7 @@ public sealed class PackageResolverDiagnosticsTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void InvalidVersionString_EmitsSingleMistPkg002AndCountsFailure()
     {
@@ -65,6 +64,7 @@ public sealed class PackageResolverDiagnosticsTests
         Assert.Empty(result.AssemblyPaths);
     }
 
+    [Trait("Tier", "2")]
     [Fact]
     public void MultipleFailingPackages_EmitOneIndependentDiagnosticEach()
     {
@@ -88,59 +88,27 @@ public sealed class PackageResolverDiagnosticsTests
         Assert.Empty(result.Resolved);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void FailingPackageDoesNotPreventSiblingResolution()
     {
         var diagnostics = new DiagnosticBag();
+        var good = new NuGetPackageReference("Newtonsoft.Json", "13.0.3");
 
-        var result = PackageResolver.ResolvePackages(
-            [
-                new NuGetPackageReference("BadPackage", "not-a-version"),
-                new NuGetPackageReference("Newtonsoft.Json", "13.0.3"),
-            ],
-            TargetFramework,
-            diagnostics);
-
-        var invalidVersionDiag = diagnostics.ToImmutableArray()
-            .FirstOrDefault(d => d.Number.Value == "MIST0036" && d.Message.Contains("BadPackage"));
-        Assert.NotNull(invalidVersionDiag);
-
-        Assert.True(result.FailureCount >= 1,
-            "Expected at least 1 failure for the invalid version package");
-
-        // The valid package should resolve (if network is available).
-        if(result.Resolved.Length > 0)
-        {
-            var info = result.Resolved.FirstOrDefault(r =>
-                r.Name.Equals("Newtonsoft.Json", StringComparison.OrdinalIgnoreCase));
-            Assert.NotNull(info);
-            Assert.True(info.AssemblyCount > 0);
-        }
-    }
-
-    [Fact]
-    public void RealPackage_ResolvesSuccessfully()
-    {
-        var diagnostics = new DiagnosticBag();
-
-        var result = PackageResolver.ResolvePackages(
-            [new NuGetPackageReference("Newtonsoft.Json", "13.0.3")],
-            TargetFramework,
-            diagnostics);
-
-        // If network is available and dotnet is installed, this should succeed.
-        if(!diagnostics.HasErrors)
-        {
-            Assert.Equal(0, result.FailureCount);
-            var info = Assert.Single(result.Resolved);
-            Assert.Equal("Newtonsoft.Json", info.Name);
-            Assert.True(info.AssemblyCount > 0, "Expected at least one assembly from Newtonsoft.Json");
-            Assert.NotEmpty(result.AssemblyPaths);
-
-            foreach(var path in result.AssemblyPaths)
+        var result = PackageResolver.ResolveValidated([new NuGetPackageReference("BadPackage", "not-a-version"), good],
+            diagnostics, null, valid =>
             {
-                Assert.True(File.Exists(path), $"Assembly path does not exist: {path}");
-            }
-        }
+                Assert.Equal(good, Assert.Single(valid));
+                return new PackageResolutionResult(["Json.dll"], [new ResolvedPackageInfo(good.Name, good.Version, TargetFramework, 1)], 0);
+            });
+
+        var error = Assert.Single(diagnostics.Admitted);
+        Assert.Equal("MIST0036", error.Number.Value);
+        Assert.Contains("BadPackage", error.Message);
+        Assert.Equal(1, result.FailureCount);
+        var resolved = Assert.Single(result.Resolved);
+        Assert.Equal(good.Name, resolved.Name);
+        Assert.Equal(1, resolved.AssemblyCount);
+        Assert.Equal("Json.dll", Assert.Single(result.AssemblyPaths));
     }
 }

@@ -45,9 +45,9 @@ public sealed class AsyncLambdaDiscardDecisionTests
         {
             IsAsync = isAsync,
         };
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(lambda);
+        plan.DiscardAt(new FlowGraphs(), lambda);
 
         Assert.Same(discards ? result : null, EndedValues.DiscardedBy(lambda));
         Assert.Equal(discards, plan.EndsAtStatement(result));
@@ -66,12 +66,12 @@ public sealed class AsyncLambdaDiscardDecisionTests
         {
             IsAsync = isAsync,
         };
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(lambda);
+        plan.DiscardAt(new FlowGraphs(), lambda);
 
         Assert.Same(pending, EndedValues.DiscardedBy(lambda));
-        Assert.Same(endsInPlace ? null : pending, EndedValues.AwaitedBy(lambda));
+        Assert.Same(endsInPlace ? null : pending, EndedValues.AwaitedBy(new FlowGraphs(), lambda));
         Assert.Equal(endsInPlace, plan.EndsAtStatement(pending));
     }
 
@@ -87,11 +87,11 @@ public sealed class AsyncLambdaDiscardDecisionTests
         {
             IsAsync = isAsync,
         };
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(lambda);
+        plan.DiscardAt(new FlowGraphs(), lambda);
 
-        Assert.Null(EndedValues.AwaitedBy(lambda));
+        Assert.Null(EndedValues.AwaitedBy(new FlowGraphs(), lambda));
         Assert.Equal(completed, plan.Discarded.Count());
     }
 

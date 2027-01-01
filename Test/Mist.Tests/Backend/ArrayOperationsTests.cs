@@ -31,19 +31,19 @@ public sealed class ArrayOperationsTests
         {
             visited.Add(value);
             return value == 0;
-        });
+        }, value => (int?)value, null);
 
-        Assert.Equal(0, Assert.IsType<int>(result));
+        Assert.Equal(0, result);
         Assert.Equal([2, 0], visited);
-        Assert.Null(ArrayOperations.Find([0, 1], value => value == 2));
-        Assert.Null(ArrayOperations.Find(Array.Empty<int>(), _ => throw new InvalidOperationException()));
+        Assert.Null(ArrayOperations.Find([0, 1], value => value == 2, value => (int?)value, null));
+        Assert.Null(ArrayOperations.Find(Array.Empty<int>(), _ => throw new InvalidOperationException(), value => (int?)value, null));
     }
 
     [Fact]
     public void FindReturnsTheFirstReferenceMatch()
     {
         var first = new EqualValue(1);
-        Assert.Same(first, ArrayOperations.Find([first, new EqualValue(1)], _ => true));
+        Assert.Same(first, ArrayOperations.Find([first, new EqualValue(1)], _ => true, value => value, null));
     }
 
     [Fact]

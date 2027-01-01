@@ -1,0 +1,7 @@
+using System;
+namespace NativeSlot;
+
+public class Report : IFormattable
+{
+    public string ToString(string format, IFormatProvider provider) { return "report"; }
+}

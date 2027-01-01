@@ -109,7 +109,7 @@ internal sealed class AttributeBuilder(BuilderContext context)
             attributeType = ErrorType.Instance;
         }
 
-        var flags = new AttributeFlags(attributeType, metadataScope, context);
+        var targets = new AttributeArguments(attributeType, metadataScope, context);
         var positional = new List<Expression>();
         var named = new List<(string, Expression)>();
 
@@ -120,7 +120,7 @@ internal sealed class AttributeBuilder(BuilderContext context)
                 switch(argument)
                 {
                     case NamedAttributeArgumentAttributeArgumentNode namedArgument:
-                        named.Add((namedArgument.Name.Lexeme, BindNamed(namedArgument, flags, metadataScope)));
+                        named.Add((namedArgument.Name.Lexeme, BindNamed(namedArgument, targets, metadataScope)));
                         break;
                     case PositionalAttributeArgumentAttributeArgumentNode positionalArgument:
                         positional.Add(Literal(positionalArgument.Value) is { } literal
@@ -131,12 +131,12 @@ internal sealed class AttributeBuilder(BuilderContext context)
             }
         }
 
-        var expected = flags.Positional(positional);
+        var expected = targets.Positional(positional);
         var settled = positional.Select((argument, i) => argument is UnboundContextualExpression literal
             ? BindOrdinary(literal.Syntax, metadataScope, expected[i])
             : argument).ToList();
 
-        return new DeclaredAttribute(node, attributeType, settled, named);
+        return new DeclaredAttribute(node, attributeType, settled, named, targets.Select(settled, node));
     }
 
     private IMistType ResolveAttributeType(AttributeNode node, Scope scope, IMistType? definition)
@@ -218,10 +218,10 @@ internal sealed class AttributeBuilder(BuilderContext context)
         return scope.Lookup(new LookupRequest(name, MemberVisibility.None, LocationNode: null)) as TypeResult;
     }
 
-    private Expression BindNamed(NamedAttributeArgumentAttributeArgumentNode argument, AttributeFlags flags, Scope scope)
+    private Expression BindNamed(NamedAttributeArgumentAttributeArgumentNode argument, AttributeArguments targets, Scope scope)
     {
         return Literal(argument.Value) is { } literal
-            ? BindOrdinary(literal, scope, flags.Named(argument.Name.Lexeme))
+            ? BindOrdinary(literal, scope, targets.Named(argument.Name.Lexeme))
             : BindValue(argument.Value, scope);
     }
 

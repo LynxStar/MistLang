@@ -1,7 +1,7 @@
 // Purity Requirements 7.1 and 7.2: an element of a tuple or a struct is part of the value its field holds, so the field
 // that holds the value decides whether a pure scope may read the element. An object a field holds is not part of it.
 
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -45,7 +45,7 @@ public sealed class PurityElementReadTests
     {
         var (type, _) = Shape(held);
 
-        Assert.Equal(expected, PurityJudge.IsValueStorage(Static(Holder(type, isStatic: true, isReadonly: true))));
+        Assert.Equal(expected, SourceAccess.IsValueStorage(Static(Holder(type, isStatic: true, isReadonly: true))));
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class PurityElementReadTests
         var (type, path) = Shape("nested tuple");
         var inner = Access(Static(Holder(type, isStatic: true, isReadonly: true)), path[0]);
 
-        Assert.True(PurityJudge.IsValueStorage(inner));
+        Assert.True(SourceAccess.IsValueStorage(inner));
     }
 
     [Theory]

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -34,11 +35,12 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
                     break;
 
-                case SwapExpression swap when ExchangeDecision.NotAnOperand(swap.Left, byReference: true) is null && ExchangeDecision.NotAnOperand(swap.Right, byReference: true) is null
-                    && Assignability.JudgeSwap(swap.Left.Type, swap.Right.Type) is { } differ:
+                case SwapExpression swap when SourceWrite.Sides(swap) is (var left, var right)
+                    && ExchangeDecision.NotAnOperand(left, byReference: true) is null && ExchangeDecision.NotAnOperand(right, byReference: true) is null
+                    && Assignability.JudgeSwap(left.Type, right.Type) is { } differ:
                     context.Refuse(
-                        swap, differ, [swap.Left, swap.Right],
-                        RefinementFindings.Snapshot(swap.Left.Type), RefinementFindings.Snapshot(swap.Right.Type));
+                        swap, differ, [left, right],
+                        RefinementFindings.Snapshot(left.Type), RefinementFindings.Snapshot(right.Type));
                     break;
 
                 case ImplicitConversionExpression conversion when Assignability.JudgeSelection(conversion.AmbiguousOperators.Count) is { } ambiguity:
@@ -186,7 +188,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         if(descriptor is not null && target.At is { } at
             && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {
-            context.Report(descriptor, at, target.About, Assignability.Reported(descriptor, target.From, target.To, interner));
+            context.Report(descriptor, at, target.About, Assignability.Reported(descriptor, target.From, target.ReportedParameterType ?? target.To, interner));
         }
 
         if(descriptor is null && !target.RequiresIdentity)
@@ -205,7 +207,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
         foreach(var (entering, slot, tuples) in TupleRefinementSites.Ambiguous(value, target, context.Model.TypeInterner))
         {
-            if(TupleEntry.Entered(entering, slot) is null && isCarried?.Value == true)
+            if(TupleEntry.Entered(context.Model.TypeInterner.Emitted.Unions, entering, slot) is null && isCarried?.Value == true)
             {
                 continue;
             }

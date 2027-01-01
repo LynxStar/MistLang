@@ -167,7 +167,7 @@ internal static class RefinementClosings
     public static TypeParameter? NoCreationValue(IMistType type)
     {
         return FindSlot(type, (definition, argument) => argument is RefinementArgument
-            || (argument is UnknownType or UnknownValueType && !RunTimeClosings.IsSpan(definition)))?.Parameter;
+            || (argument is UnknownType or UnknownValueType && !WellKnownTypes.IsSpan(definition)))?.Parameter;
     }
 
     private static bool ReportRefusal(IMistType type, LookupResult? member, TypeParameter? parameter, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)

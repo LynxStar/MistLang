@@ -1,90 +1,94 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Ticket
-{
-    public int Seat;
-
-    public Ticket(int seat)
-    {
-        this.Seat = default(int);
-        this.Seat = seat;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine(System.FormattableString.Invariant($"released seat {this.Seat}"));
-    }
-}
-
 public class Program
 {
-    public static Result__Snippet_Ticket__Standard_String Reserve(int seat)
+    public static Result_Of_Snippet_Ticket_And_String Reserve(int seat)
     {
-        if (seat < 1)
+        if ((seat < 1))
         {
-            return Result__Snippet_Ticket__Standard_String.Failure("no such seat");
+            return new Result_Of_Snippet_Ticket_And_String(false, "Standard.String", ((object)"no such seat"));
         }
-        return Result__Snippet_Ticket__Standard_String.Success(new Ticket(seat));
+        return new Result_Of_Snippet_Ticket_And_String(true, "Snippet.Ticket", ((object)new Ticket(seat)));
     }
-
     public static void Main()
     {
-        Result__Snippet_Ticket__Standard_String reservation = Reserve(12);
-        var __e1 = true;
+        Result_Of_Snippet_Ticket_And_String reservation = Program.Reserve(12);
+        bool owns1 = true;
         try
         {
+            Ticket ticket = default(Ticket);
             {
+                bool owns4 = false;
+                try
                 {
-                    Ticket ticket = default!;
-                    var __e2 = false;
-                    try
+                    Union_Snippet_Ticket_String t5 = new Union_Snippet_Ticket_String(reservation.Tag, reservation.Payload);
+                    bool t6 = (t5.Payload is Ticket);
+                    if (t6)
                     {
-                        if ((__e1 && reservation.Value.AsTicketOrNull is Ticket __e3 && MistOwnership.Bound(__e3, out ticket) && !(__e1 = false) && (__e2 = true)))
-                        {
-                            System.Console.WriteLine(System.FormattableString.Invariant($"reserved seat {ticket.Seat}"));
-                        }
+                        ticket = ((Ticket)t5.Payload);
+                        owns1 = false;
+                        owns4 = true;
+                        Console.WriteLine(("reserved seat " + MistText.Format(ticket.Seat)));
                     }
-                    finally
+                }
+                finally
+                {
+                    if (owns4)
                     {
-                        if (__e2)
-                        {
-                            __e2 = false; ticket.Drop();
-                        }
+                        ticket.Drop();
                     }
                 }
             }
-            Result__Snippet_Ticket__Standard_String refused = Reserve(0);
+            Result_Of_Snippet_Ticket_And_String refused = Program.Reserve(0);
             try
             {
+                string reason = default(string);
                 {
-                    if (refused.Value.AsStringOrNull is string reason)
+                    Union_Snippet_Ticket_String t13 = new Union_Snippet_Ticket_String(refused.Tag, refused.Payload);
+                    bool t14 = (t13.Payload is string);
+                    if (t14)
                     {
-                        System.Console.WriteLine($"refused: {reason}");
+                        reason = ((string)t13.Payload);
+                        Console.WriteLine(("refused: " + reason));
                     }
                 }
             }
             finally
             {
-                refused.Drop();
+                if (refused.Success)
+                {
+                    Ticket t12 = ((Ticket)refused.Payload);
+                    t12.Drop();
+                }
             }
         }
         finally
         {
-            if (__e1)
+            if (owns1)
             {
-                reservation.Drop();
+                if (reservation.Success)
+                {
+                    Ticket t3 = ((Ticket)reservation.Payload);
+                    t3.Drop();
+                }
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippet;
+public class Ticket
+{
+    public int Seat;
+    public Ticket(int seat)
     {
+        this.Seat = seat;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine(("released seat " + MistText.Format(this.Seat)));
     }
 }

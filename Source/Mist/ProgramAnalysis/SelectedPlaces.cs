@@ -1,11 +1,10 @@
-using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis;
 
@@ -18,34 +17,7 @@ internal static class SelectedPlaces
 {
     public static Expression Resolved(Expression expression)
     {
-        var unwrapped = Operands.Unwrapped(expression);
-
-        if(unwrapped is not (SwitchExpression or CoalesceExpression))
-        {
-            return unwrapped;
-        }
-
-        var leaves = Operands.Selected(unwrapped).ToList();
-        var places = leaves.Select(PlaceOf).ToList();
-
-        return places is [{ } first, ..] && places.All(place => place is { } named && Same(named, first)) ? leaves[0] : unwrapped;
-    }
-
-    private static (LocalVariable Root, ImmutableArray<Field> Path)? PlaceOf(Expression expression)
-    {
-        return Resolved(expression) switch
-        {
-            ResultIdentityExpression identity => PlaceOf(identity.Operand),
-            LocalReferenceExpression { Local: var local } => (local, []),
-            MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
-                when Holds(field) && PlaceOf(receiver) is { } holder && (Tracked(holder.Root) || holder.Root.InfersOwnership) => (holder.Root, holder.Path.Add(field)),
-            _ => null,
-        };
-    }
-
-    private static bool Same((LocalVariable Root, ImmutableArray<Field> Path) left, (LocalVariable Root, ImmutableArray<Field> Path) right)
-    {
-        return ReferenceEquals(left.Root, right.Root) && left.Path.SequenceEqual(right.Path);
+        return PlacePaths.Selection(expression, Holds, Tracked);
     }
 
     private static bool Holds(Field field)

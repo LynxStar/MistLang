@@ -22,9 +22,7 @@ public sealed class RefRebindBindingTests
         fragments.Scope.DeclareLocal(source, HandBuiltModel.Node(), fragments.Diagnostics);
         fragments.Scope.Narrow(destination, narrower);
         fragments.Scope.Narrow(source, narrower);
-        var node = BindingFragments.At<RefRebindStatementNode>();
-        node.Name = new RefRebindNameNode { Identifier = BindingFragments.Token("alias") };
-        node.Source = BindingFragments.Expression(BindingFragments.Identifier("storage"));
+        var node = ParsedSyntax.Parse("ref alias = ref storage;", MistParser.WithPositions.ParseRefRebindStatement);
 
         var rebind = RefRebindBinder.Bind(node, fragments.Binding, fragments.Builder);
 

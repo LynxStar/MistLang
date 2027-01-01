@@ -1,43 +1,90 @@
-using Standard;
-using System;
-using System.IO;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace CatchBoundaryExample;
-
 public class Program
 {
-    public static ResultʹOwnedʹUnrestricted__Standard_String__Standard_Error Read(string path)
+    public static ResultʹOwnedʹUnrestricted_Of_String_And_Error Read(string path)
     {
-        var __e1 = ((Func<(Func<string, string>, string), ResultʹOwnedʹUnrestricted__Standard_String__System_Exception>)((__e2) =>
-{
-    try
-    {
-        return ResultʹOwnedʹUnrestricted__Standard_String__System_Exception.Success(__e2.Item1(__e2.Item2));
-    }
-    catch (Exception __e3)
-    {
-        return ResultʹOwnedʹUnrestricted__Standard_String__System_Exception.Failure(__e3);
-    }
-}
-))((File.ReadAllText, path));
-        if (!__e1.IsSuccess)
+        System.Func<string, string> t2 = (string path_1) =>
         {
-            return ResultʹOwnedʹUnrestricted__Standard_String__Standard_Error.Failure(((Error)(__e1.Value.AsException)));
+            return System.IO.File.ReadAllText(path_1);
+        };
+        string t3 = path;
+        ResultʹOwnedʹUnrestricted_Of_String_And_Exception t4 = new System.Func<ResultʹOwnedʹUnrestricted_Of_String_And_Exception>(() =>
+        {
+            try
+            {
+                return new ResultʹOwnedʹUnrestricted_Of_String_And_Exception(true, default(string), t2(t3));
+            }
+            catch (System.Exception error)
+            {
+                return new ResultʹOwnedʹUnrestricted_Of_String_And_Exception(false, default(string), error);
+            }
+        })();
+        if (t4.Success)
+        {
         }
-        return ResultʹOwnedʹUnrestricted__Standard_String__Standard_Error.Success(__e1.Value.AsString);
+        else
+        {
+            return new ResultʹOwnedʹUnrestricted_Of_String_And_Error(false, "Standard.Error", ((object)((Standard.Error)((System.Exception)t4.Payload))));
+        }
+        return new ResultʹOwnedʹUnrestricted_Of_String_And_Error(true, "Standard.String", ((object)((string)t4.Payload)));
     }
-
     public static void Main()
     {
-        Console.WriteLine(Read("").Value switch { { AsStringOrNull: string text } => text, { AsErrorOrNull: Error error } when new bool?(true).GetValueOrDefault() && error.GetOriginalException() is Exception original => original.GetType().Name, { AsErrorOrNull: Error error } => error.Message });
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        string text = default(string);
+        Standard.Error error = default(Standard.Error);
+        System.Exception original = default(System.Exception);
+        Standard.Error error_1 = default(Standard.Error);
+        ResultʹOwnedʹUnrestricted_Of_String_And_Error t1 = Program.Read("");
+        Union_Error_String t2 = new Union_Error_String(t1.Tag, t1.Payload);
+        string t3;
+        bool t4 = (t2.Payload is string);
+        if (t4)
+        {
+            text = ((string)t2.Payload);
+            t3 = text;
+        }
+        else
+        {
+            bool t6 = (t2.Payload is Standard.Error);
+            if (t6)
+            {
+                error = ((Standard.Error)t2.Payload);
+            }
+            bool t8;
+            if (t6)
+            {
+                System.Exception t9 = error.GetOriginalException();
+                bool t10 = (t9 is not null);
+                if (t10)
+                {
+                    original = t9;
+                }
+                t8 = t10;
+            }
+            else
+            {
+                t8 = false;
+            }
+            if (t8)
+            {
+                t3 = original.GetType().Name;
+            }
+            else
+            {
+                bool t15 = (t2.Payload is Standard.Error);
+                if (t15)
+                {
+                    error_1 = ((Standard.Error)t2.Payload);
+                    t3 = error_1.__storage_Message;
+                }
+                else
+                {
+                    throw new System.Diagnostics.UnreachableException();
+                }
+            }
+        }
+        Console.WriteLine(t3);
     }
 }

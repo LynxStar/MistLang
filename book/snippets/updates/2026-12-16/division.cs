@@ -1,49 +1,51 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace DivisionExample;
-
 public class Program
 {
-    public static ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError PerPerson(int total, int people)
+    public static ResultʹOwnedʹUnrestricted_Of_Int32_And_DivisionError PerPerson(int total, int people)
     {
-        return ResultArithmetic.DivideChecked(total, people);
+        return Standard.ResultArithmetic.DivideChecked(total, people);
     }
-
     public static int Split(int total, int people)
     {
-        return total / people;
+        return (total / people);
     }
-
-    public static ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError Scaled(int x, int y, int scale)
+    public static ResultʹOwnedʹUnrestricted_Of_Int32_And_DivisionError Scaled(int x, int y, int scale)
     {
-        var __e1 = MistIntrinsics.Int32_op_Multiply__Standard_DivisionError(ResultArithmetic.DivideChecked(x, y), scale);
-        if (!__e1.IsSuccess)
+        ResultʹOwnedʹUnrestricted_Of_Int32_And_DivisionError t5 = Int32Members.op_Multiply(Standard.ResultArithmetic.DivideChecked(x, y), scale);
+        if (t5.Success)
         {
-            return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError.Failure(__e1.Value.AsDivisionError);
         }
-        return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError.Success(__e1.Value.AsInt32);
+        else
+        {
+            return new ResultʹOwnedʹUnrestricted_Of_Int32_And_DivisionError(false, "Standard.DivisionError", ((object)((Standard.DivisionError)t5.Payload)));
+        }
+        return new ResultʹOwnedʹUnrestricted_Of_Int32_And_DivisionError(true, "Standard.Int32", ((object)((int)t5.Payload)));
     }
-
     public static void Main()
     {
-        System.Console.WriteLine(Split(20, 4).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError a = PerPerson(20, 0);
-        System.Console.WriteLine(a.Value.AsDivisionErrorOrNull is DivisionError error);
-        ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError b = Scaled(20, 4, 3);
+        int t1 = ((int)4);
+        Console.WriteLine(MistText.Format(((object)Program.Split(20, t1))));
+        ResultʹOwnedʹUnrestricted_Of_Int32_And_DivisionError a = Program.PerPerson(20, 0);
+        Standard.DivisionError error = default(Standard.DivisionError);
+        Union_DivisionError_Int32 t4 = new Union_DivisionError_Int32(a.Tag, a.Payload);
+        bool t5 = (t4.Payload is Standard.DivisionError);
+        if (t5)
         {
-            if (b.Value.AsInt32OrNull is int value)
+            error = ((Standard.DivisionError)t4.Payload);
+        }
+        Console.WriteLine(MistText.Format(((object)t5)));
+        ResultʹOwnedʹUnrestricted_Of_Int32_And_DivisionError b = Program.Scaled(20, 4, 3);
+        int value = default(int);
+        {
+            Union_DivisionError_Int32 t8 = new Union_DivisionError_Int32(b.Tag, b.Payload);
+            bool t9 = (t8.Payload is int);
+            if (t9)
             {
-                System.Console.WriteLine(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                value = ((int)t8.Payload);
+                Console.WriteLine(MistText.Format(((object)value)));
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

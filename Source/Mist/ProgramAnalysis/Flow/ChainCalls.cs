@@ -13,7 +13,7 @@ internal static class ChainCalls
     public static NewExpression? Of(Constructor constructor)
     {
         return constructor is { ChainedConstructor: { DeclaringType: { } constructed } chained, ChainArgumentsList: [var first, ..] arguments }
-            ? new NewExpression(first.Node, constructed, arguments, chained, [], constructor.ChainParameterTypes) { WrittenRef = constructor.ChainWrittenRef }
+            ? new NewExpression(first.Node, constructed, arguments, chained, [], constructor.ChainParameterTypes, constructor.ChainForm) { WrittenRef = constructor.ChainWrittenRef }
             : null;
     }
 

@@ -50,6 +50,29 @@ public struct Renamed<U> : Container<U>
     }
 }
 
+public class Cell<T>
+{
+    private T held;
+
+    public Cell(T value) { held = value; }
+    public T Read() { return held; }
+    public void Set(T value) { held = value; }
+    public int Width() { return $"{held}".Length; }
+    public int TwiceWidth() { return Width() * 2; }
+}
+
+public class NumberCell : Cell<int>
+{
+    public NumberCell(int value) : base(value) { }
+    public int PaddedWidth() { return Width() + 2; }
+}
+
+public class DefaultCell : NumberCell
+{
+    public DefaultCell() : this(12) { }
+    public DefaultCell(int value) : base(value) { }
+}
+
 public class Program
 {
     public static void Main(string[] args)
@@ -70,6 +93,12 @@ public class Program
         string inner = renamed.Get();
         var replaced = renamed.With("s");
         Console.WriteLine($"Renamed<string>.Get()={inner} Twice()={renamed.Twice()} Tag={renamed.Tag} With(s).Value={replaced.Value}");
+
+        var leaf = new DefaultCell();
+        Cell<int> cell = leaf;
+        var initial = leaf.Read();
+        cell.Set(274);
+        Console.WriteLine($"base write: {initial} -> {leaf.Read()}, width={cell.Width()}, padded={leaf.PaddedWidth()}, doubled={leaf.TwiceWidth()}");
 
         Console.WriteLine("=== Inherited Generic Members Done ===");
     }

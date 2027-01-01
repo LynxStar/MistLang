@@ -263,11 +263,6 @@ internal static class LiteralBinder
         return new TupleLiteralExpression(node, elements, names, tupleType) { IsTargetTyped = isTargetTyped };
     }
 
-    /// <summary>
-    /// The element type comes from an array target type, and otherwise from the common type of the
-    /// elements. An empty literal has no elements to infer from, which is why it is the only form that
-    /// requires a target type.
-    /// </summary>
     internal static Expression BindArrayLiteral(
         ArrayLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context, bool mayLackType = false)
     {

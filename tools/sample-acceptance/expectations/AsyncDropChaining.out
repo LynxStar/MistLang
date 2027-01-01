@@ -40,4 +40,7 @@
   Countdown(1).Drop() called
   Countdown(0).Drop() called
   long chain completed
+early 5, drop 5, flushed 5, picked 1
+late 1, drop 1, flushed 1, picked 2
+flushed 4, flushed 6, total 20
 === AsyncDropChaining Done ===

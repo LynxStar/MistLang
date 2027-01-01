@@ -92,7 +92,7 @@ public sealed class FlagChangeAnalysisTests
         var body = HandBuiltModel.Block(
             new LocalDeclarationStatement(value, HandBuiltModel.Literal(f.Access, 1L)),
             new LocalDeclarationStatement(result, Change(new LocalReferenceExpression(HandBuiltModel.Node(), value))));
-        var solution = FlowSolution<FactState>.Solve(FlowGraphBuilder.Build(body), new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
+        var solution = FlowSolution<FactState>.Solve(FlowGraphBuilder.Build(body), new FactFlow(new FlowGraphs(), BodyHolders.Of(body), new LiftedReturns(new FlowGraphs())), FactFlow.Nothing);
         var known = new List<Admitted>();
         solution.Replay((state, step) =>
         {
@@ -123,8 +123,7 @@ public sealed class FlagChangeAnalysisTests
     public void TheIndexIsOfTheTargetsEnumAndTheValueIsABool(string index, string value, string? refusal)
     {
         _ = f.Fragments.Local("on", Boolean);
-        var write = f.Bind(FlagsFragments.Assign(
-            FlagsFragments.Local("read", FlagsFragments.Index(FlagsFragments.Local(index))), "=", FlagsFragments.Local(value)));
+        var write = f.Bind(ParsedSyntax.Expression($"read[{index}] = {value}"));
 
         var findings = f.Built.Analyze(new AssignabilityAnalyzer(), write);
 

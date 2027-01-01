@@ -9,6 +9,7 @@ namespace Mist.Tests.ProgramAnalysis.Facts;
 [Trait("Tier", "1")]
 public sealed class RegexAliasDecisionTests
 {
+    private readonly FactValues symbols = new();
     private const string Lowercase = "[a-z]+";
     private const string EndsInZ = ".*z";
 
@@ -32,7 +33,7 @@ public sealed class RegexAliasDecisionTests
     {
         var h = new HandBuiltRefinements();
         var (inherited, target) = ResolvedAliasChain(h);
-        var text = new Value(hasInheritedMatch ? inherited : h.String, "text", HandBuiltModel.Node());
+        var text = symbols.Create(hasInheritedMatch ? inherited : h.String, "text", HandBuiltModel.Node());
 
         Assert.Equal(expected, Matching.Proven(Bag.Empty, text, target, _ => null,
             value => hasOuterMatch && value == text ? [EndsInZ] : [], LiteralPredicates.MatchLimit));

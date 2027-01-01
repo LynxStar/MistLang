@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -27,7 +28,7 @@ public sealed class ReadonlyFunctionValueInferenceTests
             Body = HandBuiltModel.Block(Invoke(callback, function)),
         };
 
-        Assert.Equal(expectedReadonly, new ReadonlyInference().IsReadonly(caller));
+        Assert.Equal(expectedReadonly, new ReadonlyInference(new FlowGraphs()).IsReadonly(caller));
     }
 
     [Theory]
@@ -69,9 +70,9 @@ public sealed class ReadonlyFunctionValueInferenceTests
                 invokesCallback ? Invoke(callback, function) : new ReturnStatement(HandBuiltModel.Literal(integer, 0L), integer)),
         };
 
-        var signatures = ConstructorSignatures.Publish([ticket], []);
+        var signatures = ConstructorSignatures.Publish(new FlowGraphs(), [ticket], []);
 
-        Assert.Equal(expectedReadonly, new ReadonlyInference(constructors: signatures).IsReadonly(caller));
+        Assert.Equal(expectedReadonly, new ReadonlyInference(new FlowGraphs(), constructors: signatures).IsReadonly(caller));
     }
 
     private static ReturnStatement Invoke(LocalVariable callback, FunctionType type)

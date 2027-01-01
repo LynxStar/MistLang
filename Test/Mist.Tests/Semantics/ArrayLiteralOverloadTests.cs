@@ -1,10 +1,8 @@
-using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using static Mist.Tests.Helpers.FlagsFragments;
 
 namespace Mist.Tests.Semantics;
 
@@ -44,21 +42,42 @@ public sealed class ArrayLiteralOverloadTests
         var chosen = Declare(f.Array(element));
         _ = Declare(f.Text);
 
-        var call = Pick(form switch
+        var text = form switch
         {
-            "nested" => Literal(Literal(Local("number")), Literal(Local("number"))),
-            "nested beside an empty one" => Literal(Literal(Local("number")), Literal()),
-            "no common type" => Literal(Local("number"), Local("text")),
-            "nested without a common type" => Literal(Literal(Local("number"), Local("text")), Literal(Local("number"))),
-            "lambda" => Literal(new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Local("number")) }),
-            "parenthesized" => BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode { Inner = Literal(Local("number")) }),
-            _ => Literal(Local("number")),
-        });
+            "nested" => "api.Pick([[number], [number]])",
+            "nested beside an empty one" => "api.Pick([[number], []])",
+            "no common type" => "api.Pick([number, text])",
+            "nested without a common type" => "api.Pick([[number, text], [number]])",
+            "lambda" => "api.Pick([x => number])",
+            "parenthesized" => "api.Pick(([number]))",
+            _ => "api.Pick([number])",
+        };
+        var call = Pick(text);
 
         Assert.Same(chosen, call.Method);
         var literal = Assert.IsType<ArrayLiteralExpression>(Assert.Single(call.Arguments));
         Assert.Same(element, literal.ElementType);
         Assert.All(literal.Elements.OfType<ArrayLiteralExpression>(), nested => Assert.Same(((ConstructedType)element).TypeArguments[0], nested.ElementType));
+        Assert.Empty(f.Errors);
+    }
+
+    [Theory]
+    [InlineData("Int64")]
+    [InlineData("Byte")]
+    public void AParamsCandidateLeftAloneAfterInferenceCanRetypeTheWholeLiteral(string name)
+    {
+        var element = f.Built.Type(name);
+        var collection = f.Array(element);
+        var chosen = Declare(collection);
+        chosen.ParametersList[0].IsFlattened = true;
+        _ = BindingFragments.Parameter(Declare(f.Text), "T");
+
+        var call = Pick(name == "Byte" ? "api.Pick([1])" : "api.Pick([number])");
+
+        Assert.Same(chosen, call.Method);
+        Assert.False(call.Form!.Value.Expanded);
+        Assert.Same(collection, Assert.Single(call.Form.Value.Arguments).Target);
+        Assert.Same(element, Assert.IsType<ArrayLiteralExpression>(Assert.Single(call.Arguments)).ElementType);
         Assert.Empty(f.Errors);
     }
 
@@ -68,7 +87,7 @@ public sealed class ArrayLiteralOverloadTests
         api.IndexersList.Add(new Indexer(f.Text, [new Parameter("one", f.Text)], DeclarationFragments.Public) { DeclaringType = api });
         api.IndexersList.Add(new Indexer(f.Integer, [new Parameter("other", f.Array(Wide))], DeclarationFragments.Public) { DeclaringType = api });
 
-        var bound = Assert.IsType<IndexExpression>(f.Bind(Local("api", Index(Literal(Local("number"))))));
+        var bound = Assert.IsType<IndexExpression>(f.Bind(ParsedSyntax.Expression("api[[number]]")));
 
         Assert.Same(f.Integer, bound.Type);
         Assert.Same(Wide, Assert.IsType<ArrayLiteralExpression>(bound.Index).ElementType);
@@ -83,7 +102,7 @@ public sealed class ArrayLiteralOverloadTests
         var chosen = Declare(beside == "its own type" ? f.Array(f.Integer) : f.Built.Interner.GetOrCreateUnionType([f.Array(f.Integer), f.Text]));
         _ = Declare(f.Array(Wide));
 
-        var call = Pick(Literal(Local("number")));
+        var call = Pick("api.Pick([number])");
 
         Assert.Same(chosen, call.Method);
         Assert.Same(f.Integer, Assert.IsType<ArrayLiteralExpression>(call.Arguments[0]).ElementType);
@@ -96,7 +115,7 @@ public sealed class ArrayLiteralOverloadTests
         _ = Declare(f.Array(Wide), f.Array(Wide));
         var chosen = Declare(f.Array(f.Integer), f.Array(Wide));
 
-        Assert.Same(chosen, Pick(Literal(Local("number")), Literal(Local("number"))).Method);
+        Assert.Same(chosen, Pick("api.Pick([number], [number])").Method);
         Assert.Empty(f.Errors);
     }
 
@@ -109,12 +128,13 @@ public sealed class ArrayLiteralOverloadTests
         _ = Declare(f.Array(Wide));
         _ = Declare(f.Text);
 
-        _ = Assert.IsType<ErrorExpression>(f.Bind(Local("api", Call("Pick", form switch
+        var text = form switch
         {
-            "text" => Literal(Local("text")),
-            "both" => Literal(Local("number"), Local("text")),
-            _ => Literal(new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Local("number")) }),
-        }))));
+            "text" => "api.Pick([text])",
+            "both" => "api.Pick([number, text])",
+            _ => "api.Pick([x => number])",
+        };
+        _ = Assert.IsType<ErrorExpression>(f.Bind(ParsedSyntax.Expression(text)));
 
         Assert.Equal([expected], f.Errors);
     }
@@ -124,8 +144,8 @@ public sealed class ArrayLiteralOverloadTests
         return BindingFragments.Member(api, "Pick", f.Integer, parameters);
     }
 
-    private InvocationExpression Pick(params ExpressionNode[] arguments)
+    private InvocationExpression Pick(string text)
     {
-        return Assert.IsType<InvocationExpression>(f.Bind(Local("api", Call("Pick", arguments))));
+        return Assert.IsType<InvocationExpression>(f.Bind(ParsedSyntax.Expression(text)));
     }
 }

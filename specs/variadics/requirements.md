@@ -23,7 +23,7 @@ These requirements are derived from and consistent with the approved design docu
 - **Pretty_Printer**: The `MistPrettyPrinter` component that formats a Mist AST back into valid Mist source text.
 - **Program_Model_Builder**: The model-construction role that builds the resolved type model (types, type parameters, parameters, constructed types) from the AST. It is realized as `ProgramModelBuilder` (`Source/Mist/ProgramModel/`), which produces the program model.
 - **Type_Checker**: The design role that validates type rules over the program model. It is not one component: a rule is realized as a diagnostic reported during program-model construction or as a Stage 5 analysis rule (`Source/Mist/ProgramAnalysis/`), and each `MIST_VAR_* (historical scheme)` descriptor declares the stage that reports it.
-- **Backend**: The C# transpiler stage (`CSharpEmitterV2`, `Source/Mist/Backends/CSharpTranspiler/Emitter/`) that emits C# source from the program model.
+- **Backend**: The C# transpiler stage (`CSharpEmission`, `Source/Mist/Backends/CSharpTranspiler/Emitter/`) that emits C# source from the program model.
 - **TextMate_Grammar**: The VS Code syntax highlighting grammar at `Editor/mist-syntax-highlighting/syntaxes/mist.tmLanguage.json`.
 - **Standard_Library**: The built-in Mist library at `Source/Standard/`.
 
@@ -250,6 +250,7 @@ The design defines a dedicated `MIST_VAR_* (historical scheme)` diagnostic range
 5. THE Program_Model_Builder SHALL count a Value_Level_Params as a value-side `params` parameter for the purpose of the at-most-one-`params`-per-value-parameter-list rule defined in Requirement 7, so that a value-parameter list may not contain a Value_Level_Params together with any other value-side `params` parameter (whether a Value_Pack or another Value_Level_Params), subject to diagnostic MIST0405 when violated.
 6. THE Backend SHALL emit a Value_Level_Params parameter as a C# `params T[]` array parameter so that the callee receives a real array.
 7. IF a method with a Value_Level_Params parameter `params T[] xs` is invoked with a trailing argument that is not assignable to the element type `T`, THEN THE Type_Checker SHALL reject the invocation with a type error indicating that the argument is not assignable to `T` and SHALL NOT bind `xs`.
+8. The rules for invoking a method with a Value_Level_Params parameter also apply to the arguments of an indexer access, including reads, writes and compound assignments.
 
 ### Requirement 14: Call-Site Pack Inference
 
@@ -548,6 +549,10 @@ public class Program
         //        empty tuple, for a class and for a flattened struct alike.
         Console.WriteLine($"emptyPackChain={new Uncounted().Width} {new Unsized().Width}");
 
+        ParamsCalls.RunDemo();
+        PackSuffix.RunDemo();
+        PackValues.RunDemo();
+
         Console.WriteLine("=== Variadics Done ===");
     }
 
@@ -653,6 +658,17 @@ sumEmpty=0
 widths=2210
 abstractCountOne=1 describeOne=1 describeZero=0
 emptyPackChain=0 0
+params element casts=1 length=1
+params whole casts=1 length=2
+params bytes=2
+params readers count=2 values=45
+params results count=1 payload=2
+pack ref ordinary=0,1,2
+pack ref context=1,0,2
+pack write=8 x aggregate=8
+pair calls=1,2 sums=0,9 difference=-1 match=True
+union spread calls=1 values=7 seven
+empty pack ref=13 first=1
 === Variadics Done ===
 ```
 

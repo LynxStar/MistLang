@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
@@ -16,7 +17,7 @@ internal sealed partial class EscapeAnalyzer
     private static void JudgeFrames(AnalysisContext context, SourceRoot root)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root.Root).ToList();
-        var scopes = RefLocalScopes.Of(root.Root);
+        var scopes = RefLocalScopes.Of(context.Model.TypeInterner.Emitted, root.Root, context.Graphs.Compounds);
         foreach(var rebind in nodes.OfType<RefRebindStatement>())
         {
             if(scopes.OutlivesSource(rebind) && !context.HasFailure(rebind.Source))
@@ -38,8 +39,8 @@ internal sealed partial class EscapeAnalyzer
     private static void JudgeFrames(
         AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, object body, ImmutableDictionary<LocalVariable, LocalFrame> entry, Expression? returned)
     {
-        var stores = new Lazy<RefLocalScopes>(() => RefLocalScopes.OfStores(body));
-        var solution = FlowSolution<ImmutableDictionary<LocalVariable, LocalFrame>>.Solve(graph, lattice, entry);
+        var stores = new Lazy<RefLocalScopes>(() => RefLocalScopes.OfStores(context.Model.TypeInterner.Emitted, body, context.Graphs.Compounds));
+        var solution = FlowSolution<ImmutableDictionary<LocalVariable, LocalFrame>>.Check(graph, lattice, entry);
         solution.Replay((state, step) => JudgeFrameStep(context, lattice, graph, stores, state, step));
 
         if(returned is not null && solution.ReachesExit)
@@ -68,16 +69,8 @@ internal sealed partial class EscapeAnalyzer
                 JudgeReturned(context, value, state);
                 break;
 
-            case AssignmentExpression { IsCoalescing: false } assignment:
-                JudgeStored(context, assignment.Target, assignment.Value, stores, state);
-                break;
-
-            case CompoundAssignmentExpression compound:
-                JudgeFrameStep(context, lattice, graph, stores, state, step with { Node = CompoundAssignments.LongForm(compound) });
-                break;
-
-            case SwapExpression or ReplaceExpression:
-                foreach(var (target, value) in Exchanges.Stores(step.Node))
+            case AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression:
+                foreach(var (target, value) in WriteEffects.Escaping(step.Node, context.Graphs.Compounds))
                 {
                     JudgeStored(context, target, value, stores, state);
                 }
@@ -144,12 +137,12 @@ internal sealed partial class EscapeAnalyzer
             destinations.Add((receiver, held.Where, held.Why));
         }
 
-        for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            if(parameters[i].Modifier is { IsRef: true, IsReadonly: false } && RefStructs.Is(arguments[i].Type)
-                && FrameScopes.Destination(arguments[i], state) is { } written)
+            if(input.WritableReference && RefStructs.Is(input.Source.Type)
+                && FrameScopes.Destination(input.Source, state) is { } written)
             {
-                destinations.Add((arguments[i], written.Where, written.Why));
+                destinations.Add((input.Source, written.Where, written.Why));
             }
         }
 

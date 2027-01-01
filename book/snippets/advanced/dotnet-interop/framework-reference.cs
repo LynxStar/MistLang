@@ -1,22 +1,13 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace FrameworkReference;
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Microsoft.AspNetCore.Http.QueryString qs = new Microsoft.AspNetCore.Http.QueryString("?page=1");
-        System.Console.WriteLine($"query={(object?)qs.Value ?? "Void"}");
-        System.Console.WriteLine($"hasValue={qs.HasValue}");
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        string t1 = qs.Value;
+        Console.WriteLine(("query=" + ((t1 is not null) ? t1 : "Void")));
+        Console.WriteLine(("hasValue=" + MistText.Format(qs.HasValue)));
     }
 }

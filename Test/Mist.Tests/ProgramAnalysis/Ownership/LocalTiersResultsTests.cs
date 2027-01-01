@@ -30,16 +30,18 @@ public sealed class LocalTiersResultsTests
             HandBuiltModel.Block(new LocalDeclarationStatement(alias, UsesFragments.Ref(original))),
             Run(UsesFragments.Call(look, null, UsesFragments.Ref(original))));
 
-        using(FlowGraphs.Enter(u.F.Model.Model))
-        {
-            var results = c.Results(_ => Promise.None);
-            var plan = LocalLifetimes.Plan(outer.Body!);
+        var graphs = new FlowGraphs(u.F.Model.Model);
+        var declared = graphs.WithOwnership(OwnershipReading.Declared);
+        var provisional = LocalLifetimes.Releases(declared, outer.Body!, outer);
+        var results = c.Results(_ => Promise.None, graphs);
+        var plan = LocalLifetimes.Plan(graphs, outer.Body!);
 
-            Assert.Equal(Holder.Borrowed, results.Locals.Of(alias));
-            Assert.Same(results.Locals, plan.Tiers);
-            Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(alias));
-            Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(original));
-        }
+        Assert.Equal(Holder.Borrowed, results.Locals.Of(alias));
+        Assert.Same(results.Locals, plan.Tiers);
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(alias));
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(original));
+        Assert.Equal(["alias"], provisional.Select(exit => exit.Name));
+        Assert.Equal(["original"], LocalLifetimes.Releases(graphs, outer.Body!, outer).Select(exit => exit.Name));
     }
 
     [Fact]
@@ -61,36 +63,50 @@ public sealed class LocalTiersResultsTests
         Assert.Equal(false, results.Takes(viewing));
         Assert.Null(results.Takes(ordinary));
         Assert.False(results.Locals.IsLoan(taken));
-        Assert.False(results.Locals.IsView(taking));
+        Assert.False(results.Locals.IsView(new FlowGraphs(), taking));
         Assert.True(results.Locals.IsLoan(viewed));
-        Assert.True(results.Locals.IsView(viewing));
+        Assert.True(results.Locals.IsView(new FlowGraphs(), viewing));
     }
 
     [Fact]
-    public void AnAskTheCheckMakesOfItselfIsAnsweredWithNothingAndALaterAskReusesTheCheck()
+    public void DeclaredReadsStayDeclaredBeforeDuringAndAfterTheCheck()
     {
         _ = c.On("Tune");
         var asked = 0;
         var within = 0;
+        var graphs = new FlowGraphs(c.U.F.Model.Model);
+        var declared = graphs.WithOwnership(OwnershipReading.Declared);
+        Assert.Null(declared.Check());
+        Assert.Same(LocalTiers.Declared, declared.Tiers);
 
         Promise promised(object member)
         {
             asked++;
-            within += FlowGraphs.Shared.Check() is null && ReferenceEquals(LocalTiers.Current, LocalTiers.Declared) ? 1 : 0;
+            within += declared.Check() is null && ReferenceEquals(declared.Tiers, LocalTiers.Declared) ? 1 : 0;
 
             return Promise.None;
         }
 
-        using(FlowGraphs.Enter(c.U.F.Model.Model))
-        {
-            var results = c.Results(promised);
+        var results = c.Results(promised, graphs);
 
-            Assert.NotEqual(0, asked);
-            Assert.Equal(asked, within);
-            Assert.Same(results, FlowGraphs.Shared.Check());
-            Assert.Same(results.Locals, LocalTiers.Current);
-        }
+        Assert.NotEqual(0, asked);
+        Assert.Equal(asked, within);
+        Assert.Same(results, graphs.Check());
+        Assert.Same(results.Locals, graphs.Tiers);
+        Assert.Null(declared.Check());
+        Assert.Same(LocalTiers.Declared, declared.Tiers);
 
-        Assert.Same(LocalTiers.Declared, LocalTiers.Current);
+        Assert.Same(LocalTiers.Declared, new FlowGraphs().Tiers);
+    }
+
+    [Fact]
+    public void ARecursiveCheckedReadCannotStartAnotherCheckOrPublishAProvisionalAnswer()
+    {
+        var graphs = new FlowGraphs(c.U.F.Model.Model);
+
+        _ = Assert.Throws<InvalidOperationException>(() => graphs.Checked(() => graphs.Check()!));
+
+        var results = c.Results(_ => Promise.None, graphs);
+        Assert.Same(results, graphs.Check());
     }
 }

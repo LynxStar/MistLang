@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
@@ -261,7 +262,7 @@ public sealed partial class CloneSlotPurityTests
         var box = PureBox();
         var (_, _, invocation) = Through();
         return Judge([f.Clonable, box, derived], invocation, () =>
-            CloneDispatch.OfBodies(bodies, body => body.ScopedNodes(), closings, [box, derived]));
+            CloneDispatch.OfBodies(new FlowGraphs(), bodies, body => body.ScopedNodes(), closings, [box, derived]));
     }
 
     public enum ProjectionUse

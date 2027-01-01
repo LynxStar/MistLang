@@ -1,22 +1,16 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main()
     {
-        System.Predicate<int> isEven = new System.Predicate<int>((int x) => x % 2 == 0);
+        System.Func<int, bool> t4 = (int x) =>
+        {
+            return ((x % 2) == 0);
+        };
+        System.Predicate<int> isEven = new System.Predicate<int>(t4);
         bool result = isEven(4);
-        System.Console.WriteLine(result);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(MistText.Format(((object)result)));
     }
 }

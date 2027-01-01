@@ -12,12 +12,6 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed partial class ScopeResolver
 {
-    private bool bindingInheritedTypeDiagnosticArguments;
-
-    // Resolving a bare name is the scopes' own job -- see Scope.Lookup. What remains here
-    // are the two callers that need something narrower than a raw symbol: a type reference,
-    // which must reject non-types, and a qualification step off a namespace.
-
     /// <summary>
     /// One qualification step off a namespace. Exposed here so binders have a single resolution
     /// facade to talk to; the semantics are <see cref="Model.ProgramModel.LookupQualified"/>'s.
@@ -41,17 +35,16 @@ internal sealed partial class ScopeResolver
 
     private IMistType ResolveNamedType(
         string name, Scope scope, Storm.Runtime.SyntaxNode locationNode, string stem, TypeArgumentListNode? typeArguments,
-        (TypeParameter Receiver, string Slot)? missingSlot = null)
+        (TypeParameter Receiver, string Slot)? missingSlot = null, QualifiedIdentifierNode? unresolvedName = null)
     {
-        // `object` is a SPELLING of unknown rather than a type of its own. Mist's top type is
-        // unknown, which the backend lowers to object, and a program naming the C# spelling means the
-        // same thing -- so it resolves here rather than failing to find a type nothing declares.
+        // `object` is the C# spelling of Mist's top type, unknown, which the backend lowers to object.
+        // No type declares the name, so the lookup below would fail.
         if(string.Equals(name, "object", StringComparison.Ordinal))
         {
             return UnknownType.Instance;
         }
 
-        var result = scope.Lookup(new LookupRequest(name, MemberVisibility.None, locationNode) { ResolveBase = ResolveBase });
+        var result = scope.Lookup(new LookupRequest(name, MemberVisibility.None, locationNode, context.Diagnostics) { ResolveBase = ResolveBase });
 
         switch(result)
         {
@@ -87,9 +80,33 @@ internal sealed partial class ScopeResolver
                 return ErrorType.Instance;
 
             default:
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
+                var span = unresolvedName is null ? locationNode.Span : UnresolvedQualifierSpan(unresolvedName, scope);
+                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, span, null, new NameValue(name));
                 return ErrorType.Instance;
         }
+    }
+
+    private Storm.Runtime.SourceSpan UnresolvedQualifierSpan(QualifiedIdentifierNode written, Scope scope)
+    {
+        if(written.IDENTIFIERs.Length == 0
+            || scope.Lookup(new LookupRequest(written.IDENTIFIER.Lexeme, MemberVisibility.None, null) { ResolveBase = ResolveBase })
+                is not NamespaceResult known)
+        {
+            return written.IDENTIFIER.Span;
+        }
+
+        for(var i = 0; i < written.IDENTIFIERs.Length - 1; i++)
+        {
+            var part = written.IDENTIFIERs[i];
+            if(LookupQualified(known.NamespaceName, part.Lexeme) is not NamespaceResult next)
+            {
+                return part.Span;
+            }
+
+            known = next;
+        }
+
+        return written.IDENTIFIERs[^1].Span;
     }
 
     public static bool IsDependentValue(TypeResult? found)
@@ -98,9 +115,14 @@ internal sealed partial class ScopeResolver
             or { Type: TypeParameter { IsDependent: true, IsPack: false } };
     }
 
+    internal static bool NonconstantAttributeSlot(TypeResult found, Scope scope)
+    {
+        return IsDependentValue(found) && found.Type is not (LiftedType or ErrorType) && !found.IsFailed && AttributeScope.Contains(scope);
+    }
+
     public bool RefuseOpenAttributeSlot(TypeResult found, Scope scope, Storm.Runtime.SyntaxNode node, string name)
     {
-        if(!IsDependentValue(found) || found.Type is LiftedType or ErrorType || found.IsFailed || !AttributeScope.Contains(scope))
+        if(!NonconstantAttributeSlot(found, scope))
         {
             return false;
         }
@@ -132,7 +154,7 @@ internal sealed partial class ScopeResolver
     private void ReportInheritedTypeAmbiguity(
         string stem, TypeArgumentListNode? typeArguments, TypeResult[] candidates, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        if(bindingInheritedTypeDiagnosticArguments)
+        if(context.ProgramModel.Records.IsProbing(typeof(ScopeResolver)))
         {
             // Each candidate binds its own arguments, so expanding a nested ambiguity would repeat that work at every level.
             MarkResolutionFailure();
@@ -162,18 +184,11 @@ internal sealed partial class ScopeResolver
     private IReadOnlyList<IMistType> BindInheritedTypeDiagnosticArguments(
         IMistType candidate, TypeArgumentListNode syntax, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        bindingInheritedTypeDiagnosticArguments = true;
-        try
+        return BindingAttempt.Probe(context, trial =>
         {
-            IReadOnlyList<IMistType> arguments = [];
-            context.Diagnostics.Withhold(() => arguments = context.ProgramModel.Discarding(() =>
-                BindPack(candidate, ResolveTypeArguments(syntax, scope, candidate), node))).Discard();
-            return arguments;
-        }
-        finally
-        {
-            bindingInheritedTypeDiagnosticArguments = false;
-        }
+            var resolver = ReferenceEquals(this, context.Resolver) ? trial.Resolver : new ScopeResolver(trial, this);
+            return resolver.BindPack(candidate, resolver.ResolveTypeArguments(syntax, scope, candidate), node);
+        }, probeOwner: typeof(ScopeResolver));
     }
 
     private static string? WrittenTypeArguments(TypeArgumentListNode? syntax)

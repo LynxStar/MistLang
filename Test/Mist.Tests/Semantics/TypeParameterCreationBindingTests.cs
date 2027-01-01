@@ -1,4 +1,4 @@
-using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -52,13 +52,11 @@ public sealed class TypeParameterCreationBindingTests
 
     private Expression Create(TypeParameter target, string arguments)
     {
-        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
-        creation.Arguments = BindingFragments.Arguments(
-            [.. Split(arguments).Select(name => BindingFragments.Expression(BindingFragments.Identifier(name)))]);
+        var creation = ParsedSyntax.Postfix($"new({arguments})");
 
         using(f.Binding.PushTargetType(target))
         {
-            return f.Bind(creation);
+            return PostfixBinder.BindPostfix(creation, f.Binding, f.Builder);
         }
     }
 

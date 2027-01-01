@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -6,7 +8,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -18,7 +19,7 @@ namespace Mist.ProgramAnalysis;
 
 internal static partial class CloneDispatch
 {
-    public static ImmutableDictionary<ConcreteType, Evidence> OfBodies(
+    public static ImmutableDictionary<ConcreteType, Evidence> OfBodies(FlowGraphs flowGraphs,
         IEnumerable<SourceRoot> bodies, Func<SourceRoot, IEnumerable<(object Node, Scope? Scope)>> nodesOf, IEnumerable<MemberClosing> members,
         IEnumerable<ConcreteType> candidates)
     {
@@ -118,26 +119,26 @@ internal static partial class CloneDispatch
             {
                 var active = nodes.Where(entry => initialization.Active(entry.Node, dormant)).ToList();
                 var sites = closings.Where(site => initialization.Active(site, dormant)).ToList();
-                var reached = PruneCallableSites(active, sites, functionBodies, nestedBodies, callableUses, getterRoots,
+                var reached = PruneCallableSites(flowGraphs, active, sites, functionBodies, nestedBodies, callableUses, getterRoots,
                     root => initialization.Active(root, dormant), includeEscapes);
                 if(!initialization.Activate(active, dormant))
                 {
                     hasEscapes = reached?.SawEscape == true;
-                    return Of(active, sites, accessors, storage, candidates, reached);
+                    return Of(flowGraphs.Clones, active, sites, accessors, storage, candidates, reached);
                 }
             }
         }
     }
 
-    public static ImmutableDictionary<ConcreteType, Evidence> Of(IReadOnlyList<(object Node, Scope? Scope)> nodes, IEnumerable<MemberClosing> members,
+    public static ImmutableDictionary<ConcreteType, Evidence> Of(CloneDerivation clones, IReadOnlyList<(object Node, Scope? Scope)> nodes, IEnumerable<MemberClosing> members,
         IReadOnlyDictionary<object, PropertyAccessor>? accessors = null,
         IReadOnlyDictionary<object, InitializerScope>? staticStorage = null,
         IEnumerable<ConcreteType>? candidates = null)
     {
-        return Of(nodes, members, accessors, staticStorage, candidates, callableReachability: null);
+        return Of(clones, nodes, members, accessors, staticStorage, candidates, callableReachability: null);
     }
 
-    private static ImmutableDictionary<ConcreteType, Evidence> Of(IReadOnlyList<(object Node, Scope? Scope)> nodes, IEnumerable<MemberClosing> members,
+    private static ImmutableDictionary<ConcreteType, Evidence> Of(CloneDerivation clones, IReadOnlyList<(object Node, Scope? Scope)> nodes, IEnumerable<MemberClosing> members,
         IReadOnlyDictionary<object, PropertyAccessor>? accessors, IReadOnlyDictionary<object, InitializerScope>? staticStorage,
         IEnumerable<ConcreteType>? candidates, CallableReachability? callableReachability)
     {
@@ -192,7 +193,7 @@ internal static partial class CloneDispatch
             }
 
             if(node is FunctionReferenceExpression group
-                && TypeInitializer.StaticCall(group.Method, group.Receiver) is { Member: { } member } trigger
+                && InitializationCalls.StaticCall(group.Method, group.Receiver) is { Member: { } member } trigger
                 && Initializes(trigger, scope) is { } initializer)
             {
                 initializerTargets[(member, group.Node)] = initializer.StaticInitializers;
@@ -200,20 +201,11 @@ internal static partial class CloneDispatch
 
             switch(node)
             {
-                case AssignmentExpression assignment:
-                    foreach(var (target, _) in Deconstructions.Pairs(assignment))
+                case AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression:
+                    foreach(var write in SourceWrite.Leaves(node))
                     {
-                        directions[target] = StorageLocations.ReturnedReference(target) is null ? AnalysisContext.AssignmentDirection(assignment) : AccessDirection.Read;
-                    }
-
-                    break;
-                case CompoundAssignmentExpression compound:
-                    directions[compound.Target] = StorageLocations.ReturnedReference(compound.Target) is null ? AccessDirection.ReadWrite : AccessDirection.Read;
-                    break;
-                case SwapExpression or ReplaceExpression:
-                    foreach(var target in Exchanges.Written(node))
-                    {
-                        directions[target] = AccessDirection.ReadWrite;
+                        directions[write.Target] = !write.Exchange && StorageLocations.ReturnedReference(write.Target) is not null
+                            ? AccessDirection.Read : write.Direction;
                     }
 
                     break;
@@ -228,18 +220,14 @@ internal static partial class CloneDispatch
                     }
 
                     break;
-                case MemberAccessExpression { Member: PropertyResult { Property: var property } } access:
-                    var direction = directions.GetValueOrDefault(access, AccessDirection.Read);
-                    RecordAccess(property.Scope, access.Node, property.Getter, property.Setter, direction, accesses);
-                    AddAbstractCall(property, BoundReceiver(access), access.Node, within, calls, direction);
-                    break;
-                case PropertyReferenceExpression reference:
-                    RecordAccess(reference.Property.Scope, reference.Node, reference.Property.Getter, reference.Property.Setter,
-                        directions.GetValueOrDefault(reference, AccessDirection.Read), accesses);
-                    break;
-                case ExtensionPropertyAccessExpression extension:
-                    RecordAccess(extension.Property.Scope, extension.Node, extension.Property.Getter, extension.Property.Setter,
-                        directions.GetValueOrDefault(extension, AccessDirection.Read), accesses);
+                case Expression read when AccessorSlot.Of(read) is { Property: { } property } slot:
+                    var direction = directions.GetValueOrDefault(read, AccessDirection.Read);
+                    RecordAccess(property.Scope, read.Node, slot.Getter, slot.Setter, direction, accesses);
+                    if(read is MemberAccessExpression access)
+                    {
+                        AddAbstractCall(property, BoundReceiver(access), access.Node, within, calls, direction);
+                    }
+
                     break;
                 case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: var initialized } } entry:
                     RecordAccess(initialized.Scope, entry.Node, null, initialized.Setter, AccessDirection.Write, accesses);
@@ -284,7 +272,7 @@ internal static partial class CloneDispatch
         }
 
         var sites = closings.SelectMany(closing => RecordedSites(closing, accesses, accessorSites, staticStorage, initializerTargets))
-            .Concat(initializerSites).Concat(AbstractClosings(calls, values, closings)).ToList();
+            .Concat(initializerSites).Concat(AbstractClosings(clones, calls, values, closings)).ToList();
         var incoming = sites.ToLookup(site => site.Target, ReferenceEqualityComparer.Instance);
         var byTarget = sites.Where(site => MayDispatch(site, incoming, []))
             .ToLookup(site => site.Target, ReferenceEqualityComparer.Instance);
@@ -382,7 +370,7 @@ internal static partial class CloneDispatch
     private static void RecordInitialization(Expression expression, Scope? scope, object? within,
         Dictionary<(Scope, SyntaxNode), InitializerScope> targets, List<ClosingSite> sites)
     {
-        foreach(var trigger in TypeInitializer.TriggeredBy(expression))
+        foreach(var trigger in InitializationCalls.TriggeredBy(expression))
         {
             if(Initializes(trigger, scope) is not { } type)
             {
@@ -408,7 +396,7 @@ internal static partial class CloneDispatch
 
     private static ConcreteType? Initializes(Trigger trigger, Scope? scope)
     {
-        return trigger.Type is ConcreteType type && TypeInitializer.Of(type) is { IsPrecise: true } initializer
+        return trigger.Type is ConcreteType type && new TypeInitializer(type) is { IsPrecise: true } initializer
             && !initializer.NotRunBy(trigger, EnclosingType(scope)) ? type : null;
     }
 
@@ -425,7 +413,7 @@ internal static partial class CloneDispatch
         return null;
     }
 
-    private static IEnumerable<ClosingSite> AbstractClosings(
+    private static IEnumerable<ClosingSite> AbstractClosings(CloneDerivation clones,
         List<AbstractCall> calls,
         HashSet<(IMistType Type, object? In)> values,
         List<MemberClosing> closings)
@@ -447,7 +435,7 @@ internal static partial class CloneDispatch
                 var fillers = ConformanceAnalyzer.Fillers(candidate.Type).ToList();
                 if(call.Slot is Property property)
                 {
-                    var answer = ConformanceAnswers.Property(property, candidate.Substitution, fillers, candidate.Conformance,
+                    var answer = ConformanceAnswers.Property(clones, property, candidate.Substitution, fillers, candidate.Conformance,
                         interner: null, closing: candidate.Closing, receiver: candidate.Type);
                     if(answer is not null)
                     {
@@ -477,7 +465,7 @@ internal static partial class CloneDispatch
                 }
 
                 var slot = (Method)call.Slot;
-                var method = ConformanceAnswers.Method(slot, candidate.Substitution, fillers, candidate.Conformance,
+                var method = ConformanceAnswers.Method(clones, slot, candidate.Substitution, fillers, candidate.Conformance,
                     interner: null, receiver: candidate.Type, closing: candidate.Closing)?.Member;
                 if(method?.Scope is { } methodScope)
                 {
@@ -582,25 +570,12 @@ internal static partial class CloneDispatch
 
     private static void BindConstruction(NewExpression allocation, Scope? scope, List<MemberClosing> closings)
     {
-        var constructor = allocation.Constructor;
-        foreach(var (owner, _, closing) in ConformanceAnalyzer.ReceiverChain(ValueType(allocation.Type)))
+        foreach(var (constructor, closing) in ConstructionCalls.ClosedChain(allocation, ValueType(allocation.Type)))
         {
-            var visited = new HashSet<Constructor>();
-            while(constructor is not null && ReferenceEquals(constructor.DeclaringType, owner) && visited.Add(constructor))
+            if(constructor.Scope is { } target)
             {
-                if(constructor.Scope is { } target)
-                {
-                    closings.Add(new MemberClosing(target, closing, allocation.Node, scope));
-                }
-
-                constructor = constructor.ChainKind switch
-                {
-                    ConstructorChainKind.This or ConstructorChainKind.Base => constructor.ChainedConstructor,
-                    _ => ImplicitConstructorSelection.Of(owner) as Constructor,
-                };
+                closings.Add(new MemberClosing(target, closing, allocation.Node, scope));
             }
-
-            constructor ??= ImplicitConstructorSelection.Of(owner) as Constructor;
         }
     }
 
@@ -669,15 +644,7 @@ internal static partial class CloneDispatch
     {
         public IEnumerable<PropertyAccessor> Selected()
         {
-            if(Direction.HasFlag(AccessDirection.Read) && Getter is not null)
-            {
-                yield return Getter;
-            }
-
-            if(Direction.HasFlag(AccessDirection.Write) && Setter is not null)
-            {
-                yield return Setter;
-            }
+            return AccessorSlot.Selected(Getter, Setter, Direction);
         }
     }
 

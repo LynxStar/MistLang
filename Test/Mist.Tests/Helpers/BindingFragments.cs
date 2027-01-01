@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -143,6 +144,46 @@ internal sealed class BindingFragments
         Types.DeclareTopLevelType(type.Name, type);
     }
 
+    public T BuildConcrete<T>(T type) where T : ConcreteType
+    {
+        Register(type);
+        var declaration = Assert.IsType<BodyTypeTypeDeclarationNode>(type.DeclarationNode);
+        TypeParameterPopulator.Populate(type, type.Scope, type, declaration.TypeBody.TypeParams, Diagnostics, Builder.Domains);
+        new ConcreteTypeBuilder(Builder, Builder.Resolver).Build(type);
+        return type;
+    }
+
+    public ClassType BuildClass(string name, string declaration, MistAssembly? assembly = null)
+    {
+        var node = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeDeclaration);
+        return BuildConcrete(new ClassType(name, "Probe", Types, null, node) { Assembly = assembly ?? MistAssembly.Synthetic });
+    }
+
+    public StructType BuildStruct(string name, string declaration)
+    {
+        var node = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeDeclaration);
+        return BuildConcrete(new StructType(name, "Probe", Types, null, node));
+    }
+
+    public EnumType BuildEnum(string name, string declaration)
+    {
+        var node = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseEnumDeclaration);
+        var type = new EnumType(name, "Probe", Types, null, node);
+        Register(type);
+        new EnumTypeBuilder(Builder, Builder.Resolver).Build(type);
+        EnumMemberBinder.BindAll(type, Builder);
+        return type;
+    }
+
+    public TypeAlias BuildAlias(string name, string declaration)
+    {
+        var node = ParsedSyntax.Parse(declaration, MistParser.WithPositions.ParseTypeAliasDeclaration);
+        var alias = new TypeAlias(name, "Probe", Types, null, node);
+        Register(alias);
+        new TypeAliasBuilder(Builder, Builder.Resolver).Build(alias);
+        return alias;
+    }
+
     public Method Function(string name, IMistType returns, params IMistType[] parameters)
     {
         var method = new Method(name, returns, parameters.Select((type, i) => new Parameter($"p{i}", type)).ToList(), new MemberModifiers())
@@ -187,22 +228,6 @@ internal sealed class BindingFragments
         var parameter = new TypeParameter(name, method.TypeParametersList.Count, method.Scope!, null);
         method.TypeParametersList.Add(parameter);
         return parameter;
-    }
-
-    public static ExpressionLambdaLambdaExpressionNode Lambda(ExpressionNode result, string? statedType = null)
-    {
-        var node = At<ExpressionLambdaLambdaExpressionNode>();
-        node.Params = statedType is null
-            ? new SingleImplicitParamLambdaParameterListNode { Name = Token("x") }
-            : new ParenthesizedLambdaParamsLambdaParameterListNode
-            {
-                Params = new LambdaParamListNode
-                {
-                    LambdaParam = new TypedLambdaParamLambdaParamNode { Name = Token("x"), Type = TypeName(statedType) },
-                },
-            };
-        node.Body = result;
-        return node;
     }
 
     public Expression Bind(PrimaryNode primary, params PostfixSuffixNode[] suffixes)

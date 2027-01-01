@@ -1,0 +1,22 @@
+namespace Modifiers;
+
+internal class Hidden {}
+class Bare {}
+public sealed class Closed {}
+public sealed struct Frozen { public int Number; }
+public class Outer
+{
+    internal class Mid {}
+    protected class Prot {}
+    private class Priv {}
+    public class Pub {}
+    class Unmarked {}
+
+    protected int Guarded;
+    private int Secret;
+    internal static int Shared;
+    public int Visible;
+    public static int Read() { return Shared; }
+    protected int Guard() { return Guarded; }
+    private int Reveal() { return Secret; }
+}

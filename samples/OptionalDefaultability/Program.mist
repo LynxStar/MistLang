@@ -304,6 +304,8 @@ public class Program
         var zero = default(Chosen<string>);
         Console.WriteLine($"  constructed: {chosen.Value} defaulted: {zero.Value} default(string): [{chosen.Get()}]");
 
+        NestedDefaults.RunDemo();
+
         Console.WriteLine("Done!");
     }
 }

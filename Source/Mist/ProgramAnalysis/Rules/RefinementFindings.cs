@@ -1,5 +1,6 @@
 using System.Globalization;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -41,7 +42,7 @@ internal static class RefinementFindings
         }
         else if(onConstraint is not null)
         {
-            if(Violating(value, known, required) is { } constant)
+            if(required.Violating(value, known) is { } constant)
             {
                 context.Report(ProgramAnalysisDiagnostics.ConstraintViolated, at.Node, about, new NameValue(constant.ToString(CultureInfo.InvariantCulture)), new NameValue(predicate), new NameValue(onConstraint), shown);
             }
@@ -50,7 +51,7 @@ internal static class RefinementFindings
                 context.Report(ProgramAnalysisDiagnostics.ConstraintUnproven, at.Node, about, new NameValue(Display(value)), new NameValue(predicate), new NameValue(onConstraint), shown);
             }
         }
-        else if(Violating(value, known, required) is { } constant)
+        else if(required.Violating(value, known) is { } constant)
         {
             context.Report(ProgramAnalysisDiagnostics.RefinementViolated, at.Node, about, new NameValue(constant.ToString(CultureInfo.InvariantCulture)), new NameValue(predicate), target, shown);
         }
@@ -106,9 +107,9 @@ internal static class RefinementFindings
 
     public static void ReportLiteral(
         AnalysisContext context, Expression value, IMistType constituent, TypeValue target, Expression at, string? onConstraint,
-        LiteralValue? literal, TimeSpan matchLimit, Proof? proof = null)
+        LiteralValue? violation, Proof? proof = null)
     {
-        if(LiteralPredicates.Decide(constituent, literal, matchLimit) != false)
+        if(violation is null)
         {
             ReportUnreadable(context, value, constituent, target, at, onConstraint, proof);
             return;
@@ -116,7 +117,7 @@ internal static class RefinementFindings
 
         context.Report(
             onConstraint is null ? ProgramAnalysisDiagnostics.RefinementViolated : ProgramAnalysisDiagnostics.ConstraintViolated,
-            at.Node, [value, at], new NameValue(literal!.ToString()), new NameValue(Describe(constituent)),
+            at.Node, [value, at], new NameValue(violation.ToString()), new NameValue(Describe(constituent)),
             onConstraint is null ? target : new NameValue(onConstraint), Case(null));
     }
 
@@ -162,11 +163,6 @@ internal static class RefinementFindings
         return bound is LiteralExpression { Value: string text } ? $"\"{text}\"" : Display(bound);
     }
 
-    private static long? Violating(Expression value, Admitted known, Requirement required)
-    {
-        return (Requirement.Constant(value) ?? Lengths.Exact(known)) is { } only && !required.Values.Contains(only) ? only : null;
-    }
-
     public static string Display(Expression expression)
     {
         return Display(expression, expression.Type);
@@ -182,7 +178,7 @@ internal static class RefinementFindings
             PropertyReferenceExpression property => property.Property.Name,
             ThisExpression => "this",
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } named } => named.Name,
-            MemberAccessExpression access => $"{Display(access.Receiver, OptionalUnion.InnerType(SlotReads.Plain(access.Receiver.Type)) ?? access.Receiver.Type)}.{access.MemberName}",
+            MemberAccessExpression access => $"{Receiver(access.Receiver, OptionalUnion.InnerType(SlotReads.Plain(access.Receiver.Type)) ?? access.Receiver.Type)}.{access.MemberName}",
             LiteralExpression { Value: bool constant } => constant ? "true" : "false",
             LiteralExpression { Value: { } constant } => Convert.ToString(constant, CultureInfo.InvariantCulture) ?? "",
             UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operand: var offset } => $"^{Display(offset)}",
@@ -191,13 +187,14 @@ internal static class RefinementFindings
             BinaryExpression { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo, Operator: null or { Modifiers.IsIntrinsic: true } } binary
                 => $"{(binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract ? Display(binary.Left) : Grouped(binary.Left))} {Arithmetic(binary.OperatorKind)} {(binary.OperatorKind == BinaryOperatorKind.Add ? Display(binary.Right) : Grouped(binary.Right))}",
             RangeExpression range => $"{(range.Start is { } start ? Display(start) : "")}..{(range.End is { } end ? Display(end) : "")}",
-            InvocationExpression call => $"{(call.Receiver is MethodReferenceExpression callee ? callee.Method.Name : Display(call.Receiver))}({Listed(call.Arguments)})",
+            InvocationExpression { Node: AwaitExpressionUnaryNode } call when TaskResult.Dropped(call) is { } task => $"await {Grouped(task)}",
+            InvocationExpression call => $"{(call.Receiver is MethodReferenceExpression callee ? callee.Method.Name : Receiver(call.Receiver))}({Listed(call.Arguments)})",
             NewExpression created => $"new {TypeDisplay.Mist(created.Type)}({Listed(created.Arguments)})",
             ArrayCreationExpression creation => $"new {TypeDisplay.Mist(creation.ElementType)}[{Display(creation.Size)}]",
             StackallocExpression allocation => $"stackalloc {TypeDisplay.Mist(allocation.ElementType)}[{Display(allocation.Size)}]",
             ArrayLiteralExpression literal => $"[{Listed(literal.Elements)}]",
             FlagsLiteralExpression literal => $"[{Listed(literal.Elements)}]",
-            FlagReadExpression read => $"{Display(read.Receiver)}[{Display(read.Flags)}]",
+            FlagReadExpression read => $"{Receiver(read.Receiver)}[{Display(read.Flags)}]",
             CompoundAssignmentExpression { Value: FlagChangeExpression change } write => Changed(write.Target, change),
             BinaryExpression { Right: FlagChangeExpression change } changed => Changed(changed.Left, change),
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Postfix } step => $"{Display(step.Target)}{Arithmetic(step.OperatorKind)}{Arithmetic(step.OperatorKind)}",
@@ -208,6 +205,29 @@ internal static class RefinementFindings
             SpreadSourceReadExpression read => Display(read.Source, spelled),
             CastExpression cast => $"({TypeDisplay.Mist(cast.TargetType)}){Grouped(cast.Operand)}",
             _ => TypeDisplay.Mist(spelled),
+        };
+    }
+
+    public static string Receiver(Expression expression)
+    {
+        return Receiver(expression, expression.Type);
+    }
+
+    private static string Receiver(Expression expression, IMistType spelled)
+    {
+        var text = Display(expression, spelled);
+        return IsAwait(expression) ? $"({text})" : text;
+    }
+
+    private static bool IsAwait(Expression expression)
+    {
+        return expression switch
+        {
+            InvocationExpression { Node: AwaitExpressionUnaryNode } call => TaskResult.Dropped(call) is not null,
+            ImplicitConversionExpression conversion => IsAwait(conversion.Operand),
+            SpreadSourceExpression source => IsAwait(source.Operand),
+            SpreadSourceReadExpression read => IsAwait(read.Source),
+            _ => false,
         };
     }
 

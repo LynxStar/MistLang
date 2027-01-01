@@ -240,6 +240,16 @@ public struct Point3D : Point
 
 public class Program
 {
+    private static string BreedOf(Animal | string value)
+    {
+        if (value is Dog dog)
+        {
+            return dog.Breed;
+        }
+
+        return "none";
+    }
+
     public static void RunDemo()
     {
         Console.WriteLine("=== As Operator ===");
@@ -329,6 +339,12 @@ public class Program
         var fallback = attempt ?? new Dog("Default", "Unknown");
         Console.WriteLine($"  fallback: {fallback.Name}, {fallback.Breed}");
 
+        var plain = new Animal("Max");
+        Console.WriteLine($"  breed through union: {BreedOf(animal1)}, {BreedOf(plain)}");
+        unknown items = new int[3];
+        var shortArray = items as int[2];
+        Console.WriteLine($"  length 3={items is int[3]} length 2={items is int[2]} cast absent={shortArray is void}");
+
         Console.WriteLine("Done!");
     }
 
@@ -359,6 +375,8 @@ public class Program
   unknown->int failed: void
 --- Compose with ?? ---
   fallback: Default, Unknown
+  breed through union: Beagle, none
+  length 3=True length 2=False cast absent=True
 Done!
 ```
 

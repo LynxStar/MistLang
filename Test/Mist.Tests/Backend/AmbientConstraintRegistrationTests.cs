@@ -14,9 +14,9 @@ public sealed class AmbientConstraintRegistrationTests
     public void RegistrationDoesNotPublishAnUnavailableTypeOrItsDescendant()
     {
         var model = new ProgramModelType();
-        foreach(var (namespaceName, name) in WellKnownTypeMap.Entries.Values.Distinct())
+        foreach(var (mist, _) in WellKnownTypeMap.Entries.Values.Distinct())
         {
-            _ = model.RegisterType(new ClassType(name, namespaceName, null, null, null));
+            _ = model.RegisterType(new ClassType(mist.Name, mist.Namespace, null, null, null));
         }
 
         var int32 = model.TypesByFQN["Standard.Int32"];

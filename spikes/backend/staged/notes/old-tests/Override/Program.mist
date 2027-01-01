@@ -1,0 +1,11 @@
+using System.Collections.ObjectModel;
+namespace Overrides;
+
+public class Known : Collection<int>
+{
+    public int Calls;
+    protected sealed void InsertItem(int index, int item)
+    {
+        Calls++;
+    }
+}

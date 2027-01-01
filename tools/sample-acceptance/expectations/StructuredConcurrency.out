@@ -36,4 +36,20 @@
 [async-void-value]
   as-value: logged
   async void value=Void
+  selected before wait: 5 7 30 left=35 right=7
+  waiting argument: 5 3 4 left=5 right=0 local=7
+  waiting member: 5 7 3 left=5 right=7 local=3
+  waiting bump boxed=1 constrained=1
+  waiting self=1 stored=1 getter=2
+  stamp inside=17
+  stamp outside=17 getter=18
+  reads around=133 between=445 nested=20 assigned=132
+  readers immediate=2 delayed=3
+  mapped started=1 result=7 calls=1
+  direct callback: 5 got 5
+  after Parallel.For: 5 got 5 4 got 4
+  awaited capture=7
+  selected tasks=7,9
+  awaited int=9
+  awaited other=eight
 === Structured Concurrency Done ===

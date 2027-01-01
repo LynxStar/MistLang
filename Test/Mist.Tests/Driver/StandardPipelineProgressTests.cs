@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts;
 using Mist.Tests.Helpers;
 using DriverEmission = Mist.Driver.Emission;
@@ -47,7 +48,7 @@ public sealed class StandardPipelineProgressTests
     [Fact]
     public void NoModelCompletesStageFourWithNoConstructsAndStops()
     {
-        var result = Pipeline(build: _ => Ran("build", new ModelBuild(null, _ => null))).Execute(Input());
+        var result = Pipeline(build: _ => Ran("build", new ModelBuild(null))).Execute(Input());
 
         Assert.False(result.Succeeded);
         Assert.Equal(["start 4", "complete 4"], reporter.Sequence);
@@ -142,7 +143,7 @@ public sealed class StandardPipelineProgressTests
         var disposedAtEmission = true;
 
         _ = Pipeline(
-            build: _ => new ModelBuild(new ProgramModelClass(), _ => null, lifetime),
+            build: _ => new ModelBuild(new ProgramModelClass(), lifetime),
             emit: (_, _, _) =>
             {
                 disposedAtEmission = lifetime.Disposed;
@@ -165,7 +166,7 @@ public sealed class StandardPipelineProgressTests
     private StandardPipeline Pipeline(
         Func<PipelineInput, ModelBuild>? build = null,
         Action<IProgramModel, DiagnosticBag, AnalysisTimings>? analyze = null,
-        Func<IProgramModel, Func<string, Type?>, PipelineInput, DriverEmission>? emit = null)
+        Func<IProgramModel, AnalysisPass, PipelineInput, DriverEmission>? emit = null)
     {
         analyze ??= (_, _, _) => ran.Add("analyze");
         emit ??= (_, _, _) => Ran("emit", new DriverEmission(new CompilerResult(true, null, []), 0));
@@ -176,9 +177,9 @@ public sealed class StandardPipelineProgressTests
             (model, bag, timings) =>
             {
                 analyze(model, bag, timings);
-                return new SlotRefinements();
+                return new AnalysisPass(new FlowGraphs(), new SlotRefinements());
             },
-            (model, _, clrType, input) => emit(model, clrType, input));
+            emit);
     }
 
     private T Ran<T>(string stage, T outcome)
@@ -189,7 +190,7 @@ public sealed class StandardPipelineProgressTests
 
     private static ModelBuild Built()
     {
-        return new ModelBuild(new ProgramModelClass(), _ => null);
+        return new ModelBuild(new ProgramModelClass());
     }
 
     private PipelineInput Input()

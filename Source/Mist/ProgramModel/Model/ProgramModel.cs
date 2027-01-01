@@ -8,26 +8,47 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Model;
 
-/// <summary>
-/// Populated by the builder; consumers read it through <see cref="IProgramModel"/>.
-/// </summary>
 // Suppressed: the class name matches the feature namespace by design.
 [SuppressMessage("Naming", "CA1724:Type names should not match namespaces", Justification = "Intentional - the class represents the concept that the namespace is named after")]
 public sealed class ProgramModel : IProgramModel
 {
-    private readonly Dictionary<string, MistNamespace> namespaces = [];
-    private readonly Dictionary<string, IMistType> typesByFQN = [];
-    private readonly Dictionary<string, IMistType> intrinsicsByClrName = [];
-    private readonly List<MistAssembly> assemblies = [];
-    private readonly Dictionary<string, MistAssembly> referencesByProjectPath = [];
+    private readonly Dictionary<string, MistNamespace> namespaces;
+    private readonly Dictionary<string, IMistType> typesByFQN;
+    private readonly Dictionary<string, IMistType> intrinsicsByClrName;
+    private readonly List<MistAssembly> assemblies;
+    private readonly Dictionary<string, MistAssembly> referencesByProjectPath;
 
-    public ProgramModel()
+    public ProgramModel() : this(new TypeInterner())
+    {
+    }
+
+    internal ProgramModel(TypeInterner interner)
     {
         // Neither is declared by a compilation unit, so both are bootstrapped rather than
         // discovered. They are shared instances because nothing distinguishes one
         // compilation's ambient or synthetic types from another's.
-        assemblies.Add(MistAssembly.Ambient);
-        assemblies.Add(MistAssembly.Synthetic);
+        assemblies = [MistAssembly.Ambient, MistAssembly.Synthetic];
+        namespaces = [];
+        typesByFQN = [];
+        intrinsicsByClrName = [];
+        referencesByProjectPath = [];
+        ConformancesList = [];
+        Clones = new([]);
+        Records = new BindingRecords(interner);
+    }
+
+    internal ProgramModel(ProgramModel parent, BindingRecords records)
+    {
+        assemblies = parent.assemblies;
+        SelfAssembly = parent.SelfAssembly;
+        StandardAssembly = parent.StandardAssembly;
+        namespaces = parent.namespaces;
+        typesByFQN = parent.typesByFQN;
+        intrinsicsByClrName = parent.intrinsicsByClrName;
+        referencesByProjectPath = parent.referencesByProjectPath;
+        ConformancesList = parent.ConformancesList;
+        Clones = parent.Clones;
+        Records = records;
     }
 
     public IReadOnlyList<MistAssembly> Assemblies => assemblies;
@@ -43,77 +64,27 @@ public sealed class ProgramModel : IProgramModel
 
     public IReadOnlyDictionary<string, IMistType> TypesByFQN => typesByFQN;
 
-    internal TypeInterner TypeInterner { get; private set; } = new();
+    internal BindingRecords Records { get; }
 
-    internal ConstraintClosureRegistry ConstructorConstraintClosures { get; private set; } = new();
+    internal TypeInterner TypeInterner => Records.Interner;
 
-    internal VariadicUseRegistry VariadicUses { get; private set; } = new();
+    internal ConstraintClosureRegistry ConstructorConstraintClosures => Records.ConstructorConstraintClosures;
 
-    internal GenericCallRegistry GenericCalls { get; private set; } = new();
+    internal VariadicUseRegistry VariadicUses => Records.VariadicUses;
 
-    internal TaskDropRegistry TaskDrops { get; private set; } = new();
+    internal GenericCallRegistry GenericCalls => Records.GenericCalls;
 
-    internal OptionalApplicationRegistry OptionalApplications { get; private set; } = new();
+    internal TaskDropRegistry TaskDrops => Records.TaskDrops;
 
-    internal CompositeApplicationRegistry CompositeApplications { get; private set; } = new();
+    internal OptionalApplicationRegistry OptionalApplications => Records.OptionalApplications;
 
-    internal TypeNamingRegistry TypeNamings { get; private set; } = new();
+    internal CompositeApplicationRegistry CompositeApplications => Records.CompositeApplications;
 
-    internal CloneDerivation Clones { get; set; } = new([]);
+    internal TypeNamingRegistry TypeNamings => Records.TypeNamings;
 
-    /// <summary>
-    /// Runs <paramref name="trial"/> against empty registries and restores these after, so a binding
-    /// made only to answer a question -- what a lambda returns under one candidate's parameter types --
-    /// records nothing a consumer reads. Nothing reads a registry during binding, which is what makes
-    /// swapping them safe.
-    /// </summary>
-    internal T Discarding<T>(Func<T> trial, bool isolateTypes = false, bool keepsTree = false)
-    {
-        var interner = TypeInterner;
-        if(isolateTypes)
-        {
-            TypeInterner = new();
-        }
+    internal CloneDerivation Clones { get; set; }
 
-        var kept = (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings);
-        (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings) =
-            (new(), new(), new(), new(), new(), new(), new());
-
-        try
-        {
-            return keepsTree ? trial() : TypeInterner.Trying(trial);
-        }
-        finally
-        {
-            TypeInterner = interner;
-            (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings) = kept;
-        }
-    }
-
-    internal (T Result, Action Keep) Attempting<T>(Func<T> attempt)
-    {
-        return Discarding<(T, Action)>(() =>
-        {
-            var result = attempt();
-            var (closures, widths, calls, drops, optionals, composites, namings) =
-                (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings);
-
-            return (result, keep);
-
-            void keep()
-            {
-                ConstructorConstraintClosures.Absorb(closures);
-                VariadicUses.Absorb(widths);
-                GenericCalls.Absorb(calls);
-                TaskDrops.Absorb(drops);
-                OptionalApplications.Absorb(optionals);
-                CompositeApplications.Absorb(composites);
-                TypeNamings.Absorb(namings);
-            }
-        });
-    }
-
-    internal List<ConformanceDeclaration> ConformancesList { get; } = [];
+    internal List<ConformanceDeclaration> ConformancesList { get; }
 
     IReadOnlyDictionary<string, IMistType> IProgramModel.TypesByFQN => typesByFQN;
 

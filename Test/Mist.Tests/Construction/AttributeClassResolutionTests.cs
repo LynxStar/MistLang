@@ -4,7 +4,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
@@ -27,14 +26,14 @@ public sealed class AttributeClassResolutionTests
     {
         var mark = Declare(Class("MarkAttribute", attributeBase));
 
-        Assert.Same(mark, Apply(Attribute(written)).AttributeType);
+        Assert.Same(mark, Apply($"[{written}]").AttributeType);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
     [Fact]
     public void ANameNeitherSpellingDeclares_IsReportedOnceAsTheWrittenName()
     {
-        var applied = Apply(Attribute("Missing"));
+        var applied = Apply("[Missing]");
 
         Assert.Same(ErrorType.Instance, applied.AttributeType);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
@@ -48,7 +47,7 @@ public sealed class AttributeClassResolutionTests
         _ = Declare(Class("Range"));
         var suffixed = Declare(Class("RangeAttribute", Class("ValidationAttribute", attributeBase)));
 
-        Assert.Same(suffixed, Apply(Attribute("Range")).AttributeType);
+        Assert.Same(suffixed, Apply("[Range]").AttributeType);
     }
 
     [Fact]
@@ -57,7 +56,7 @@ public sealed class AttributeClassResolutionTests
         _ = Declare(Class("Range"));
         var lookalike = Declare(Class("RangeAttribute", Class("Attribute")));
 
-        Assert.NotSame(lookalike, Apply(Attribute("Range")).AttributeType);
+        Assert.NotSame(lookalike, Apply("[Range]").AttributeType);
     }
 
     [Theory]
@@ -72,8 +71,7 @@ public sealed class AttributeClassResolutionTests
             Declare(Generic("TypedAttribute<>", attributeBase, "T")),
             Declare(Generic("TypedAttribute<,>", attributeBase, "T", "U")),
         };
-        var attribute = Attribute("Typed");
-        attribute.TypeArgs = typeArguments.Length == 0 ? null : BindingFragments.TypeArguments(typeArguments);
+        var attribute = typeArguments.Length == 0 ? "[Typed]" : $"[Typed<{string.Join(", ", typeArguments)}>]";
 
         var applied = Apply(attribute).AttributeType;
 
@@ -95,9 +93,9 @@ public sealed class AttributeClassResolutionTests
     [Fact]
     public void AGenericTypeLiteralArgument_IsATypeValueOfTheConstructedType()
     {
-        _ = Declare(Class("ProxyAttribute", attributeBase));
+        _ = GenericDefaultShapes.Constructor(Declare(Class("ProxyAttribute", attributeBase)), f.Built.Type("Type"));
         var list = Declare(Generic("List<>", null, "T"));
-        var attribute = Attribute("Proxy", Positional(GenericLiteral("List", "Int32")), Named("Target", GenericLiteral("List", "String")));
+        var attribute = "[Proxy(List<Int32>, Target = List<String>)]";
 
         var applied = Apply(attribute);
 
@@ -113,7 +111,7 @@ public sealed class AttributeClassResolutionTests
     {
         _ = Declare(Class("ProxyAttribute", attributeBase));
 
-        var applied = Apply(Attribute("Proxy", Positional(GenericLiteral("Missing", "Int32"))));
+        var applied = Apply("[Proxy(Missing<Int32>)]");
 
         _ = Assert.IsType<ErrorExpression>(Assert.Single(applied.PositionalArguments));
         Assert.Same(ProgramModelDiagnostics.UnresolvedType, Assert.Single(f.Diagnostics.ToImmutableArray()).Descriptor);
@@ -122,12 +120,9 @@ public sealed class AttributeClassResolutionTests
     [Fact]
     public void AnOrdinaryArgumentKeepsItsValueShape_ATypeNameBecomingATypeValue()
     {
-        _ = Declare(Class("ProxyAttribute", attributeBase));
+        _ = GenericDefaultShapes.Constructor(Declare(Class("ProxyAttribute", attributeBase)), f.Built.Type("Int32"), f.Built.Type("Type"));
         var widget = Declare(Class("Widget"));
-        var attribute = Attribute("Proxy",
-            Positional(MistPropertyGenerator.MakeIntLiteral("7")),
-            Positional(BindingFragments.Expression(BindingFragments.Identifier("Widget"))),
-            Named("Target", BindingFragments.Expression(BindingFragments.Identifier("Widget"))));
+        var attribute = "[Proxy(7, Widget, Target = Widget)]";
 
         var applied = Apply(attribute);
 
@@ -158,10 +153,10 @@ public sealed class AttributeClassResolutionTests
         Assert.Same(f.Built.Type("Type"), literal.Type);
     }
 
-    private DeclaredAttribute Apply(AttributeNode attribute)
+    private DeclaredAttribute Apply(string text)
     {
         var applied = new List<DeclaredAttribute>();
-        f.Builder.Attributes.Build([new AttributeListNode { Attribute = attribute }], applied, f.Types);
+        f.Builder.Attributes.Build([ParsedSyntax.Parse(text, MistParser.WithPositions.ParseAttributeList)], applied, f.Types);
         return Assert.Single(applied);
     }
 
@@ -185,48 +180,5 @@ public sealed class AttributeClassResolutionTests
         }
 
         return type;
-    }
-
-    private static AttributeNode Attribute(string name, params AttributeArgumentNode[] arguments)
-    {
-        var attribute = BindingFragments.At<AttributeNode>();
-        attribute.Name = BindingFragments.Name(name);
-        if(arguments.Length > 0)
-        {
-            attribute.Arguments = new AttributeArgumentsNode
-            {
-                ArgList = new AttributeArgumentListNode { AttributeArgument = arguments[0], AttributeArguments = [.. arguments.Skip(1)] },
-            };
-        }
-
-        return attribute;
-    }
-
-    private static PositionalAttributeArgumentAttributeArgumentNode Positional(ExpressionNode value)
-    {
-        return Positional(new RegularExpressionAttributeExpressionNode { Expr = value });
-    }
-
-    private static PositionalAttributeArgumentAttributeArgumentNode Positional(AttributeExpressionNode value)
-    {
-        return new PositionalAttributeArgumentAttributeArgumentNode { Value = value };
-    }
-
-    private static NamedAttributeArgumentAttributeArgumentNode Named(string name, ExpressionNode value)
-    {
-        return Named(name, new RegularExpressionAttributeExpressionNode { Expr = value });
-    }
-
-    private static NamedAttributeArgumentAttributeArgumentNode Named(string name, AttributeExpressionNode value)
-    {
-        return new NamedAttributeArgumentAttributeArgumentNode { Name = BindingFragments.Token(name), Value = value };
-    }
-
-    private static GenericTypeLiteralExpressionAttributeExpressionNode GenericLiteral(string name, string argument)
-    {
-        var literal = BindingFragments.At<GenericTypeLiteralExpressionAttributeExpressionNode>();
-        literal.Name = BindingFragments.Name(name);
-        literal.TypeArgs = BindingFragments.TypeArguments(argument);
-        return literal;
     }
 }

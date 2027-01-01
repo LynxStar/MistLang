@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -168,7 +169,7 @@ public sealed class ReadonlyConstrainedReceiverTests
     {
         var target = Read(Local(constraint, readonlyParameter: false), count);
 
-        Assert.Equal(expected, ReadonlyParameterReceivers.WriteThrough(target, new CloneDerivation([]), writableReference: true)?.Diagnostic.Number.Value);
+        Assert.Equal(expected, ReadonlyParameterReceivers.WriteThrough(new FlowGraphs(), target, new CloneDerivation([]), writableReference: true)?.Diagnostic.Number.Value);
     }
 
     private IReadOnlyList<Diagnostic> Analyze(string form, TypeParameterConstraintKind constraint, bool readonlyParameter = false)

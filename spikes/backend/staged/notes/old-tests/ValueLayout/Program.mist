@@ -1,0 +1,7 @@
+namespace ValueLayout;
+
+public struct Record
+{
+    public byte Tag;
+    public int Number;
+}

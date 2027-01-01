@@ -1,48 +1,87 @@
-using Standard;
-
+#nullable enable annotations
+using HashCode = System.HashCode;
 namespace Snippet;
-
-public readonly struct MixedResult : System.IEquatable<MixedResult>
+public readonly struct MixedResult
 {
-    private byte numberλ { get; init; }
-
-    public static readonly MixedResult Success = new MixedResult { numberλ = 0 };
-    public static readonly MixedResult ErrorMsg = new MixedResult { numberλ = 1 };
-
-    private static readonly Union_Int32_String SuccessλHeld = 0;
-    private static readonly Union_Int32_String ErrorMsgλHeld = "error";
-
-    public Union_Int32_String Value => numberλ switch
+    internal readonly byte __position;
+    public static readonly MixedResult Success = new MixedResult(0, true);
+    public static readonly MixedResult ErrorMsg = new MixedResult(1, true);
+    private static readonly Union_Int32_String __payload0 = Snippet.MixedResult.Initialize_Success();
+    private static readonly Union_Int32_String __payload1 = Snippet.MixedResult.Initialize_ErrorMsg();
+    internal static Union_Int32_String Initialize_Success()
     {
-        1 => Snippet.MixedResult.ErrorMsgλHeld,
-        _ => Snippet.MixedResult.SuccessλHeld,
-    };
-
-    public static implicit operator Union_Int32_String(MixedResult e) => e.Value;
-
-    public static explicit operator MixedResult?(Union_Int32_String value)
-    {
-        if(Equals(value, Snippet.MixedResult.SuccessλHeld)) return Snippet.MixedResult.Success;
-        if(Equals(value, Snippet.MixedResult.ErrorMsgλHeld)) return Snippet.MixedResult.ErrorMsg;
-        return null;
+        return new Union_Int32_String("Standard.Int32", ((object)0));
     }
-
-    [System.Text.Json.Serialization.JsonConstructor]
-    public MixedResult(Union_Int32_String value) => this = (MixedResult?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'MixedResult'.");
-
-    public bool Equals(MixedResult other) => numberλ == other.numberλ;
-
-    public override bool Equals(object? other) => other is MixedResult variant && Equals(variant);
-
-    public override int GetHashCode() => numberλ.GetHashCode();
-
-    public static bool operator ==(MixedResult left, MixedResult right) => left.Equals(right);
-
-    public static bool operator !=(MixedResult left, MixedResult right) => !left.Equals(right);
-
-    public override string ToString() => numberλ switch
+    internal static Union_Int32_String Initialize_ErrorMsg()
     {
-        1 => "ErrorMsg",
-        _ => "Success",
-    };
+        return new Union_Int32_String("Standard.String", ((object)"error"));
+    }
+    private MixedResult(byte tag, bool __1)
+    {
+        this.__position = tag;
+    }
+    public Union_Int32_String Value
+    {
+        get
+        {
+            if ((this.__position == 0))
+            {
+                return Snippet.MixedResult.__payload0;
+            }
+            if ((this.__position == 1))
+            {
+                return Snippet.MixedResult.__payload1;
+            }
+            throw new System.InvalidOperationException();
+        }
+    }
+    public override string ToString()
+    {
+        if ((this.__position == 0))
+        {
+            return "Success";
+        }
+        if ((this.__position == 1))
+        {
+            return "ErrorMsg";
+        }
+        throw new System.InvalidOperationException();
+    }
+    public override bool Equals(object other)
+    {
+        return ((other is MixedResult) && ((this.__position == ((MixedResult)other).__position) || object.Equals(this.Value, ((MixedResult)other).Value)));
+    }
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(this.Value);
+    }
+    public static implicit operator Union_Int32_String(MixedResult member)
+    {
+        return member.Value;
+    }
+    [System.Text.Json.Serialization.JsonConstructor]
+    public MixedResult(Union_Int32_String value)
+    {
+        if (object.Equals(value, Snippet.MixedResult.__payload0))
+        {
+            this = Snippet.MixedResult.Success;
+            return;
+        }
+        if (object.Equals(value, Snippet.MixedResult.__payload1))
+        {
+            this = Snippet.MixedResult.ErrorMsg;
+            return;
+        }
+        if (object.Equals(System.Text.Json.JsonSerializer.Serialize(value), System.Text.Json.JsonSerializer.Serialize(Snippet.MixedResult.__payload0)))
+        {
+            this = Snippet.MixedResult.Success;
+            return;
+        }
+        if (object.Equals(System.Text.Json.JsonSerializer.Serialize(value), System.Text.Json.JsonSerializer.Serialize(Snippet.MixedResult.__payload1)))
+        {
+            this = Snippet.MixedResult.ErrorMsg;
+            return;
+        }
+        throw new System.Text.Json.JsonException();
+    }
 }

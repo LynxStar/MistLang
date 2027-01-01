@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -10,11 +11,12 @@ using static Mist.Tests.Helpers.HandBuiltRefinements;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class RangeProofDecisionTests
 {
+    private readonly FactValues symbols = new();
     private readonly HandBuiltRefinements h = new();
-    private readonly LiftedReturns lifted = new();
+    private readonly LiftedReturns lifted = new(new FlowGraphs());
     private readonly FactReading reader;
     private readonly LocalReferenceExpression numbers;
     private readonly LocalReferenceExpression window;
@@ -23,7 +25,7 @@ public sealed class RangeProofDecisionTests
 
     public RangeProofDecisionTests()
     {
-        reader = new FactReading(lifted);
+        reader = new FactReading(lifted, symbols);
         numbers = Local(h.Sequence(), "numbers");
         window = Local(h.Range, "window");
         held = Fresh(numbers.Type, "numbers");
@@ -238,8 +240,8 @@ public sealed class RangeProofDecisionTests
         return new InvocationExpression(HandBuiltModel.Node(), member, [length], h.Int, method, [h.Int]);
     }
 
-    private static Value Fresh(IMistType type, string name)
+    private Value Fresh(IMistType type, string name)
     {
-        return new Value(type, name, HandBuiltModel.Node());
+        return symbols.Create(type, name, HandBuiltModel.Node());
     }
 }

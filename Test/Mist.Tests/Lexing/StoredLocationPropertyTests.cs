@@ -8,11 +8,6 @@ namespace Mist.Tests.Lexing;
 
 public record LocationTestInput(string Prefix, string Suffix);
 
-/// <summary>
-/// Property-based tests verifying that the line/column stored in a DiagnosticEntry
-/// by the generated lexer matches the line/column computed by
-/// <see cref="SourceText.ToLinePositionSpan"/> for the same character offset.
-/// </summary>
 [Trait("Tier", "2")]
 public class StoredLocationPropertyTests
 {
@@ -54,8 +49,6 @@ public class StoredLocationPropertyTests
             return false;
         }
 
-        // The lexer may produce multiple diagnostics if the suffix also contains
-        // characters that form partial tokens.
         Storm.Runtime.DiagnosticEntry? targetEntry = null;
         foreach(var entry in stormDiagnostics.Entries)
         {

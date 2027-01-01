@@ -9,10 +9,21 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal sealed record Row(Type Kind, Func<object, BodyView, Stands> Operand, Func<FlowStep, BodyView, ImmutableArray<Call>> Uses)
 {
-    public static Row For<TNode>(Func<TNode, BodyView, Stands> operand, Func<TNode, FlowStep, BodyView, ImmutableArray<Call>> uses)
+    public Func<FlowStep, BodyView, bool>? PreservesGuards { get; init; }
+
+    public Row PreservingGuardsOnEvaluation()
+    {
+        return this with { PreservesGuards = (step, _) => step.Kind == FlowStepKind.Evaluate };
+    }
+
+    public static Row For<TNode>(Func<TNode, BodyView, Stands> operand, Func<TNode, FlowStep, BodyView, ImmutableArray<Call>> uses,
+        Func<TNode, FlowStepKind, BodyView, bool>? preservesGuards = null)
         where TNode : class
     {
-        return new Row(typeof(TNode), (node, view) => operand((TNode)node, view), (step, view) => uses((TNode)step.Node, step, view));
+        return new Row(typeof(TNode), (node, view) => operand((TNode)node, view), (step, view) => uses((TNode)step.Node, step, view))
+        {
+            PreservesGuards = preservesGuards is null ? null : (step, view) => preservesGuards((TNode)step.Node, step.Kind, view),
+        };
     }
 
     public static Row Inert<TNode>(Stands stands)

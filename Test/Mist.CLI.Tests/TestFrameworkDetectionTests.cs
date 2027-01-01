@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Driver;
 using Mist.Driver.Contracts;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 using Storm.Runtime;
 using SourceText = Mist.Common.Source.SourceText;
 
@@ -16,7 +17,8 @@ public sealed class TestFrameworkDetectionTests
     [InlineData("Trait", "Example", false)]
     public void ShouldWarn_ChecksEveryAttributeInAList(string first, string second, bool expected)
     {
-        var unit = Unit(Method(first, second));
+        var method = ParsedSyntax.Parse($"[{first}, {second}] void Check() {{}}", MistParser.WithPositions.ParseMethodDeclaration);
+        var unit = Unit(method);
 
         Assert.Equal(expected, TestFrameworkDetection.ShouldWarn([unit], []));
     }
@@ -24,7 +26,9 @@ public sealed class TestFrameworkDetectionTests
     [Fact]
     public void ShouldWarn_WhenOnlyOneOfSeveralFilesHasATestAttribute()
     {
-        ImmutableArray<CompilationUnit> units = [Unit(new CompilationUnitNode()), Unit(Method("Fact"))];
+        var empty = Unit(ParsedSyntax.Parse("", MistParser.WithPositions.ParseCompilationUnit));
+        var test = Unit(ParsedSyntax.Parse("[Fact] void Check() {}", MistParser.WithPositions.ParseMethodDeclaration));
+        ImmutableArray<CompilationUnit> units = [empty, test];
 
         Assert.True(TestFrameworkDetection.ShouldWarn(units, []));
         Assert.False(TestFrameworkDetection.ShouldWarn(units, [new NuGetPackageReference("xunit", "2.9.3")]));
@@ -35,15 +39,16 @@ public sealed class TestFrameworkDetectionTests
     {
         ImmutableArray<NuGetPackageReference> packages = default;
 
-        Assert.True(TestFrameworkDetection.ShouldWarn([Unit(Method("Fact"))], packages));
+        var method = ParsedSyntax.Parse("[Fact] void Check() {}", MistParser.WithPositions.ParseMethodDeclaration);
+        Assert.True(TestFrameworkDetection.ShouldWarn([Unit(method)], packages));
     }
 
     [Fact]
     public void ShouldWarn_IgnoresTestAttributesOutsideRootProjectMethods()
     {
-        var method = Method("Fact");
+        var method = ParsedSyntax.Parse("[Fact] void Check() {}", MistParser.WithPositions.ParseMethodDeclaration);
         var testUnit = Unit(method);
-        var type = new TypeBodyDeclarationNode { Attributes = method.Attributes };
+        var type = ParsedSyntax.Parse("[Fact] class Checks {}", MistParser.WithPositions.ParseTypeBodyDeclaration);
 
         Assert.False(TestFrameworkDetection.ShouldWarn(
             [Unit(type), testUnit with { IsStdlib = true }, testUnit with { OriginProjectPath = "reference" }], []));

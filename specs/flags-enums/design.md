@@ -27,9 +27,6 @@ What a program gets is in `requirements.md`. Names below are suggestions, except
 `EnumType` and its public contract `IEnumType` gain `bool IsFlags`, set by `EnumProjector` when the .NET metadata
 carries `System.FlagsAttribute`. No Mist declaration sets it.
 
-Today `BodyEmitter` asks the same question by searching the projected enum's attributes for
-`System.FlagsAttribute` when it emits a cast. That search is deleted and the cast reads `IsFlags`.
-
 ### `FlagSet`
 
 One small class answers two questions about an enum's members, over their values as unsigned 64-bit patterns cut to

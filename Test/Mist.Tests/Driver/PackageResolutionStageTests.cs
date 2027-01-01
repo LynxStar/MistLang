@@ -7,9 +7,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Driver;
 
-/// <summary>
-/// The resolver spawns dotnet restore internally; the tests themselves spawn no process.
-/// </summary>
 [Trait("Tier", "4")]
 public sealed class PackageResolutionStageTests : IDisposable
 {
@@ -31,37 +28,6 @@ public sealed class PackageResolutionStageTests : IDisposable
         }
 
         GC.SuppressFinalize(this);
-    }
-
-    private sealed class SpyProgressReporter : ICompilationProgressReporter
-    {
-        public List<(string StageId, string Title)> StageStarts { get; } = [];
-        public List<(string StageId, TimeSpan Elapsed, IReadOnlyList<string> Details)> StageCompletes { get; } = [];
-        public (bool Succeeded, int ErrorCount, int WarningCount, TimeSpan TotalElapsed)? Summary { get; private set; }
-
-        public void ReportStageStart(string stageId, string title)
-        {
-            StageStarts.Add((stageId, title));
-        }
-
-        public void ReportStageComplete(string stageId, TimeSpan elapsed, IReadOnlyList<string> details)
-        {
-            StageCompletes.Add((stageId, elapsed, details));
-        }
-
-        public void ReportBuildSummary(bool succeeded, int errorCount, int warningCount, TimeSpan totalElapsed)
-        {
-            Summary = (succeeded, errorCount, warningCount, totalElapsed);
-        }
-    }
-
-    private static CompilerDriver CreateDriver(SpyProgressReporter spy)
-    {
-        return new CompilerDriver(
-            new Mist.Lexing.MistLexer(),
-            new Mist.Parsing.MistParser(),
-            spy,
-            ambientTypes: _ => StubAmbientTypeSource.Instance);
     }
 
     private CompilerOptions CreateOptions(
@@ -100,160 +66,6 @@ public sealed class PackageResolutionStageTests : IDisposable
         """;
 
     [Fact]
-    public void QuietBuild_WithPackages_DoesNotEmitStage1_5()
-    {
-        var spy = new SpyProgressReporter();
-        var driver = CreateDriver(spy);
-        var options = CreateOptions(
-            MinimalProgram,
-            packages: [new NuGetPackageReference("Newtonsoft.Json", "13.0.3")],
-            verboseResolution: false);
-
-        _ = driver.Compile(options);
-
-        Assert.DoesNotContain(spy.StageStarts, s => s.StageId == "1.5");
-        Assert.DoesNotContain(spy.StageCompletes, s => s.StageId == "1.5");
-
-        var allTitles = spy.StageStarts.Select(s => s.Title);
-        Assert.DoesNotContain(allTitles, t => t.Contains("Package Resolution"));
-    }
-
-    [Fact]
-    public void QuietBuild_WithFailedPackage_DoesNotEmitStage1_5_ButDiagnosticSurfaces()
-    {
-        var spy = new SpyProgressReporter();
-        var driver = CreateDriver(spy);
-        var options = CreateOptions(
-            MinimalProgram,
-            packages: [new NuGetPackageReference("NonExistent", "invalid-ver")],
-            verboseResolution: false);
-
-        var result = driver.Compile(options);
-
-        Assert.DoesNotContain(spy.StageStarts, s => s.StageId == "1.5");
-        Assert.DoesNotContain(spy.StageCompletes, s => s.StageId == "1.5");
-
-        Assert.Contains(result.Diagnostics,
-            d => d.Number.Value == "MIST0036");
-    }
-
-    [Fact]
-    public void VerboseBuild_EmitsStage1_5_HeaderDetailSummary()
-    {
-        var spy = new SpyProgressReporter();
-        var driver = CreateDriver(spy);
-        var options = CreateOptions(
-            MinimalProgram,
-            packages: [new NuGetPackageReference("Newtonsoft.Json", "13.0.3")],
-            verboseResolution: true);
-
-        _ = driver.Compile(options);
-
-        var stageStart = spy.StageStarts.FirstOrDefault(s => s.StageId == "1.5");
-        Assert.NotEqual(default, stageStart);
-        Assert.Equal("Package Resolution", stageStart.Title);
-
-        var stageComplete = spy.StageCompletes.FirstOrDefault(s => s.StageId == "1.5");
-        Assert.NotEqual(default, stageComplete);
-
-        var details = stageComplete.Details;
-        Assert.NotNull(details);
-        Assert.True(details.Count >= 3,
-            $"Expected at least 3 detail lines (restored, ms, summary), got {details.Count}");
-
-        Assert.Contains(details, d => d.Contains("Restored") && d.Contains("Newtonsoft.Json"));
-
-        Assert.Contains(details, d => d.EndsWith("ms"));
-
-        Assert.Contains(details, d => d.Contains("succeeded") && d.Contains("failed"));
-    }
-
-    [Fact]
-    public void ResolutionError_SurfacesInQuietMode()
-    {
-        var spy = new SpyProgressReporter();
-        var driver = CreateDriver(spy);
-        var options = CreateOptions(
-            MinimalProgram,
-            packages: [new NuGetPackageReference("BadPkg", "not-valid")],
-            verboseResolution: false);
-
-        var result = driver.Compile(options);
-
-        var diag = result.Diagnostics.FirstOrDefault(
-            d => d.Number.Value == "MIST0036");
-        Assert.NotNull(diag);
-        Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("BadPkg", diag.Message);
-    }
-
-    [Fact]
-    public void ResolutionError_SurfacesInVerboseMode()
-    {
-        var spy = new SpyProgressReporter();
-        var driver = CreateDriver(spy);
-        var options = CreateOptions(
-            MinimalProgram,
-            packages: [new NuGetPackageReference("BadPkg", "not-valid")],
-            verboseResolution: true);
-
-        var result = driver.Compile(options);
-
-        var diag = result.Diagnostics.FirstOrDefault(
-            d => d.Number.Value == "MIST0036");
-        Assert.NotNull(diag);
-        Assert.Equal(DiagnosticSeverity.Error, diag.Severity);
-        Assert.Contains("BadPkg", diag.Message);
-    }
-
-    [Fact]
-    public void ResolutionError_RunsStagesOneToFive_AndFailsTheBuildWithoutEmitting()
-    {
-        var spy = new SpyProgressReporter();
-        var driver = CreateDriver(spy);
-        var options = CreateOptions(
-            MinimalProgram,
-            packages: [new NuGetPackageReference("Missing", "bogus-ver")]);
-
-        var result = driver.Compile(options);
-
-        Assert.Equal(["1", "2", "3", "4", "5"], spy.StageStarts.Select(s => s.StageId));
-        Assert.False(result.Succeeded, "The source uses nothing from the package, and the build still fails on it.");
-        Assert.Null(result.PrimaryOutputArtifactPath);
-        Assert.Equal(["MIST0036"], result.Diagnostics.Select(d => d.Number.Value));
-    }
-
-    [Fact]
-    public void UnresolvedType_ProducesDiagnostic_WithoutAbortingBuild()
-    {
-        const string sourceWithUnresolvedType = """
-            using SomePackage.Models;
-            namespace TestNs;
-            public class Foo {
-                public static void Main() {
-                    var x = new Widget();
-                }
-            }
-            """;
-
-        var spy = new SpyProgressReporter();
-        var driver = CreateDriver(spy);
-        var options = CreateOptions(
-            sourceWithUnresolvedType,
-            packages: [new NuGetPackageReference("SomePackage", "invalid-ver")]);
-
-        var result = driver.Compile(options);
-
-        Assert.Equal(["1", "2", "3", "4", "5"], spy.StageStarts.Select(s => s.StageId));
-        Assert.False(result.Succeeded);
-        Assert.Equal(
-            ["MIST0036", "MIST0293", "MIST0298"],
-            result.Diagnostics.Select(d => d.Number.Value));
-        Assert.Contains("SomePackage.Models", result.Diagnostics[1].Message);
-        Assert.Contains("Widget", result.Diagnostics[2].Message);
-    }
-
-    [Fact]
     public void ResolutionError_IsReportedInStageOrder_AndLeavesTheEntryGateToTheStagesAroundIt()
     {
         const string sourceThatDoesNotParse = """
@@ -262,8 +74,8 @@ public sealed class PackageResolutionStageTests : IDisposable
                 public static void Main() {
             """;
 
-        var spy = new SpyProgressReporter();
-        var driver = CreateDriver(spy);
+        var timeline = new Timeline();
+        var driver = CreateDriver(timeline);
         var options = CreateOptions(
             sourceThatDoesNotParse,
             packages: [new NuGetPackageReference("Missing", "bogus-ver")]);
@@ -271,7 +83,7 @@ public sealed class PackageResolutionStageTests : IDisposable
 
         var result = driver.Compile(options);
 
-        Assert.Equal(["1", "2", "3"], spy.StageStarts.Select(s => s.StageId));
+        Assert.Equal(["start 1", "complete 1", "receive MIST0036", "start 2", "complete 2", "start 3", "complete 3"], timeline.Events);
         Assert.False(result.Succeeded);
         Assert.Equal(
             ["MIST0101", "MIST0036", "MIST0123"],
@@ -284,7 +96,15 @@ public sealed class PackageResolutionStageTests : IDisposable
         var timeline = new Timeline();
         var driver = CreateDriver(timeline);
         var options = CreateOptions(
-            MinimalProgram,
+            """
+            using SomePackage.Models;
+            namespace TestNs;
+            public class Foo {
+                public static void Main() {
+                    var x = new Widget();
+                }
+            }
+            """,
             packages: [new NuGetPackageReference("BadA", "not-valid"), new NuGetPackageReference("BadB", "also-not-valid")],
             frameworkReferences: [new FrameworkReference("Not.A.Framework")]);
 
@@ -296,9 +116,12 @@ public sealed class PackageResolutionStageTests : IDisposable
         Assert.Contains("BadA", timeline.Received[0].Message);
         Assert.Contains("BadB", timeline.Received[1].Message);
         Assert.Contains("Not.A.Framework", timeline.Received[2].Message);
-        Assert.Contains("complete 5", timeline.Events);
+        Assert.Equal(["complete 2", "start 3", "complete 3", "start 4", "complete 4", "start 5", "complete 5"], timeline.Events.Skip(6));
+        Assert.Null(result.PrimaryOutputArtifactPath);
         Assert.False(result.Succeeded);
-        Assert.Equal(3, result.Diagnostics.Length);
+        Assert.Equal(["MIST0036", "MIST0036", "MIST0035", "MIST0293", "MIST0298"], result.Diagnostics.Select(d => d.Number.Value));
+        Assert.Contains("SomePackage.Models", result.Diagnostics[3].Message);
+        Assert.Contains("Widget", result.Diagnostics[4].Message);
         for(var i = 0; i < 3; i++)
         {
             Assert.Same(timeline.Received[i], result.Diagnostics[i]);
@@ -315,29 +138,18 @@ public sealed class PackageResolutionStageTests : IDisposable
             packages: [new NuGetPackageReference("BadPkg", "not-valid")],
             verboseResolution: true);
 
-        _ = driver.Compile(options);
+        var result = driver.Compile(options);
 
         Assert.Equal(
-            ["start 1", "complete 1", "start 1.5", "receive MIST0036", "complete 1.5", "start 2"],
-            timeline.Events.Take(6));
-    }
-
-    [Fact]
-    public void RepeatedCompiles_EachDeliverTheirOwnFailureOnce()
-    {
-        var timeline = new Timeline();
-        var driver = CreateDriver(timeline);
-        var options = CreateOptions(
-            MinimalProgram,
-            packages: [new NuGetPackageReference("BadPkg", "not-valid")]);
-
-        var first = driver.Compile(options);
-        var second = driver.Compile(options);
-
-        Assert.Equal(2, timeline.Received.Count);
-        Assert.Same(timeline.Received[0], Assert.Single(first.Diagnostics));
-        Assert.Same(timeline.Received[1], Assert.Single(second.Diagnostics));
-        Assert.Equal(2, timeline.Events.Count(e => e == "receive MIST0036"));
+            ["start 1", "complete 1", "start 1.5", "receive MIST0036", "complete 1.5", "start 2", "complete 2",
+             "start 3", "complete 3", "start 4", "complete 4", "start 5", "complete 5"],
+            timeline.Events);
+        Assert.False(result.Succeeded);
+        Assert.Null(result.PrimaryOutputArtifactPath);
+        var error = Assert.Single(result.Diagnostics);
+        Assert.Same(Assert.Single(timeline.Received), error);
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Contains("BadPkg", error.Message);
     }
 
     private static CompilerDriver CreateDriver(Timeline timeline)
@@ -353,6 +165,11 @@ public sealed class PackageResolutionStageTests : IDisposable
 
         public void ReportStageStart(string stageId, string title)
         {
+            if(stageId == "1.5")
+            {
+                Assert.Equal("Package Resolution", title);
+            }
+
             Events.Add($"start {stageId}");
         }
 

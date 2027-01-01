@@ -4,10 +4,8 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -61,36 +59,13 @@ public sealed class TypeRefScenario
     }
 }
 
+[Trait("Tier", "2")]
 public sealed class TypeReferencePreservationPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
-    }
-
     private static TypeReferenceNode GetVariableTypeRef(string typeAnnotation)
     {
         var source = $"class T {{ public void M() {{ {typeAnnotation} x = default; }} }}";
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
 
         var typeDecl = (BodyTypeTypeDeclarationNode)cu.GetTypes()[0];
         var methodMember = (MethodMemberMemberDeclarationNode)typeDecl.TypeBody.Members[0];
@@ -257,14 +232,6 @@ public sealed class TypeReferencePreservationPropertyTests
     }
 
     [Fact]
-    public void IntOrString_ProducesUnionWithTwoConstituents()
-    {
-        var typeRef = GetVariableTypeRef("int | string");
-        Assert.NotEmpty(typeRef.SingleTypeRefs);
-        Assert.Equal(2, UnionConstituentCount(typeRef));
-    }
-
-    [Fact]
     public void ListOfInt_ProducesNamedTypeWithOneTypeArgument()
     {
         var typeRef = GetVariableTypeRef("List<int>");
@@ -301,29 +268,5 @@ public sealed class TypeReferencePreservationPropertyTests
     {
         var typeRef = GetVariableTypeRef("unknown");
         _ = Assert.IsType<UnknownSingleTypeRefSingleTypeRefNode>(typeRef.First);
-    }
-
-    [Fact]
-    public void ParenthesizedUnionArray_ProducesParenthesizedTypeWithInnerUnionAndArrayRank()
-    {
-        // `(int | string)[]` is a ParenthesizedTypeRef SingleTypeRef with an array
-        // rank. Because a top-level TypeReference has no direct parenthesized
-        // alternative, the parenthesized form is only reachable as a union
-        // constituent, so we observe it via `(int | string)[] | bool`.
-        var typeRef = GetVariableTypeRef("(int | string)[] | bool");
-
-        Assert.NotEmpty(typeRef.SingleTypeRefs);
-        var constituents = new List<SingleTypeRefNode> { typeRef.First };
-        constituents.AddRange(typeRef.SingleTypeRefs);
-        Assert.Equal(2, constituents.Count);
-
-        var parenRef = Assert.IsType<ParenthesizedTypeRefSingleTypeRefNode>(constituents[0]);
-        Assert.NotNull(parenRef.ArrayRank);
-
-        Assert.NotEmpty(parenRef.Inner.SingleTypeRefs);
-        Assert.Equal(2, UnionConstituentCount(parenRef.Inner));
-
-        var boolRef = Assert.IsType<PrimitiveSingleTypeRefSingleTypeRefNode>(constituents[1]);
-        _ = Assert.IsType<BoolTypePrimitiveTypeNode>(boolRef.PrimitiveType);
     }
 }

@@ -14,6 +14,7 @@ using Storm.Runtime;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class VariadicsRoundTripPropertyTests
 {
     public static Arbitrary<VariadicSurfaceScenario> VariadicScenarios()

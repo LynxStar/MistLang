@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -43,6 +44,6 @@ public sealed class PackedWriteInferenceTests
             Body = HandBuiltModel.Block(new ExpressionStatement(write)),
         };
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(method));
+        Assert.Equal(expected, new ReadonlyInference(new FlowGraphs()).IsReadonly(method));
     }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -25,11 +26,11 @@ internal static partial class UsesTable
             Row.For<LocalDeclarationStatement>((_, _) => Stands.Nothing, (node, _, view) => Declaring(node, view)),
             Row.For<TupleDeconstructionStatement>((_, _) => Stands.Nothing, Deconstructing),
             Row.For<RefRebindStatement>((_, _) => Stands.Nothing, (node, _, view) => Rebinding(node, view)),
-            Row.Inert<ExpressionStatement>(Stands.Nothing),
+            Row.Inert<ExpressionStatement>(Stands.Nothing).PreservingGuardsOnEvaluation(),
             Row.For<ReturnStatement>((_, _) => Stands.Nothing, (node, _, view) => Returning(node, view)),
-            Row.Inert<Block>(Stands.Nothing),
+            Row.Inert<Block>(Stands.Nothing).PreservingGuardsOnEvaluation(),
             Row.Inert<ForStatement>(Stands.Nothing),
-            Row.Inert<IfStatement>(Stands.Nothing),
+            Row.Inert<IfStatement>(Stands.Nothing).PreservingGuardsOnEvaluation(),
             Row.Inert<WhileStatement>(Stands.Nothing),
             Row.For<ForEachStatement>((_, _) => Stands.Nothing, Iterating),
             Row.Inert<BreakStatement>(Stands.Nothing),
@@ -108,7 +109,7 @@ internal static partial class UsesTable
         var local = node.Local;
         var place = Named(node, new Place(local), view);
 
-        if(node.Initializer is not { } initializer)
+        if(SourceBinding.Of(node) is not { Source: var initializer } binding)
         {
             return Lends(view.HolderOf(place)) is not null && LocalTiers.Applies(local, view.HolderOf(place), view.Clones, name => BoundFromLease(name, view))
                 ? [RefusedAt(RowReason.LeaseOfUnownedValue, node, local, place)]
@@ -121,14 +122,14 @@ internal static partial class UsesTable
         }
 
         var value = Operand(initializer, view);
-        var bound = local.IsRef && Aliasing(local, place, value, initializer, view) is { } alias
+        var bound = binding.BindsReference && Aliasing(local, place, value, initializer, view) is { } alias
             ? Takes.After([value], alias)
             : Bound(local, value, HandsOwned(value, initializer, view), initializer, node, view);
         ImmutableArray<Call> held = BindsPendingTask(local, view) ? [new Call { Uses = [new Use(place, view.HolderOf(place), UseAction.LiveView, node, local)] }] : [];
 
         if(Destination(node, view) is { } destination)
         {
-            bound = [.. bound.Select(call => call.Starts.Contains(place) ? call with { Destination = destination } : call)];
+            bound = [.. bound.Select(call => call.Starts.Contains(place) ? call.Retaining(destination) : call)];
         }
 
         return [.. bound, .. held, .. Finished(initializer, view)];
@@ -136,17 +137,17 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Rebinding(RefRebindStatement node, BodyView view)
     {
-        if(node.Local is not { } local)
+        if(SourceBinding.Of(node) is not { Local: var local, Source: var source })
         {
             return [];
         }
 
-        var value = Operand(node.Source, view);
-        var call = LenderOf(node.Source, view) is { } lender
-            ? RefusedAt(EscapingTask(node.Source, lender, "alias"))
-            : !local.IsReadonly && NamesOwnedLocation(value, node.Source, view)
-                ? RefusedAt(RowReason.OwnedLocationAliasedByRef, node.Source, local, Named(node, new Place(local), view))
-                : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, node.Source, view, local) : [] };
+        var value = Operand(source, view);
+        var call = LenderOf(source, view) is { } lender
+            ? RefusedAt(EscapingTask(source, lender, "alias"))
+            : !local.IsReadonly && NamesOwnedLocation(value, source, view)
+                ? RefusedAt(RowReason.OwnedLocationAliasedByRef, source, local, Named(node, new Place(local), view))
+                : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, source, view, local) : [] };
         return Takes.After([value], call);
     }
 
@@ -191,7 +192,7 @@ internal static partial class UsesTable
         var holds = HoldsValue(local, place, view, value);
         if(holds && value.As == StandsAs.Places)
         {
-            return Takes.After([value], Copying(value, from, CloneOf(local.Type), from, view) with { Starts = [place] });
+            return Takes.After([value], Copying(value, from, CopyCalls.OfOperand(local.Type), from, view) with { Starts = [place] });
         }
 
         if(Lends(view.HolderOf(place)) is not { } grant || holds)
@@ -312,7 +313,7 @@ internal static partial class UsesTable
                 return [RetainedRefusal(returned, "the return must identify a loan of the declared input")];
             }
 
-            call = call with { RequiredLoan = (holder, new Place(promised), returned, whole) };
+            call = call with { Storage = new RequireLoan(holder, new Place(promised), returned, whole ? LoanKind.Whole : LoanKind.Retained) };
         }
 
         return Takes.After([value], call);
@@ -339,13 +340,14 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Iterating(ForEachStatement node, FlowStep step, BodyView view)
     {
+        var calls = new IterationCalls(node);
         if(step.Kind == FlowStepKind.Run)
         {
             return OwnedTypes.ArrayRead(node.Collection.Type, view.Clones) switch
             {
                 StoredRead.Lease => [RetainedRefusal(node.Collection, "enumerating would export an element lease")],
                 StoredRead.Move => [RefusedAt(RowReason.ArrayElementAccess, node.Collection, node.Collection.Type)],
-                _ when node.GetEnumerator is { } made => CallOf(made, view.Signatures.Of(made), ReceiverOf(node.Collection, view), [], node, view, new CallResult(node, made.ReturnType)),
+                _ when calls.Open is { } made => CallOf(made, view.Signatures.Of(made), ReceiverOf(node.Collection, view), [], node, view, new CallResult(node, made.ReturnType)),
                 _ => [],
             };
         }
@@ -355,17 +357,17 @@ internal static partial class UsesTable
             return [];
         }
 
-        var walker = node.GetEnumerator?.ReturnType;
+        var walker = calls.Open?.ReturnType;
         var enumerator = new CallReceiver(walker is not null && view.IsOwnedValue(walker) ? Stands.Temporary(node) : Stands.Copy, node, walker);
         var conversion = node.ElementConversion;
-        var yielded = node.Current?.Type ?? conversion?.Operand.Type ?? node.Variable.Type;
+        var yielded = calls.Current?.Type ?? conversion?.Operand.Type ?? node.Variable.Type;
         var item = conversion is null && view.IsOwnedValue(yielded) ? Stands.Temporary(node.Body) : Stands.Copy;
         var value = conversion is null ? item : Operand(conversion, view);
 
         return
         [
-            .. node.MoveNext is { } next ? CallOf(next, view.Signatures.Of(next), enumerator, [], node, view) : [],
-            .. node.Current is { } current
+            .. calls.Advance is { } next ? CallOf(next, view.Signatures.Of(next), enumerator, [], node, view) : [],
+            .. calls.Current is { } current
                 ? CallOf(current, view.Signatures.OfGetter(current), enumerator, [], node, view, new CallResult((object?)conversion?.Operand ?? node.Body, yielded))
                 : [],
             .. conversion is null ? [] : Of(new FlowStep(FlowStepKind.Evaluate, conversion), view),

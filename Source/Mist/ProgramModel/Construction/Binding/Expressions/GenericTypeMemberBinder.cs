@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
@@ -13,7 +14,7 @@ internal static class GenericTypeMemberBinder
     internal static Expression BindMemberAccess(
         GenericTypeMemberAccessExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        var (member, captures) = BindMemberAccess(node, node.Type, node.TypeArgs, node.Member.Lexeme, ctx, context);
+        var (member, captures) = BindMemberAccess(node, node.Type, node.TypeArgs, node.Nested, node.Member.Lexeme, ctx, context);
 
         return Attached(member, captures, node, context);
     }
@@ -21,7 +22,7 @@ internal static class GenericTypeMemberBinder
     internal static Expression BindCallee(
         GenericTypeMemberAccessExpressionPrimaryNode node, BindingContext ctx, BuilderContext context, out IReadOnlyList<SlotCapture> owed)
     {
-        var (member, captures) = BindMemberAccess(node, node.Type, node.TypeArgs, node.Member.Lexeme, ctx, context);
+        var (member, captures) = BindMemberAccess(node, node.Type, node.TypeArgs, node.Nested, node.Member.Lexeme, ctx, context);
         owed = member is MethodGroupExpression ? captures : [];
 
         return member is MethodGroupExpression ? member : Attached(member, captures, node, context);
@@ -45,7 +46,7 @@ internal static class GenericTypeMemberBinder
     internal static Expression BindMethodCall(
         GenericTypeMethodCallExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        var (member, captures) = BindMemberAccess(node, node.Type, node.TypeArgs, node.Member.Lexeme, ctx, context);
+        var (member, captures) = BindMemberAccess(node, node.Type, node.TypeArgs, node.Nested, node.Member.Lexeme, ctx, context);
         var stated = StatedMethodArguments.Bind(member, node.MethodTypeArgs, node.Member.Lexeme, node, ctx, context);
 
         return PostfixBinder.BindInvocation(
@@ -75,11 +76,20 @@ internal static class GenericTypeMemberBinder
     }
 
     private static (Expression Member, IReadOnlyList<SlotCapture> Captures) BindMemberAccess(
-        SyntaxNode node, QualifiedIdentifierNode typeNameNode, TypeArgumentListNode stated,
+        SyntaxNode node, QualifiedIdentifierNode typeNameNode, TypeArgumentListNode stated, ImmutableArray<ConstructedTypeQualifierNode> nested,
         string memberName, BindingContext ctx, BuilderContext context)
     {
-        var typeName = QualifiedNameHelper.Build(typeNameNode);
         var values = new SlotValueBinder(ctx, context);
+        if(!nested.IsDefaultOrEmpty)
+        {
+            var constructed = context.Resolver.WithValues(values,
+                () => context.Resolver.ResolveConstructedReceiver(typeNameNode, stated, nested, ctx.Scope, node));
+            return constructed is ErrorType
+                ? (new ErrorExpression(node), [])
+                : (PostfixBinder.BindMemberAccess(node, new TypeReferenceExpression(node, constructed), memberName, ctx, context), values.Captures);
+        }
+
+        var typeName = QualifiedNameHelper.Build(typeNameNode);
         var definition = context.Resolver.WithValues(values,
             () => context.Resolver.ResolveGenericDefinition(typeName, stated, ctx.Scope, node));
 

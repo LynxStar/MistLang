@@ -1,5 +1,5 @@
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -196,18 +196,15 @@ public sealed class UniversalToStringExtensionLookupTests
             {
                 var name = $"argument{i}";
                 _ = Fragments.Local(name, type);
-                return BindingFragments.Expression(BindingFragments.Identifier(name));
+                return name;
             }).ToArray();
             return CallOn("temp", "ToString", arguments);
         }
 
-        public InvocationExpression CallOn(string receiver, string name, params ExpressionNode[] arguments)
+        public InvocationExpression CallOn(string receiver, string name, params string[] arguments)
         {
-            return Assert.IsType<InvocationExpression>(Fragments.Bind(BindingFragments.Identifier(receiver), new MethodCallSuffixPostfixSuffixNode
-            {
-                Name = BindingFragments.Token(name),
-                Arguments = BindingFragments.Arguments(arguments),
-            }));
+            var syntax = ParsedSyntax.Postfix($"{receiver}.{name}({string.Join(", ", arguments)})");
+            return Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(syntax, Fragments.Binding, Fragments.Builder));
         }
     }
 }

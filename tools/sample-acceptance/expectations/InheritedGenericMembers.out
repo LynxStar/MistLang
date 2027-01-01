@@ -1,4 +1,5 @@
 === Inherited Generic Members ===
 IntBox.Get()=42 Extra=7 With(9).Value=9
 Renamed<string>.Get()=r Twice()=r Tag=1 With(s).Value=s
+base write: 12 -> 274, width=3, padded=5, doubled=6
 === Inherited Generic Members Done ===

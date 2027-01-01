@@ -2,6 +2,35 @@ using Standard;
 
 namespace Inheritance;
 
+public class Kennel
+{
+    public int Capacity { get; }
+
+    public Kennel(int capacity)
+    {
+        Console.Write($"base({capacity}) ");
+        Capacity = capacity;
+    }
+}
+
+public class TrainingKennel : Kennel
+{
+    private static void Prepare()
+    {
+        Console.Write("prepare ");
+    }
+
+    private static int CapacityAfter(void preparation, int places)
+    {
+        return places;
+    }
+
+    public TrainingKennel(int places) : base(CapacityAfter(Prepare(), places))
+    {
+        Console.WriteLine($"derived({Capacity})");
+    }
+}
+
 public class Program
 {
     private static void PrintAnimalInfo(Animal animal)
@@ -43,6 +72,9 @@ public class Program
         Console.WriteLine($"Dog via base chain: {pup.Describe()}");
         var service = new GuideDog("Luna", 2, "Golden Retriever", "Bob");
         Console.WriteLine($"GuideDog via base chain: {service.Describe()}");
+
+        Console.Write("kennel: ");
+        var kennel = new TrainingKennel(7);
 
         Console.WriteLine("Done!");
     }

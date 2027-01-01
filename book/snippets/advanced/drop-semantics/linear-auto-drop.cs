@@ -1,28 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippets;
-
-public class FileHandle
-{
-    private int Fd;
-
-    public FileHandle(int fd)
-    {
-        this.Fd = default(int);
-        this.Fd = fd;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine(System.FormattableString.Invariant($"FileHandle({this.Fd}) closed"));
-    }
-
-    public int GetFd()
-    {
-        return this.Fd;
-    }
-}
-
 public class Program
 {
     public static void Main()
@@ -30,20 +8,31 @@ public class Program
         FileHandle f = new FileHandle(42);
         try
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Using handle {f.GetFd()}"));
+            Console.WriteLine(("Using handle " + MistText.Format(f.GetFd())));
         }
         finally
         {
             f.Drop();
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class FileHandle
+{
+    private int Fd;
+    public FileHandle(int fd)
     {
+        this.Fd = fd;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine((("FileHandle(" + MistText.Format(this.Fd)) + ") closed"));
+    }
+    public int GetFd()
+    {
+        return this.Fd;
     }
 }

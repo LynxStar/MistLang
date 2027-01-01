@@ -7,6 +7,7 @@ using Mist.Generated;
 
 namespace Mist.Tests.Common.SourceText;
 
+[Trait("Tier", "1")]
 public class DiagnosticLocationResolutionPropertyTests
 {
 #pragma warning disable CA1034

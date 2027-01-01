@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -77,7 +78,7 @@ public sealed class ReadonlyDirectParameterCallTests
         Expression callee = isMember ? Access(p, Hold(f.Counter, "Callback", type)) : p;
         var call = new InvocationExpression(HandBuiltModel.Node(), callee, [], f.Int32, null, []);
 
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => false, includeDirectParameters: true));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false, includeDirectParameters: true));
     }
 
     [Theory]
@@ -96,10 +97,10 @@ public sealed class ReadonlyDirectParameterCallTests
         var set = new MemberAccessExpression(HandBuiltModel.Node(), p, level.Name, f.Int32, member: new PropertyResult(level, type, []));
 
         Assert.Equal(!held, ReadonlyParameterReceivers.LeftToReferenceRules(p.Local, clones));
-        Assert.Equal(held ? "MIST0253" : null, ReadonlyLocalReceivers.MutableCall(call, _ => false, includeDirectParameters: true, clones)?.Diagnostic.Number.Value);
-        Assert.Equal(held ? "MIST0253" : null, ReadonlyLocalReceivers.MutableGetter(
+        Assert.Equal(held ? "MIST0253" : null, ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false, includeDirectParameters: true, clones)?.Diagnostic.Number.Value);
+        Assert.Equal(held ? "MIST0253" : null, ReadonlyLocalReceivers.MutableGetter(new FlowGraphs(),
             set, AccessDirection.Read, _ => false, _ => false, includeDirectParameters: true, clones)?.Diagnostic.Number.Value);
-        Assert.Equal(held ? "MIST0254" : null, ReadonlyParameterReceivers.WriteThrough(set, clones)?.Diagnostic.Number.Value);
+        Assert.Equal(held ? "MIST0254" : null, ReadonlyParameterReceivers.WriteThrough(new FlowGraphs(), set, clones)?.Diagnostic.Number.Value);
     }
 
     [Fact]
@@ -109,8 +110,8 @@ public sealed class ReadonlyDirectParameterCallTests
         var bump = new Method("Bump", f.Void, [], default) { DeclaringType = f.Counter };
         var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), p, bump.Name, f.Void), [], f.Void, bump, []);
 
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => false, includeDirectParameters: false, new CloneDerivation(f.Types)));
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true, includeDirectParameters: true, new CloneDerivation(f.Types)));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => false, includeDirectParameters: false, new CloneDerivation(f.Types)));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => true, includeDirectParameters: true, new CloneDerivation(f.Types)));
     }
 
     [Theory]
@@ -122,7 +123,7 @@ public sealed class ReadonlyDirectParameterCallTests
         var width = new Property("W", f.Int32, default) { Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true }, DeclaringType = point };
         var set = new MemberAccessExpression(HandBuiltModel.Node(), Parameter(point, isReadonly, isRef: true), width.Name, f.Int32, member: new PropertyResult(width, point, []));
 
-        var write = ReadonlyParameterReceivers.WriteThrough(set, new CloneDerivation([point]));
+        var write = ReadonlyParameterReceivers.WriteThrough(new FlowGraphs(), set, new CloneDerivation([point]));
 
         Assert.Equal(expected, write?.Diagnostic.Number.Value);
     }
@@ -157,10 +158,10 @@ public sealed class ReadonlyDirectParameterCallTests
 
         return site switch
         {
-            InvocationExpression call => ReadonlyLocalReceivers.MutableCall(call, _ => membersAreReadonly, includeDirectParameters),
-            MemberAccessExpression or IndexExpression => ReadonlyLocalReceivers.MutableGetter(
+            InvocationExpression call => ReadonlyLocalReceivers.MutableCall(new FlowGraphs(), call, _ => membersAreReadonly, includeDirectParameters),
+            MemberAccessExpression or IndexExpression => ReadonlyLocalReceivers.MutableGetter(new FlowGraphs(),
                 (Expression)site, AccessDirection.Read, _ => membersAreReadonly, _ => membersAreReadonly, includeDirectParameters),
-            _ => ReadonlyLocalReceivers.MutableImplicitCall(
+            _ => ReadonlyLocalReceivers.MutableImplicitCall(new FlowGraphs(),
                 site, site is PropertySubpattern or ListPattern ? p : null, _ => membersAreReadonly, _ => membersAreReadonly, _ => membersAreReadonly, includeDirectParameters),
         };
     }

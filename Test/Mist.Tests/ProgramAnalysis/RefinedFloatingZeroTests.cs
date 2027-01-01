@@ -8,29 +8,25 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class RefinedFloatingZeroTests
 {
-    [Fact]
-    public void SingleZero_IsAdmittedAtTheIncludedBoundary()
+    [Theory]
+    [MemberData(nameof(ZeroBounds))]
+    public void FloatingZero_IsAdmittedAtTheIncludedBoundary(string name, object bound)
     {
-        Assert.True(AdmitsZero("Single", ComparisonKind.GreaterThanOrEqual, 0f));
+        Assert.True(AdmitsZero(name, ComparisonKind.GreaterThanOrEqual, bound));
     }
 
-    [Fact]
-    public void SingleZero_IsRefusedAtTheExcludedBoundary()
+    [Theory]
+    [MemberData(nameof(ZeroBounds))]
+    public void FloatingZero_IsRefusedAtTheExcludedBoundary(string name, object bound)
     {
-        Assert.False(AdmitsZero("Single", ComparisonKind.GreaterThan, 0f));
+        Assert.False(AdmitsZero(name, ComparisonKind.GreaterThan, bound));
     }
 
-    [Fact]
-    public void DecimalZero_IsAdmittedAtTheIncludedBoundary()
+    public static TheoryData<string, object> ZeroBounds => new()
     {
-        Assert.True(AdmitsZero("Decimal", ComparisonKind.GreaterThanOrEqual, 0m));
-    }
-
-    [Fact]
-    public void DecimalZero_IsRefusedAtTheExcludedBoundary()
-    {
-        Assert.False(AdmitsZero("Decimal", ComparisonKind.GreaterThan, 0m));
-    }
+        { "Single", 0f },
+        { "Decimal", 0m },
+    };
 
     private static bool AdmitsZero(string name, ComparisonKind comparison, object bound)
     {

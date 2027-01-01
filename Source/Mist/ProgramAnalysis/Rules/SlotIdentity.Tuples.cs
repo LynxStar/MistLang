@@ -50,7 +50,7 @@ internal static partial class SlotIdentity
     private static UnprovenSlot? Unwidened(FactState state, TupleElement element, Fitting fitting)
     {
         var forward = fitting with { Written = null, SourceSite = element.SourceSite, TargetSite = element.TargetSite };
-        if(!fitting.Meeting.Alike && fitting.Written is { } tuple && fitting.Meeting.Evaluated.TryGetValue(tuple, out var evaluated)
+        if(!fitting.Meeting.Alike && fitting.Written is { } tuple && fitting.Meeting.Replay.Evaluated.TryGetValue(tuple, out var evaluated)
             && state.Results.TryGetValue(tuple, out var term) && term.Equals(evaluated.Results.GetValueOrDefault(tuple)))
         {
             forward = forward with { TupleElement = SlotReads.TupleElement(evaluated, term, element.Path) };

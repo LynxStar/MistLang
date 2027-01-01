@@ -18,7 +18,7 @@ Before writing any test, answer: **what intended behavior does this pin down, an
 
 ## Enforcement Scope
 
-Strict adherence is required for all test code. The compiler has one pipeline (ProgramModel, ProgramAnalysis, EmitterV2, AmbientProviderV2, StandardPipeline), and every test must land at the correct tier with the correct constraints. No exceptions.
+Strict adherence is required for all test code. The compiler has one pipeline (ProgramModel, ProgramAnalysis, CSharpEmission, AmbientTypeProviderV2, StandardPipeline), and every test must land at the correct tier with the correct constraints. No exceptions.
 
 ## The 6-Tier Pyramid
 
@@ -68,7 +68,7 @@ against the higher tier's budget.
 - Property-based testing with high iteration counts (hundreds of combinations)
 
 **Forbidden:**
-- Lexer, parser, or any upstream pipeline stage
+- Any upstream pipeline stage, except the parser turning the test's own text into syntax
 - File I/O, process spawning, Roslyn compilation
 - Any collaborator that is not a pure value: a provider, a resolver, a file system
 
@@ -84,13 +84,17 @@ against the higher tier's budget.
 
 **Scope:** A logical feature that spans several internal methods but stays within one module boundary. The scope resolver walking through 10 methods to find a symbol. The body binder converting an AST statement node into a bound statement through its full dispatch chain.
 
+**The syntax module.** The lexer, the parser and the pretty printer are one module: source text to tree and back. A test that lexes its own literal string and checks the tree, or prints a tree and parses it again, stays inside that module and is Tier 2.
+
+**Text may make syntax, and only syntax.** A test at any tier may turn Mist text it holds into syntax nodes with the parser alone, in memory, through the one shared helper in `Test/Mist.Tests/Helpers`. The test stays short, shows the program, and cannot build a shape the parser never produces; its tier is set by what then runs on those nodes. Text may not make a bound program: running the binder over a whole program to check one decision is the most common violation, described below.
+
 **Allowed infrastructure:**
 - Real implementations within the module under test
 - Hand-constructed inputs that represent the module's public contract
 - Stubs for cross-module dependencies
 
 **Forbidden:**
-- Running upstream pipeline stages to manufacture input
+- Running upstream pipeline stages to manufacture input, except that parser
 - Process spawning, Roslyn compilation
 - Testing behavior that belongs to a different module
 
@@ -119,7 +123,7 @@ against the higher tier's budget.
 - Asserting on stdout of an executed program
 - Property-based tests with > 50 iterations (these belong at Tier 1)
 
-**Example:** Feeding an AST (hand-constructed or parsed from a minimal source) into `ProgramModelBuilder.Build` with a stub ambient provider that registers the handful of CLR types the source names, then inspecting the resulting model's types, methods, and bound expressions. Or: building a `ProgramModel` by hand and feeding it to `CSharpEmitterV2`, then asserting on the emitted `.cs` source strings without compiling them.
+**Example:** Feeding an AST (hand-constructed or parsed from a minimal source) into `ProgramModelBuilder.Build` with a stub ambient provider that registers the handful of CLR types the source names, then inspecting the resulting model's types, methods, and bound expressions. Or: building a `CsProgram` by hand and feeding it to `SourcePrinter.Print`, then asserting on the emitted `.cs` source strings without compiling them.
 
 **Quantity:** Moderate. Tens.
 
@@ -132,9 +136,8 @@ against the higher tier's budget.
 **Scope:** Bridges two or more pipeline phases. The invariant being tested is the *seam* between them -- that data flows correctly across the boundary. Each integration test should name which boundary it tests.
 
 Boundaries in the pipeline:
-- Source text -> Lexer/Parser -> AST
 - AST -> ProgramModel Builder -> IProgramModel
-- IProgramModel -> CSharpEmitterV2 -> Emitted C# source
+- IProgramModel -> C# emitter -> Emitted C# source
 - Emitted C# source -> Roslyn in-process compiler -> DLL artifact
 - DLL artifact -> Process execution -> stdout
 
@@ -253,7 +256,7 @@ Decide which tier a test belongs to FIRST based on what invariant it encodes. Th
 
 Running the full pipeline (or most of it) to test a single-stage invariant. If you're testing that a literal emits with the right suffix, you don't need a lexer, parser, ProgramModel builder, Roslyn compiler, and process execution. You need the emitter function and a hand-built input.
 
-**Symptom:** A test that parses source code but only asserts on one property of the output.
+**Symptom:** A test that binds or compiles a whole program from source but only asserts on one property of the output.
 
 **Fix:** Identify which stage owns the invariant. Build that stage's input directly. Test at Tier 1 or 2.
 

@@ -1,82 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Badge : IClonable<Badge>
-{
-    public string Font;
-    public int Size;
-
-    public Badge(string font, int size)
-    {
-        this.Font = "";
-        this.Size = default(int);
-        this.Font = font;
-        this.Size = size;
-    }
-
-    public Badge Clone()
-    {
-        var copy = (Badge)MemberwiseClone();
-        return copy;
-    }
-}
-
-public class Style : IClonable<Style>
-{
-    public string Font;
-    public int Size;
-
-    public Style(string font, int size)
-    {
-        this.Font = "";
-        this.Size = default(int);
-        this.Font = font;
-        this.Size = size;
-    }
-
-    public Style Clone()
-    {
-        var copy = (Style)MemberwiseClone();
-        return copy;
-    }
-}
-
-public class Heading : IClonable<Heading>
-{
-    public string Text;
-    public Style Look;
-
-    public Heading(string text, int size)
-    {
-        this.Text = "";
-        this.Text = text;
-        this.Look = new Style("serif", size);
-    }
-
-    public void Resize(int size)
-    {
-        this.Look.Size = size;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"{this.Text} at {this.Look.Size}");
-    }
-
-    public Heading Clone()
-    {
-        var copy = (Heading)MemberwiseClone();
-        copy.__CloneSlots_Heading();
-        return copy;
-    }
-
-    protected void __CloneSlots_Heading()
-    {
-        this.Look = this.Look?.Clone()!;
-    }
-}
-
 public class AutoCloneDemo
 {
     public static void Main()
@@ -84,19 +8,81 @@ public class AutoCloneDemo
         Badge shared = new Badge("sans", 10);
         Badge mine = shared.Clone();
         shared.Size = 11;
-        System.Console.WriteLine(System.FormattableString.Invariant($"shared={shared.Size}, mine={mine.Size}"));
+        string t4 = MistText.Format(shared.Size);
+        string t6 = MistText.Format(mine.Size);
+        Console.WriteLine(((("shared=" + t4) + ", mine=") + t6));
         Heading original = new Heading("Intro", 12);
         Heading copy = original.Clone();
         copy.Resize(20);
-        System.Console.WriteLine($"original={original.Describe()}, copy={copy.Describe()}");
+        string t13 = original.Describe();
+        string t15 = copy.Describe();
+        Console.WriteLine(((("original=" + t13) + ", copy=") + t15));
     }
+}
 
-    public AutoCloneDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Badge
+{
+    public string Font;
+    public int Size;
+    public Badge(string font, int size)
     {
+        this.Font = font;
+        this.Size = size;
     }
-
-    public static AutoCloneDemo __CreateDefault()
+    public virtual Badge Clone()
     {
-        return new AutoCloneDemo();
+        return ((Badge)this.MemberwiseClone());
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Style
+{
+    public string Font;
+    public int Size;
+    public Style(string font, int size)
+    {
+        this.Font = font;
+        this.Size = size;
+    }
+    public virtual Style Clone()
+    {
+        return ((Style)this.MemberwiseClone());
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Heading
+{
+    public string Text;
+    public Style Look;
+    public Heading(string text, int size)
+    {
+        this.Text = text;
+        Style t2 = new Style("serif", size);
+        this.Look = t2;
+    }
+    public void Resize(int size)
+    {
+        this.Look.Size = size;
+    }
+    public string Describe()
+    {
+        string t1 = this.Text;
+        string t4 = MistText.Format(this.Look.Size);
+        return ((t1 + " at ") + t4);
+    }
+    public virtual Heading Clone()
+    {
+        return new Heading(default(System.ValueTuple), this.Text, this.Look.Clone());
+    }
+    internal Heading(System.ValueTuple arg0, string arg1, Style arg2)
+    {
+        this.Text = arg1;
+        this.Look = arg2;
     }
 }

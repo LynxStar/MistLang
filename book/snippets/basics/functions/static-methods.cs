@@ -1,25 +1,21 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Counter
 {
     private static int totalCreated;
-
     public Counter()
     {
-        Counter.totalCreated = Counter.totalCreated + 1;
+        Snippet.Counter.totalCreated = (Snippet.Counter.totalCreated + 1);
     }
-
     public static int GetTotalCreated()
     {
-        return Counter.totalCreated;
+        return Snippet.Counter.totalCreated;
     }
-
     public static void Main(string[] args)
     {
         Counter c1 = new Counter();
         Counter c2 = new Counter();
-        System.Console.WriteLine(System.FormattableString.Invariant($"Total: {Counter.GetTotalCreated()}"));
+        Console.WriteLine(("Total: " + MistText.Format(Snippet.Counter.GetTotalCreated())));
     }
 }

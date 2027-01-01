@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -165,6 +166,36 @@ public sealed class OriginsEscapeTests
     }
 
     [Fact]
+    public void AnEscapingCopySharesTheNarrowedLocalButStopsAtANonRetainingOperator()
+    {
+        var child = HandBuiltModel.Class("Child", box);
+        var left = new LocalVariable("left", box);
+        var right = new LocalVariable("right", box);
+        var copy = new LocalVariable("copy", child);
+        var view = new AsExpression(HandBuiltModel.Node(), Ref(left), child, AsConversionKind.Narrowing, null, new UnionType([child, HandBuiltModel.Struct("Void")]));
+        var op = HandBuiltModel.Conversion(child, box, child, isIntrinsic: true);
+        var call = new ImplicitConversionExpression(HandBuiltModel.Node(), Ref(right), child, [new ConversionFunction(op, box, child)]);
+        var selected = new CoalesceExpression(HandBuiltModel.Node(), view, call, child);
+        var keep = Static("Keep", new Parameter("value", child));
+        var origins = Survey(Made(left), Made(right), new LocalDeclarationStatement(copy, selected), Run(Call(keep, Ref(copy))));
+
+        Assert.True(origins.Escapes(left));
+        Assert.False(origins.Escapes(right));
+    }
+
+    [Fact]
+    public void AnExplicitViewCanExposeChangeableStateThroughAnImplicitConversion()
+    {
+        var value = HandBuiltModel.Literal(token);
+        var view = new CastExpression(HandBuiltModel.Node(), value, box, [], box);
+        var result = new ImplicitConversionExpression(HandBuiltModel.Node(), view, box, []);
+        var origins = Survey(Run(result));
+
+        Assert.Equal(Origin.Own, origins.Of(value));
+        Assert.Equal(Origin.External, origins.Of(result));
+    }
+
+    [Fact]
     public void AValueStoredThroughARefLocalEscapes()
     {
         var a = new LocalVariable("a", box);
@@ -189,7 +220,7 @@ public sealed class OriginsEscapeTests
 
     private Origins Survey(params Statement[] statements)
     {
-        return new Origins(HandBuiltModel.Block(statements), null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, box));
+        return new Origins(new FlowGraphs(), HandBuiltModel.Block(statements), null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, box));
     }
 
     private Method Static(string name, Parameter parameter)

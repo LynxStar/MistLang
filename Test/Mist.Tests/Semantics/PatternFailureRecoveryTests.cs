@@ -16,7 +16,7 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class PatternFailureRecoveryTests
 {
-    private const string Path = "Probe/Pattern.mist";
+    private const string Path = "fragment.mist";
 
     [Theory]
     [InlineData("var", true)]
@@ -49,17 +49,18 @@ public sealed class PatternFailureRecoveryTests
 
         foreach(var name in names)
         {
-            var reference = Assert.IsType<LocalReferenceExpression>(f.Bind(BindingFragments.Identifier(name)));
+            var reference = Assert.IsType<LocalReferenceExpression>(f.Bind(name));
             Assert.Same(ErrorType.Instance, reference.Type);
             Assert.Equal(failed, reference.Local.IsFailed);
             _ = Consume(f, name);
         }
 
         Assert.Equal(failed ? 0 : names.Length, f.Diagnostics.ToImmutableArray().Length);
+        var endColumns = new Queue<int>(names.Select(name => 15 + name.Length));
         Assert.All(f.Diagnostics.ToImmutableArray(), diagnostic =>
         {
             Assert.Equal("MIST0390", diagnostic.Number.Value);
-            AssertLocation(diagnostic, 60);
+            AssertLocation(diagnostic, 8, endColumns.Dequeue());
         });
     }
 
@@ -76,7 +77,7 @@ public sealed class PatternFailureRecoveryTests
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0296", diagnostic.Number.Value);
-        AssertLocation(diagnostic, 30);
+        AssertLocation(diagnostic, 1, 8);
     }
 
     [Theory]
@@ -110,24 +111,14 @@ public sealed class PatternFailureRecoveryTests
     {
         var f = new BindingFragments();
         _ = f.Local("source", ErrorType.Instance, failed: true);
-        var primary = Property(Pattern(Var("kept")));
-        var pattern = logical == "not"
-            ? new PatternNode { OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new NotPatternUnaryPatternNode { Operand = primary } } } }
-            : new PatternNode
-            {
-                OrPattern = new OrPatternNode
-                {
-                    Left = And(primary),
-                    AndPatterns = [And(At<DiscardPatternPrimaryPatternNode>())],
-                },
-            };
+        var pattern = logical == "not" ? "not { Value: var kept }" : "{ Value: var kept } or _";
 
         _ = BindIs(f, "source", pattern);
 
         Assert.False(f.Scope.Locals.ContainsKey("kept"));
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0348", diagnostic.Number.Value);
-        AssertLocation(diagnostic, 40);
+        AssertLocation(diagnostic, logical == "not" ? 24 : 20, logical == "not" ? 32 : 28);
     }
 
     [Theory]
@@ -139,15 +130,14 @@ public sealed class PatternFailureRecoveryTests
         var box = Box(f);
         _ = BindingFragments.Member(box, "Take", f.Built.Type("Int32"));
         _ = f.Local("source", box);
-        var primary = Property(Pattern(Var("kept")), member);
 
-        _ = Assert.IsType<ErrorExpression>(BindIs(f, "source", Pattern(primary)));
+        _ = Assert.IsType<ErrorExpression>(BindIs(f, "source", $"{{ {member}: var kept }}"));
         Assert.True(f.Scope.Locals["kept"].IsFailed);
         _ = Consume(f, "kept");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(member == "Missing" ? "MIST0301" : "MIST0349", diagnostic.Number.Value);
-        AssertLocation(diagnostic, 45);
+        AssertLocation(diagnostic, 13, 23 + member.Length);
     }
 
     [Theory]
@@ -157,33 +147,15 @@ public sealed class PatternFailureRecoveryTests
     {
         var f = new BindingFragments();
         _ = f.Local("source", ErrorType.Instance);
-        PrimaryPatternNode primary;
-        if(property)
-        {
-            var nested = Property(Pattern(Var("kept")));
-            nested.TypeName = At<QualifiedIdentifierNode>();
-            nested.TypeName.IDENTIFIER = BindingFragments.Token("Nope");
-            primary = nested;
-        }
-        else
-        {
-            var stated = At<TypePatternPrimaryPatternNode>();
-            stated.Type = BindingFragments.TypeName("Nope");
-            stated.Type.Span = stated.Span;
-            stated.Type.Origin = stated.Origin;
-            stated.Type.First.Span = stated.Span;
-            stated.Type.First.Origin = stated.Origin;
-            stated.Name = BindingFragments.Token("kept");
-            primary = stated;
-        }
+        var pattern = property ? "Nope { Value: var kept }" : "Nope kept";
 
-        _ = Assert.IsType<ErrorExpression>(BindIs(f, "source", Pattern(primary)));
+        _ = Assert.IsType<ErrorExpression>(BindIs(f, "source", pattern));
         Assert.True(f.Scope.Locals["kept"].IsFailed);
         _ = Consume(f, "kept");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0298", diagnostic.Number.Value);
-        AssertLocation(diagnostic, 40);
+        AssertLocation(diagnostic, 11, 15);
     }
 
     [Fact]
@@ -191,21 +163,7 @@ public sealed class PatternFailureRecoveryTests
     {
         var f = new BindingFragments();
         _ = f.Local("source", ErrorType.Instance);
-        var stated = At<BareTypePatternPrimaryPatternNode>();
-        stated.Type = BindingFragments.TypeName("Nope");
-        var pattern = new PatternNode
-        {
-            OrPattern = new OrPatternNode
-            {
-                Left = new AndPatternNode
-                {
-                    Left = new DirectPatternUnaryPatternNode { Primary = stated },
-                    UnaryPatterns = [new DirectPatternUnaryPatternNode { Primary = Var("kept") }],
-                },
-            },
-        };
-
-        _ = Assert.IsType<ErrorExpression>(BindIs(f, "source", pattern));
+        _ = Assert.IsType<ErrorExpression>(BindIs(f, "source", "Nope and var kept"));
         Assert.True(f.Scope.Locals["kept"].IsFailed);
         _ = Consume(f, "kept");
 
@@ -223,10 +181,7 @@ public sealed class PatternFailureRecoveryTests
         };
         f.Register(alias);
         _ = f.Local("source", ErrorType.Instance);
-        var primary = Property(Pattern(Var("kept")));
-        primary.TypeName = BindingFragments.Name("Broken");
-
-        _ = Assert.IsType<ErrorExpression>(BindIs(f, "source", Pattern(primary)));
+        _ = Assert.IsType<ErrorExpression>(BindIs(f, "source", "Broken { Value: var kept }"));
         Assert.True(f.Scope.Locals["kept"].IsFailed);
         _ = Consume(f, "kept");
 
@@ -244,7 +199,7 @@ public sealed class PatternFailureRecoveryTests
         box.FieldsList.Add(field);
         _ = f.Local("source", box);
 
-        var test = Assert.IsType<IsPatternExpression>(BindIs(f, "source", Pattern(Property(Pattern(Var("kept")), "Secret"))));
+        var test = Assert.IsType<IsPatternExpression>(BindIs(f, "source", "{ Secret: var kept }"));
         var subpattern = Assert.Single(Assert.IsType<PropertyPattern>(test.Pattern).Subpatterns);
 
         Assert.Same(field, Assert.IsType<FieldResult>(subpattern.Member).Field);
@@ -257,101 +212,29 @@ public sealed class PatternFailureRecoveryTests
     {
         var f = new BindingFragments();
         _ = f.Local("source", ErrorType.Instance, failed: true);
-        var selection = At<SwitchExpressionSuffixPostfixSuffixNode>();
-        selection.Arms = new SwitchArmListNode
-        {
-            SwitchArm = new SwitchArmNode
-            {
-                Pattern = Shape("property"),
-                Result = BindingFragments.Expression(BindingFragments.Identifier("kept")),
-            },
-        };
-
-        _ = Assert.IsType<ErrorExpression>(f.Bind(BindingFragments.Identifier("source"), selection));
+        _ = Assert.IsType<ErrorExpression>(f.Bind("source switch { { Value: var kept } => kept }"));
 
         Assert.False(f.Scope.Locals.ContainsKey("kept"));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    private static PatternNode Shape(string shape)
+    private static string Shape(string shape)
     {
-        var kept = Pattern(Var("kept"));
         return shape switch
         {
-            "var" => kept,
-            "property" => Pattern(Property(kept)),
-            "tuple" => Pattern(Tuple(Pattern(Var("first")), kept)),
-            "list" => Pattern(List(kept)),
-            "nested" => Pattern(Property(Pattern(Tuple(Pattern(Var("first")), Pattern(List(kept)))))),
-            "and" => new PatternNode
-            {
-                OrPattern = new OrPatternNode
-                {
-                    Left = new AndPatternNode
-                    {
-                        Left = new DirectPatternUnaryPatternNode { Primary = At<DiscardPatternPrimaryPatternNode>() },
-                        UnaryPatterns = [new DirectPatternUnaryPatternNode { Primary = Property(kept) }],
-                    },
-                },
-            },
+            "var" => "var kept",
+            "property" => "{ Value: var kept }",
+            "tuple" => "(var first, var kept)",
+            "list" => "[var kept, .. _]",
+            "nested" => "{ Value: (var first, [var kept, .. _]) }",
+            "and" => "_ and { Value: var kept }",
             _ => throw new ArgumentException(shape, nameof(shape)),
         };
     }
 
-    private static PrimaryPatternNode Var(string name)
+    private static Expression BindIs(BindingFragments f, string source, string pattern)
     {
-        var primary = At<VarPatternPrimaryPatternNode>();
-        primary.Name = BindingFragments.Token(name);
-        return primary;
-    }
-
-    private static PropertyPatternPrimaryPatternNode Property(PatternNode child, string member = "Value")
-    {
-        var primary = At<PropertyPatternPrimaryPatternNode>();
-        var subpattern = At<PropertySubpatternNode>(45);
-        subpattern.Name = BindingFragments.Token(member);
-        subpattern.Pattern = child;
-        primary.Subpatterns = new PropertySubpatternListNode { PropertySubpattern = subpattern };
-        return primary;
-    }
-
-    private static PrimaryPatternNode Tuple(PatternNode first, PatternNode second)
-    {
-        var primary = At<TuplePositionalPatternPrimaryPatternNode>();
-        primary.First = first;
-        primary.Rest = second;
-        return primary;
-    }
-
-    private static PrimaryPatternNode List(PatternNode child)
-    {
-        var primary = At<ListPatternPrimaryPatternNode>();
-        primary.Elements = new ListPatternElementListNode
-        {
-            ListPatternElement = new PatternElementListPatternElementNode { Pattern = child },
-            ListPatternElements = [new SliceElementListPatternElementNode { Subpattern = Pattern(At<DiscardPatternPrimaryPatternNode>()) }],
-        };
-        return primary;
-    }
-
-    private static PatternNode Pattern(PrimaryPatternNode primary)
-    {
-        return new PatternNode { OrPattern = new OrPatternNode { Left = And(primary) } };
-    }
-
-    private static AndPatternNode And(PrimaryPatternNode primary)
-    {
-        return new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } };
-    }
-
-    private static Expression BindIs(BindingFragments f, string source, PatternNode pattern)
-    {
-        var identifier = At<IdentifierExpressionPrimaryNode>(30);
-        identifier.Name = BindingFragments.Token(source);
-        var sourceExpression = (AssignmentFormExpressionNode)BindingFragments.Expression(identifier);
-        var relational = (RelationalComparisonRelationalNode)sourceExpression.Assignment.Target.Left.Left.Left.Left;
-        sourceExpression.Assignment.Target.Left.Left.Left.Left = new IsExpressionRelationalNode { Left = relational.Left, Pattern = pattern };
-        return ExpressionBinder.BindExpression(sourceExpression, f.Binding, f.Builder);
+        return ExpressionBinder.BindExpression(ParsedSyntax.Expression($"{source} is {pattern}"), f.Binding, f.Builder);
     }
 
     private static Expression Consume(BindingFragments f, string argument)
@@ -364,10 +247,7 @@ public sealed class PatternFailureRecoveryTests
             _ = f.Local("printer", printer);
         }
 
-        var call = At<MethodCallSuffixPostfixSuffixNode>(60);
-        call.Name = BindingFragments.Token("Take");
-        call.Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier(argument)));
-        return f.Bind(BindingFragments.Identifier("printer"), call);
+        return f.Bind($"printer.Take({argument})");
     }
 
     private static ClassType Box(BindingFragments f)
@@ -378,15 +258,15 @@ public sealed class PatternFailureRecoveryTests
         return box;
     }
 
-    private static T At<T>(int offset = 40) where T : SyntaxNode, new()
+    private static T At<T>() where T : SyntaxNode, new()
     {
-        var location = HandBuiltModel.Node(offset, Path);
+        var location = HandBuiltModel.Node(40, "Probe/Pattern.mist");
         return new T { Span = location.Span, Origin = location.Origin };
     }
 
-    private static void AssertLocation(Diagnostic diagnostic, int offset)
+    private static void AssertLocation(Diagnostic diagnostic, int start, int end)
     {
         Assert.Equal(Path, diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, offset + 1), new LinePosition(1, offset + 2)), diagnostic.Position());
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, start), new LinePosition(1, end)), diagnostic.Position());
     }
 }

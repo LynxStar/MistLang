@@ -1,28 +1,19 @@
-using Standard;
-using System;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-[AttributeUsageAttribute(unchecked((AttributeTargets)(((AttributeTargets)(AttributeTargets.Class)) | ((AttributeTargets)(AttributeTargets.Method)))))]
-public class MarkAttribute : Attribute
-{
-}
-
-[MarkAttribute]
+[MarkAttribute()]
 public class Program
 {
-    [MarkAttribute]
+    [MarkAttribute()]
     public static void Main(string[] args)
     {
         Console.WriteLine("marked");
     }
+}
 
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
+#nullable enable annotations
+namespace Snippet;
+[System.AttributeUsageAttribute((System.AttributeTargets.Class | System.AttributeTargets.Method))]
+public class MarkAttribute : System.Attribute
+{
 }

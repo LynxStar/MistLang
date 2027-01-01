@@ -4,7 +4,7 @@ using Mist.Driver.Contracts;
 using Mist.Generated;
 using Mist.Lexing.Contracts;
 using Mist.Parsing.Contracts;
-using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
 using SnippetEmitter;
 
 namespace Mist.Tests.Tools;
@@ -15,27 +15,29 @@ public sealed class SnippetOutputKindInferenceTests
     [Fact]
     public void CleanDeclarationOnlyBatchInfersLibrary()
     {
-        Assert.Equal(ProjectOutputType.Library, InferWithSecondSource(new(UnitWithMethod("Helper"))));
+        var root = ParsedSyntax.Parse("class Probe { void Helper() {} }", MistParser.WithPositions.ParseCompilationUnit);
+        Assert.Equal(ProjectOutputType.Library, InferWithSecondSource(new(root)));
     }
 
     [Fact]
     public void PossibleMainInLaterSourceKeepsExecutableValidation()
     {
-        Assert.Equal(ProjectOutputType.Executable, InferWithSecondSource(new(UnitWithMethod("Main"))));
+        var root = ParsedSyntax.Parse("class Probe { void Main() {} }", MistParser.WithPositions.ParseCompilationUnit);
+        Assert.Equal(ProjectOutputType.Executable, InferWithSecondSource(new(root)));
     }
 
     [Fact]
     public void ErrorInSharedDiagnosticBagKeepsExecutableValidation()
     {
-        Assert.Equal(ProjectOutputType.Executable,
-            InferWithSecondSource(new(UnitWithMethod("Helper"), ReportsLexerError: true)));
+        var root = ParsedSyntax.Parse("class Probe { void Helper() {} }", MistParser.WithPositions.ParseCompilationUnit);
+        Assert.Equal(ProjectOutputType.Executable, InferWithSecondSource(new(root, ReportsLexerError: true)));
     }
 
     [Fact]
     public void ErrorOnlyInParseResultKeepsExecutableValidation()
     {
-        Assert.Equal(ProjectOutputType.Executable,
-            InferWithSecondSource(new(UnitWithMethod("Helper"), ReturnsParserError: true)));
+        var root = ParsedSyntax.Parse("class Probe { void Helper() {} }", MistParser.WithPositions.ParseCompilationUnit);
+        Assert.Equal(ProjectOutputType.Executable, InferWithSecondSource(new(root, ReturnsParserError: true)));
     }
 
     [Fact]
@@ -55,7 +57,7 @@ public sealed class SnippetOutputKindInferenceTests
             File.WriteAllText(second, "");
             var frontend = new StubFrontend(new Dictionary<string, FrontendResult>
             {
-                [first] = new(UnitWithMethod("Describe")),
+                [first] = new(ParsedSyntax.Parse("class Probe { void Describe() {} }", MistParser.WithPositions.ParseCompilationUnit)),
                 [second] = secondResult,
             });
             return SnippetOutputKind.Infer([first, second], frontend, frontend);
@@ -66,26 +68,6 @@ public sealed class SnippetOutputKindInferenceTests
             File.Delete(second);
             directory.Delete();
         }
-    }
-
-    private static CompilationUnitNode UnitWithMethod(string name)
-    {
-        return new CompilationUnitNode
-        {
-            Items = [new TypeItemTopLevelItemNode
-            {
-                TypeDeclaration = new BodyTypeTypeDeclarationNode
-                {
-                    TypeBody = new TypeBodyDeclarationNode
-                    {
-                        Members = [new MethodMemberMemberDeclarationNode
-                        {
-                            Method = new MethodDeclarationNode { Name = MistTypeGenerator.MakeToken(name) },
-                        }],
-                    },
-                },
-            }],
-        };
     }
 
     private sealed record FrontendResult(CompilationUnitNode? Root, bool ReportsLexerError = false, bool ReturnsParserError = false);

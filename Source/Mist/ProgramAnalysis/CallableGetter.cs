@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -15,14 +16,7 @@ internal sealed record CallableGetter(object Member, Scope Scope, PropertyAccess
             return null;
         }
 
-        return site switch
-        {
-            PropertyReferenceExpression reference => Of(reference.Property),
-            ExtensionPropertyAccessExpression extension => Of(extension.Property),
-            MemberAccessExpression { Member: PropertyResult property } => Of(property.Property),
-            IndexExpression index => Of(index.Indexer),
-            _ => null,
-        };
+        return Of(AccessorSlot.Of(site).Owner);
     }
 
     public static bool CanCarry(IMistType type)

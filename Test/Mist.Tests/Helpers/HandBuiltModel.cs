@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -21,7 +22,14 @@ internal sealed class HandBuiltModel
 {
     private readonly Dictionary<string, ClassType> primitives = new(StringComparer.Ordinal);
 
-    public Model Model { get; } = new();
+    private readonly FlowGraphs standaloneGraphs = new();
+
+    public Model Model { get; } = CreateModel();
+
+    public static Model CreateModel()
+    {
+        return new Model();
+    }
 
     public TypeInterner Interner => Model.TypeInterner;
 
@@ -116,15 +124,17 @@ internal sealed class HandBuiltModel
     public AnalysisContext Context(
         IProgramAnalyzer analyzer, DiagnosticBag diagnostics, object? root = null,
         IReadOnlyList<MistType>? types = null, MistType? owner = null, object? member = null,
-        IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null)
+        IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null,
+        IReadOnlyDictionary<CastOperator, ConversionRefusal>? conversionRefusals = null)
     {
         var bodies = root is null ? Array.Empty<SourceRoot>() : [new SourceRoot(root, owner, MistAssembly.Synthetic, member)];
-        return Context(analyzer, diagnostics, bodies, types, extensions, failures, graphs);
+        return Context(analyzer, diagnostics, bodies, types, extensions, failures, graphs, conversionRefusals);
     }
 
     public AnalysisContext Context(
         IProgramAnalyzer analyzer, DiagnosticBag diagnostics, IReadOnlyList<SourceRoot> bodies,
-        IReadOnlyList<MistType>? types = null, IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null)
+        IReadOnlyList<MistType>? types = null, IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null,
+        IReadOnlyDictionary<CastOperator, ConversionRefusal>? conversionRefusals = null)
     {
         var nodes = new List<object>();
         var roots = new Dictionary<object, SourceRoot>(ReferenceEqualityComparer.Instance);
@@ -133,39 +143,27 @@ internal sealed class HandBuiltModel
         {
             nodes.Add(node);
             roots[node] = body;
-            if(node is AssignmentExpression assignment)
-            {
-                assignments[assignment.Target] = assignment;
-            }
-            else if(node is CompoundAssignmentExpression compound)
-            {
-                assignments[compound.Target] = compound;
-            }
-
-            foreach(var written in Exchanges.Written(node))
-            {
-                assignments[written] = (Expression)node;
-            }
+            SourceWrite.Record(assignments, node, includeSpread: true);
         }
 
         return new AnalysisContext(Model, new AnalysisScope(types ?? [], bodies, extensions ?? [], []), nodes, roots, assignments,
-            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, CloneConversionRefusals.None,
-            failures: failures, graphs: graphs);
+            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, conversionRefusals ?? CloneConversionRefusals.None,
+            graphs ?? standaloneGraphs, failures: failures);
     }
 
     public IReadOnlyList<Diagnostic> Analyze(
         IProgramAnalyzer analyzer, object? root = null, IReadOnlyList<MistType>? types = null,
-        MistType? owner = null, object? member = null, IReadOnlyList<ExtensionBlock>? extensions = null)
+        MistType? owner = null, object? member = null, IReadOnlyList<ExtensionBlock>? extensions = null, FlowGraphs? graphs = null)
     {
         var diagnostics = new DiagnosticBag();
-        analyzer.Analyze(Context(analyzer, diagnostics, root, types, owner, member, extensions));
+        analyzer.Analyze(Context(analyzer, diagnostics, root, types, owner, member, extensions, graphs: graphs));
         return diagnostics.ToImmutableArray();
     }
 
-    public IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer, IReadOnlyList<SourceRoot> bodies, IReadOnlyList<MistType>? types = null)
+    public IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer, IReadOnlyList<SourceRoot> bodies, IReadOnlyList<MistType>? types = null, FlowGraphs? graphs = null)
     {
         var diagnostics = new DiagnosticBag();
-        analyzer.Analyze(Context(analyzer, diagnostics, bodies, types));
+        analyzer.Analyze(Context(analyzer, diagnostics, bodies, types, graphs: graphs));
         return diagnostics.ToImmutableArray();
     }
 }

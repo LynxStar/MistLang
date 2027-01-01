@@ -14,7 +14,6 @@ namespace Mist.Backends.CSharpTranspiler;
 /// </summary>
 public sealed class CSharpCompilationDriver
 {
-    // Internal so in-process Roslyn verification tests reuse the same reference set.
     internal static readonly ImmutableArray<RoslynApi.MetadataReference> CoreReferences = BuildCoreReferences();
 
     private static readonly StringComparer PathComparer =
@@ -159,11 +158,11 @@ public sealed class CSharpCompilationDriver
 
         var referencePaths = plan.Paths;
 
-        var csFiles = Directory.GetFiles(projectDirectory, "*.cs", SearchOption.AllDirectories);
-        if(csFiles.Length == 0)
+        var empty = CSharpSources.IsEmptyLibrary(outputType, declarationOrigins?.Count);
+        var csFiles = empty ? [] : Directory.GetFiles(projectDirectory, "*.cs", SearchOption.AllDirectories);
+        if(CSharpSources.Check(empty, csFiles.Length, emittedFileCount, diagnostics) is { } failure)
         {
-            diagnostics.ReportTyped(BackendDiagnostics.BuildError, new Absent(AbsenceReason.Unavailable));
-            return new BackendResult(false, null, diagnostics.ToImmutableArray(), EmittedFileCount: emittedFileCount);
+            return failure;
         }
 
         var syntaxTrees = csFiles
@@ -338,40 +337,6 @@ public sealed class CSharpCompilationDriver
 
     private static void WriteRuntimeConfig(string path, ImmutableArray<string> sharedFrameworks)
     {
-        var tfm = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
-        var version = tfm.Replace(".NET ", "").Trim();
-        var parts = version.Split('.');
-        var majorMinor = parts.Length >= 2 ? $"{parts[0]}.{parts[1]}" : version;
-
-        var frameworks = string.Join(",\n", sharedFrameworks.Select(name => $$"""
-                  {
-                    "name": "{{name}}",
-                    "version": "{{version}}"
-                  }
-            """));
-
-        var json = sharedFrameworks.Length > 1
-            ? $$"""
-                {
-                  "runtimeOptions": {
-                    "tfm": "net{{majorMinor}}",
-                    "frameworks": [
-                {{frameworks}}
-                    ]
-                  }
-                }
-                """
-            : $$"""
-                {
-                  "runtimeOptions": {
-                    "tfm": "net{{majorMinor}}",
-                    "framework": {
-                      "name": "Microsoft.NETCore.App",
-                      "version": "{{version}}"
-                    }
-                  }
-                }
-                """;
-        File.WriteAllText(path, json);
+        File.WriteAllText(path, RuntimeConfigEmitter.Emit(sharedFrameworks, Environment.Version));
     }
 }

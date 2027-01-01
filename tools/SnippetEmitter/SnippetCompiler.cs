@@ -43,7 +43,6 @@ internal sealed class SnippetCompiler
             timings.Attempts, new Dictionary<string, double>(timings.Stages));
     }
 
-    // Emitted temporaries are named by source offset, so a CRLF working copy would rename them.
     private static void CopyAsLf(string from, string to)
     {
         File.WriteAllText(to, File.ReadAllText(from).ReplaceLineEndings("\n"));
@@ -200,8 +199,11 @@ internal sealed class SnippetCompiler
                 return null;
             }
 
-            // The emitted file is named after the .mist file and sits under the assembly's folder; the
-            // rest of the output is runtime support the book does not show.
+            if(result.EmittedPathsBySource.TryGetValue(tempMistPath, out var declared))
+            {
+                return string.Join(Environment.NewLine, declared.Select(File.ReadAllText));
+            }
+
             var emittedPath = SelectEmittedPath(fileName, Directory.GetFiles(outputDir, "*.cs", SearchOption.AllDirectories));
             if(emittedPath is null)
             {

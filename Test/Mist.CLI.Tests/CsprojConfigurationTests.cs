@@ -2,6 +2,7 @@ using System.Xml.Linq;
 
 namespace Mist.CLI.Tests;
 
+[Trait("Tier", "3")]
 public class CsprojConfigurationTests
 {
     private static readonly XDocument CsprojXml = LoadCsproj();
@@ -30,31 +31,14 @@ public class CsprojConfigurationTests
             ?.Value;
     }
 
-    [Fact]
-    public void AssemblyName_Is_Mist()
+    [Theory]
+    [InlineData("AssemblyName", "mist")]
+    [InlineData("PublishSingleFile", "true")]
+    [InlineData("SelfContained", "true")]
+    [InlineData("PublishTrimmed", "true")]
+    public void PublishProperties_HaveExpectedValues(string propertyName, string expected)
     {
-        var value = GetPropertyValue("AssemblyName");
-        Assert.Equal("mist", value);
-    }
-
-    [Fact]
-    public void PublishSingleFile_Is_True()
-    {
-        var value = GetPropertyValue("PublishSingleFile");
-        Assert.Equal("true", value);
-    }
-
-    [Fact]
-    public void SelfContained_Is_True()
-    {
-        var value = GetPropertyValue("SelfContained");
-        Assert.Equal("true", value);
-    }
-
-    [Fact]
-    public void PublishTrimmed_Is_True()
-    {
-        var value = GetPropertyValue("PublishTrimmed");
-        Assert.Equal("true", value);
+        var value = GetPropertyValue(propertyName);
+        Assert.Equal(expected, value);
     }
 }

@@ -1,9 +1,17 @@
-using Standard;
-
-static void DoNothing()
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    return;
+    public static int Main(string[] args)
+    {
+        void DoNothing()
+        {
+            return;
+        }
+        DoNothing();
+        System.ValueTuple result = default(System.ValueTuple);
+        string t1 = "Void";
+        Console.WriteLine(("DoNothing() returned: " + t1));
+        return 0;
+    }
 }
-DoNothing();
-Void result = Void.Instance;
-System.Console.WriteLine($"DoNothing() returned: {result}");

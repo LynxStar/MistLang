@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Helpers;
 using static Mist.Tests.ProgramAnalysis.Facts.FactModel;
 
 namespace Mist.Tests.ProgramAnalysis.Facts;
@@ -15,7 +14,7 @@ public sealed class FailingCaseTests
         var model = new FactModel();
         var h = model.Expressions;
         var used = model.Value("used");
-        var capacity = new Value(h.Between(h.Int, -1_000_000L, 1_000_000L, "Signed"), "capacity", HandBuiltModel.Node());
+        var capacity = model.Value("capacity", h.Between(h.Int, -1_000_000L, 1_000_000L, "Signed"));
         var bag = MakeBag(Le(-1_000_000, (capacity, 1)), Le(-1_000_000, (capacity, -1)), Le(0, (used, 1), (capacity, -1)));
 
         var refused = Assert.IsType<Refuted>(Prove(bag, Le(1, (capacity, 2), (used, -1)), used, capacity));
@@ -41,7 +40,7 @@ public sealed class FailingCaseTests
     {
         var model = new FactModel();
         var h = model.Expressions;
-        var start = new Value(h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0L, "ZeroOrPositiveInt"), "start", HandBuiltModel.Node());
+        var start = model.Value("start", h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0L, "ZeroOrPositiveInt"));
         var length = model.Value("items.Length");
         var failing = new Alternative([Le(0, (start, -1)), Le(0, (length, -1)), Le(0, (start, 1), (length, -1)), Le(0, (start, -1), (length, 1))]);
 
@@ -53,9 +52,9 @@ public sealed class FailingCaseTests
     {
         var model = new FactModel();
         var natural = Natural(model);
-        var n = new Value(natural, "n", HandBuiltModel.Node());
-        var m = new Value(natural, "m", HandBuiltModel.Node());
-        var i = new Value(natural, "i", HandBuiltModel.Node());
+        var n = model.Value("n", natural);
+        var m = model.Value("m", natural);
+        var i = model.Value("i", natural);
         var bag = MakeBag([.. Within(n, 0), .. Within(m, 0), .. Within(i, 0), Le(1, (i, 1), (m, -1))]);
 
         var refused = Assert.IsType<Refuted>(Prove(bag, Le(0, (n, 1), (i, -1)), i, n));
@@ -67,7 +66,7 @@ public sealed class FailingCaseTests
     public void ALengthKnownOnlyToBeNonnegativeStaysInTheCase()
     {
         var model = new FactModel();
-        var n = new Value(Natural(model), "n", HandBuiltModel.Node());
+        var n = model.Value("n", Natural(model));
         var first = model.Value("Zeroes(n).Length");
         var second = model.Value("b.Length");
         var bag = MakeBag([.. Within(n, 0), Le(0, (first, -1)), Le(0, (second, -1))]);
@@ -82,7 +81,7 @@ public sealed class FailingCaseTests
     public void AKnownLengthIsStatedWithTheBoundItBroke()
     {
         var model = new FactModel();
-        var n = new Value(Natural(model), "n", HandBuiltModel.Node());
+        var n = model.Value("n", Natural(model));
         var first = model.Value("new int[5].Length");
         var second = model.Value("new int[3].Length");
         var bag = MakeBag([.. Within(n, 0), Fact.In(first, new IntegralSet([new(5, 5)])), Fact.In(second, new IntegralSet([new(3, 3)]))]);

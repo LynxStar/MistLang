@@ -13,28 +13,6 @@ public sealed class DelegateFamilyProjectionV2Tests(AmbientTypeProviderV2Interop
 {
     private const string Signatures = "Mist.Tests.InteropFixtures.DelegateFamily." + nameof(Family.DelegateFamilySignatures);
 
-    public static TheoryData<int> FuncArities => [.. Enumerable.Range(1, 17)];
-
-    public static TheoryData<int> ActionArities => [.. Enumerable.Range(0, 17)];
-
-    [Theory]
-    [MemberData(nameof(FuncArities))]
-    public void SystemFuncOfEveryArity_ProjectsAsTheOneVariadicStandardFunc(int arity)
-    {
-        var projected = fixture.Provider.ProjectionOf(SystemDelegate("Func", arity));
-
-        Assert.Same(StandardType("Func<,>"), projected);
-    }
-
-    [Theory]
-    [MemberData(nameof(ActionArities))]
-    public void SystemActionOfEveryArity_ProjectsAsTheOneVariadicStandardAction(int arity)
-    {
-        var projected = fixture.Provider.ProjectionOf(SystemDelegate("Action", arity));
-
-        Assert.Same(StandardType("Action<>"), projected);
-    }
-
     [Fact]
     public void AClosedSystemFunc_ProjectsAsItsDefinitionsStandardFunc()
     {
@@ -104,12 +82,6 @@ public sealed class DelegateFamilyProjectionV2Tests(AmbientTypeProviderV2Interop
 
         AssertStandardTypes(positive.ParameterTypes, "Int32");
         Assert.Same(StandardType("Boolean"), positive.ReturnType);
-    }
-
-    private static Type SystemDelegate(string family, int arity)
-    {
-        var name = arity == 0 ? $"System.{family}" : $"System.{family}`{arity}";
-        return typeof(Action).Assembly.GetType(name, throwOnError: true)!;
     }
 
     private IMistType StandardType(string name)

@@ -1,60 +1,35 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public readonly struct Container
-{
-    public readonly int Code;
-    public readonly string Label;
-
-    public Container()
-    {
-        this.Code = default(int);
-        this.Label = "";
-        this.Code = 99;
-        this.Label = "constructed";
-    }
-
-    private Container(int p0, string p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        this.Code = p0;
-        this.Label = p1;
-    }
-
-    internal static Container __FromParts(int p0, string p1, Mist.Emission.CSharp.__StructInit marker)
-    {
-        return new Container(p0, p1, default(Mist.Emission.CSharp.__StructInit));
-    }
-
-    private Container(Mist.Emission.CSharp.__DefaultInit marker)
-    {
-        this.Code = 42;
-        this.Label = "defaulted";
-    }
-
-    public static Container __CreateDefault()
-    {
-        return new Container(default(Mist.Emission.CSharp.__DefaultInit));
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Container c1 = new Container();
-        Container c2 = Container.__CreateDefault();
-        System.Console.WriteLine(System.FormattableString.Invariant($"new Container() = Code={c1.Code}, Label={c1.Label}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"default(Container) = Code={c2.Code}, Label={c2.Label}"));
+        Container c2 = new Container(default(System.ValueTuple), 42, "defaulted");
+        string t2 = MistText.Format(c1.Code);
+        string t3 = c1.Label;
+        Console.WriteLine(((("new Container() = Code=" + t2) + ", Label=") + t3));
+        string t8 = MistText.Format(c2.Code);
+        string t9 = c2.Label;
+        Console.WriteLine(((("default(Container) = Code=" + t8) + ", Label=") + t9));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public readonly struct Container
+{
+    public readonly int Code;
+    public readonly string Label;
+    public Container()
     {
+        this.Code = 99;
+        this.Label = "constructed";
     }
-
-    public static Program __CreateDefault()
+    internal Container(System.ValueTuple arg0, int arg1, string arg2)
     {
-        return new Program();
+        this.Code = arg1;
+        this.Label = arg2;
     }
 }

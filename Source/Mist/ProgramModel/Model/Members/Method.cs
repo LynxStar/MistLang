@@ -8,6 +8,13 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Members;
 
+internal enum TaskCombiner
+{
+    None,
+    All,
+    Any,
+}
+
 internal sealed record EmptyStorageCondition(Field Field, int IndexParameter);
 
 internal class Method(
@@ -27,6 +34,8 @@ internal class Method(
     public MemberModifiers Modifiers { get; } = modifiers;
 
     public bool IsSupplied => (Modifiers.IsIntrinsic && Body is null) || DeclaringType is ConcreteType { IsTargetStored: true };
+
+    public TaskCombiner TaskCombiner { get; init; }
 
     public SequenceLengthOperation SequenceLengthOperation { get; init; }
 

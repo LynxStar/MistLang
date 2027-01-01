@@ -67,7 +67,7 @@ public sealed class MixedSelectionTests
         var right = Ref(s);
         var value = f.Selected(selection, left, right);
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), Declare(s, f.New(2)), With(value, HandBuiltModel.Block()));
-        var plan = LocalLifetimes.Plan(body, tiers: Check(body).Locals);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, tiers: Check(body).Locals);
         Assert.Equal(r, Assert.Single(plan.MarksAfter(left)).Owner);
         Assert.Equal(s, Assert.Single(plan.MarksAfter(right)).Owner);
         Assert.Empty(plan.MarksAfter(value));
@@ -125,9 +125,9 @@ public sealed class MixedSelectionTests
             Declare(optional, Ref(r)), Declare(fallback, Ref(r)), With(selected, HandBuiltModel.Block()),
             Run(f.Call(f.Peek, Ref(r))))));
 
-        Assert.True(LifetimeOwners.IsView(selected));
+        Assert.True(LifetimeOwners.IsView(new FlowGraphs(), selected));
         Assert.Empty(f.AnalyzeMoves(body, f.Token));
-        var plan = LocalLifetimes.Plan(body, tiers: Check(body).Locals);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, tiers: Check(body).Locals);
         Assert.Empty(plan.MarksAfter(left));
         Assert.Empty(plan.MarksAfter(right));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(optional));

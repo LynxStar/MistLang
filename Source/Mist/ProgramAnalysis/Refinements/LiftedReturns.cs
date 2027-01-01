@@ -1,9 +1,9 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -14,7 +14,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// into a member's inferred signature. As with <see cref="ReadonlyInference"/>, uses read that signature;
 /// flow narrowing contributes nothing beyond the returned expressions' types.
 /// </summary>
-internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
+internal sealed class LiftedReturns(FlowGraphs flowGraphs, Func<object, FlowGraph>? graphOf = null)
 {
     private readonly Dictionary<object, Admitted?> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> settling = new(ReferenceEqualityComparer.Instance);
@@ -24,10 +24,8 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
         return value switch
         {
             InvocationExpression { Method: { Modifiers.IsAsync: false } method } => Lift(method, method.Body, method.ReturnType),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Of(property),
-            PropertyReferenceExpression { Property: var property } => Of(property),
-            ExtensionPropertyAccessExpression { Property: var property } => Of(property),
-            IndexExpression { Indexer: { } indexer } => Lift(indexer, Root(indexer.Getter), indexer.Type),
+            _ when AccessorSlot.Of(value).Property is { } property => Of(property),
+            _ when AccessorSlot.Of(value).Indexer is { } indexer => Lift(indexer, Root(indexer.Getter), indexer.Type),
             _ => null,
         };
     }
@@ -76,7 +74,7 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
     {
         var values = root is Expression body
             ? [body]
-            : (graphOf ?? FlowGraphs.Shared.GraphOf)(root).Blocks
+            : (graphOf ?? flowGraphs.GraphOf)(root).Blocks
                 .SelectMany(block => block.Steps)
                 .Select(step => step.Node is ReturnStatement { Value: { } value } ? value : null)
                 .OfType<Expression>()

@@ -1,75 +1,52 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface IDescribable
+public class Program
 {
-    string Describe();
+    private static void PrintInfo(IDescribable item)
+    {
+        Console.WriteLine(item.Describe());
+    }
+    public static void Main(string[] args)
+    {
+        Sensor sensor = new Sensor();
+        Actuator actuator = new Actuator();
+        Program.PrintInfo(((IDescribable)sensor));
+        Program.PrintInfo(((IDescribable)actuator));
+    }
 }
 
+#nullable enable annotations
+namespace Snippet;
+public interface IDescribable
+{
+    public string Describe();
+}
+
+#nullable enable annotations
+namespace Snippet;
 public class Sensor : IDescribable
 {
     public string GetReading()
     {
         return "Temperature: 23C";
     }
-
-    public Sensor()
+    string IDescribable.Describe()
     {
+        return this.GetReading();
     }
-
-    public static Sensor __CreateDefault()
-    {
-        return new Sensor();
-    }
-
-    string IDescribable.Describe() => this.GetReading();
-
-    protected string __conformanceλ536e69707065742e53656e736f72_0_0() => this.GetReading();
 }
 
+#nullable enable annotations
+namespace Snippet;
 public class Actuator : IDescribable
 {
     public string GetStatus()
     {
         return "Motor: active";
     }
-
-    public Actuator()
+    string IDescribable.Describe()
     {
-    }
-
-    public static Actuator __CreateDefault()
-    {
-        return new Actuator();
-    }
-
-    string IDescribable.Describe() => this.GetStatus();
-
-    protected string __conformanceλ536e69707065742e4163747561746f72_0_0() => this.GetStatus();
-}
-
-public class Program
-{
-    private static void PrintInfo(IDescribable item)
-    {
-        System.Console.WriteLine(item.Describe());
-    }
-
-    public static void Main(string[] args)
-    {
-        Sensor sensor = new Sensor();
-        Actuator actuator = new Actuator();
-        PrintInfo(sensor);
-        PrintInfo(actuator);
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        return this.GetStatus();
     }
 }

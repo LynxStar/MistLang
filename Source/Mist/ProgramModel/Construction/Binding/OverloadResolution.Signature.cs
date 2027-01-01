@@ -1,4 +1,3 @@
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -25,12 +24,12 @@ internal static partial class OverloadResolution
     /// </para>
     /// </summary>
     private static bool BeatsOnSignature<T>(
-        Applicant<T> left, Applicant<T> right, IReadOnlyList<Expression> arguments, TypeInterner interner)
+        Applicant<T> left, Applicant<T> right, IReadOnlyList<Expression> arguments)
         where T : class, IOverload
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(!ConversionRelation.IsIdentity(ParameterType(left, i, arguments, interner), ParameterType(right, i, arguments, interner)))
+            if(!ConversionRelation.IsIdentity(left.Form.Arguments[i].Target, right.Form.Arguments[i].Target))
             {
                 return false;
             }

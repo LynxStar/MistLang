@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -33,7 +34,7 @@ public sealed class ClosingExpansionTests
         }
 
         var seed = new CallableUse(new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [HandBuiltModel.Struct("Int32")]), HandBuiltModel.Node(10)));
-        var reached = new DeclarationClosings(new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
+        var reached = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
 
         Assert.Equal(sites + 1, reached.Where(use => use.Type is ConstructedType type && ReferenceEquals(type.Definition, marker)).Take(sites + 2).Count());
     }
@@ -58,7 +59,7 @@ public sealed class ClosingExpansionTests
 
         var integers = Enumerable.Repeat<IMistType>(HandBuiltModel.Struct("Int32"), count).ToArray();
         var seed = new CallableUse(new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, integers), HandBuiltModel.Node(10)));
-        var reached = new DeclarationClosings(new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
+        var reached = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
 
         Assert.Equal(count + 1, reached.Where(use => use.Type is ConstructedType type && ReferenceEquals(type.Definition, marker)).Take(count + 2).Count());
     }
@@ -76,7 +77,7 @@ public sealed class ClosingExpansionTests
         var text = HandBuiltModel.Class("String");
         var seed = new CallableUse(new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [HandBuiltModel.Struct("Int32"), text]), HandBuiltModel.Node(10)));
 
-        var reached = new DeclarationClosings(new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
+        var reached = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
 
         Assert.Contains(reached, use => use.Type is ConstructedType type && ReferenceEquals(type.Definition, marker)
             && type.TypeArguments.All(argument => ReferenceEquals(argument, text)));
@@ -93,7 +94,7 @@ public sealed class ClosingExpansionTests
         ClosingUse[] uses = [.. markerUses, recursive];
         var seed = new CallableUse(new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [HandBuiltModel.Struct("Int32")]), HandBuiltModel.Node(10)));
 
-        var reached = new DeclarationClosings(new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
+        var reached = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
 
         Assert.Equal(2, reached.Where(use => use.Type is ConstructedType type && ReferenceEquals(type.Definition, marker)).Take(3).Count());
     }
@@ -122,7 +123,7 @@ public sealed class ClosingExpansionTests
         var seed = new CallableUse(new MemberClosing(method.Scope,
             TypeSubstitution.ForMethod(method, [new LiftedType(domain, new TypePackValue([integer]))]), HandBuiltModel.Node(10)));
 
-        var reached = new DeclarationClosings(new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
+        var reached = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), new TypeInterner()).Reach([seed]);
 
         Assert.Equal(2, reached.Where(use => use.Type is ConstructedType type && ReferenceEquals(type.Definition, marker)).Take(3).Count());
     }

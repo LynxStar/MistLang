@@ -11,3 +11,8 @@ abstract IMapper<TIn>
 
     Mapped<TOut> GetMapper<TOut>();
 }
+
+abstract IIntMapper : IMapper<int>
+{
+    ITransform<int, string> Formatter();
+}

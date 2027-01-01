@@ -9,18 +9,15 @@ public static class CliHelp
         output.WriteLine("Usage: mist <command> [project-folder] [options]");
         output.WriteLine("       mist <project-folder> [options]");
         output.WriteLine();
-        output.WriteLine("A project folder by itself implies build. Use 'mist build' to build the current directory.");
+        output.WriteLine($"A project folder by itself implies {CliCommands.DefaultWord}. Use 'mist {CliCommands.DefaultWord}' to build the current directory.");
         output.WriteLine("Build options require a command or project folder.");
         output.WriteLine();
         output.WriteLine("Commands:");
-        output.WriteLine("  build              Compile the project");
-        output.WriteLine("  run                Compile and execute the project");
-        output.WriteLine("  test               Compile and run tests");
-        output.WriteLine("  steering           Install Mist steering files");
-        output.WriteLine("  inspect <TypeName> Inspect a CLR type's projected and hidden members");
-        output.WriteLine("  restore            Resolve packages, framework references and C# project references without building");
-        output.WriteLine("  clean              Remove project outputs or the generator cache");
-        output.WriteLine("  version            Print the compiler version");
+        foreach(var command in CliCommands.All)
+        {
+            output.WriteLine($"  {command.Usage,-18} {command.Description}");
+        }
+
         output.WriteLine();
         output.WriteLine("Options:");
         output.WriteLine("  --generators       With clean, remove cached generators and runs");
@@ -28,7 +25,7 @@ public static class CliHelp
         output.WriteLine("  --output <dir>     Output directory for emitted files");
         output.WriteLine("  --bin <dir>        Binary output directory");
         output.WriteLine("  --mode <mode>      Compiler mode: compile, lex");
-        output.WriteLine("  --pipeline <name>  Compilation pipeline: standard (default: standard)");
+        output.WriteLine("  --pipeline <name>  Compilation pipeline (default and only value: standard)");
         output.WriteLine("  --platform <os>    Platform to compile for: windows, linux, macos (default: this machine)");
         output.WriteLine("  --rid <rid>        Runtime identifier whose native assets are deployed, e.g. linux-x64 (default: this machine)");
         output.WriteLine("  --diagnostic-format text|json  Diagnostic format (default: text)");
@@ -37,8 +34,10 @@ public static class CliHelp
         output.WriteLine("  --disable <Number,...>         Disable Optional rules");
         output.WriteLine("  --enable <Number,...>          Enable Optional rules");
         output.WriteLine("  --min-severity info|warning|error  Filter displayed diagnostics; errors remain visible");
-        output.WriteLine("  Diagnostic controls apply to build, run, test, inspect and restore.");
-        output.WriteLine("  Lex mode accepts format, file and minimum severity; steering/version accept none.");
+        var diagnosticCommands = CliCommands.All.Where(command => command.AllowsDiagnosticControls).Select(command => command.Word).ToArray();
+        output.WriteLine($"  Diagnostic controls apply to {string.Join(", ", diagnosticCommands[..^1])} and {diagnosticCommands[^1]}.");
+        var otherCommands = CliCommands.All.Where(command => !command.AllowsDiagnosticControls).Select(command => command.Word);
+        output.WriteLine($"  Lex mode accepts format, file and minimum severity; {string.Join("/", otherCommands)} accept none.");
         output.WriteLine("  --verbose, -v      Show detailed output");
         output.WriteLine("  --quiet, -q        Suppress progress output");
     }

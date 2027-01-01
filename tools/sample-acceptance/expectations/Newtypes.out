@@ -25,4 +25,6 @@ actorId=2
 sourceInt=99
 castToNewtype=99
 castBack=99
+--- Enum pattern: UserId(42) and KnownUser.Admin(42) ---
+uid is KnownUser.Admin=False
 Done!

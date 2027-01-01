@@ -16,20 +16,13 @@ public sealed class DiagnosticControlParserDecisionTests
     private static readonly MistDiagnostic Optional = DiagnosticFixtures.Descriptor("MIST9004", "optional", DiagnosticSeverity.Warning, policy: PolicyClass.Optional);
     private static readonly MistDiagnostic OtherOptional = DiagnosticFixtures.Descriptor("MIST9005", "other optional", DiagnosticSeverity.Warning, policy: PolicyClass.Optional);
 
-    [Theory]
-    [InlineData("build")]
-    [InlineData("run")]
-    [InlineData("test")]
-    [InlineData("inspect")]
-    [InlineData("restore")]
-    [InlineData("steering")]
-    [InlineData("version")]
-    public void BarePromotionLeavesAFollowingCommandWordToTheCommandLine(string command)
+    [Fact]
+    public void BarePromotionLeavesAFollowingCommandWordToTheCommandLine()
     {
-        var parsed = DiagnosticControlParser.Parse(["--warnings-as-errors", command, "project"], Find);
+        var parsed = DiagnosticControlParser.Parse(["--warnings-as-errors", "test", "project"], Find);
 
         Assert.Null(parsed.Error);
-        Assert.Equal([command, "project"], parsed.Remaining.ToArray());
+        Assert.Equal(["test", "project"], parsed.Remaining.ToArray());
         Assert.True(parsed.Controls.Policy!.PromoteAll);
         Assert.Empty(parsed.Controls.Policy.Promoted ?? []);
     }

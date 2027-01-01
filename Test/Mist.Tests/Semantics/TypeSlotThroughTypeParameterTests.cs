@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
@@ -14,8 +15,6 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class TypeSlotThroughTypeParameterTests
 {
-    private const int ReferenceOffset = 44;
-
     private readonly BindingFragments f = new();
     private readonly MemberScope member;
     private readonly TypeParameter parameter;
@@ -45,7 +44,7 @@ public sealed class TypeSlotThroughTypeParameterTests
     {
         parameter.ConstraintsList.Add(new TypeConstraint(producer));
 
-        var resolution = Resolve(Reference("T", "Output"));
+        var resolution = Resolve(Reference("T.Output"));
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.False(resolution.IsFailed);
@@ -62,7 +61,7 @@ public sealed class TypeSlotThroughTypeParameterTests
         parameter.ConstraintsList.Add(
             new TypeConstraint(f.Built.Interner.GetOrCreateConstructedType(bag, [f.Built.Type("Int32")])));
 
-        var resolution = Resolve(Reference("T", "Item"));
+        var resolution = Resolve(Reference("T.Item"));
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.False(resolution.IsFailed);
@@ -85,7 +84,7 @@ public sealed class TypeSlotThroughTypeParameterTests
             new TypeConstraint(producer),
         ]);
 
-        var resolution = Resolve(Reference("T", slotName));
+        var resolution = Resolve(Reference($"T.{slotName}"));
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.False(resolution.IsFailed);
@@ -114,7 +113,7 @@ public sealed class TypeSlotThroughTypeParameterTests
         }
 
         var parts = written.Split('.');
-        var resolution = Resolve(Reference(parts));
+        var resolution = Resolve(Reference(written));
 
         AssertRefusedOnce(resolution);
         var finding = Assert.Single(f.Diagnostics.Admitted);
@@ -130,7 +129,7 @@ public sealed class TypeSlotThroughTypeParameterTests
         var widget = new ClassType("Widget", "T", new Scope(null), null, null);
         f.Register(widget);
 
-        var resolution = Resolve(Reference("T", "Widget"));
+        var resolution = Resolve(Reference("T.Widget"));
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.False(resolution.IsFailed);
@@ -148,13 +147,8 @@ public sealed class TypeSlotThroughTypeParameterTests
         f.Register(producer);
         var second = new TypeParameter("U", 1, member, null);
         member.DeclareType("U", second);
-        var bound = Reference("IHolder");
-        bound.TypeArgs = new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = Reference("T", "Output") } },
-        };
-        var dependent = Clause("U", new TypeReferenceNode { First = bound });
-        var declaring = Clause("T", BindingFragments.TypeName("IProducer"));
+        var dependent = ParsedSyntax.Parse("where U : IHolder<T.Output>", MistParser.WithPositions.ParseWhereClause);
+        var declaring = ParsedSyntax.Parse("where T : IProducer", MistParser.WithPositions.ParseWhereClause);
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver)
             .Resolve(receiverFirst ? [declaring, dependent] : [dependent, declaring], [parameter, second], member);
@@ -174,15 +168,11 @@ public sealed class TypeSlotThroughTypeParameterTests
         holder.TypeParametersList.Add(new TypeParameter("V", 0, holder.Scope, holder));
         f.Register(holder);
         f.Register(producer);
-        var bound = Reference("IHolder");
-        bound.TypeArgs = new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = Reference("T", "Output") } },
-        };
-        var first = Clause("T", new TypeReferenceNode { First = bound }, 12);
-        first.Constraints.Constraints = [new ClassConstraintConstraintNode(), new ClassConstraintConstraintNode()];
-        var repeated = Clause("T", BindingFragments.TypeName("IProducer"), 40);
-        repeated.Constraints.Constraints = [new ClassConstraintConstraintNode()];
+        var declaration = ParsedSyntax.Parse(
+            "T.Output Echo<T>(T.Output value) where T : IHolder<T.Output>, class, class where T : IProducer, class;",
+            MistParser.WithPositions.ParseMethodDeclaration);
+        var first = declaration.Constraints[0];
+        var repeated = declaration.Constraints[1];
 
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([first, repeated], [parameter], member);
 
@@ -217,7 +207,7 @@ public sealed class TypeSlotThroughTypeParameterTests
         output.ConstraintsList.Add(new TypeConstraint(other));
         member.DeclareType("Output", output);
 
-        var resolution = Resolve(Reference("Output", "Extra"));
+        var resolution = Resolve(Reference("Output.Extra"));
 
         AssertRefusedOnce(resolution);
         var finding = Assert.Single(f.Diagnostics.Admitted);
@@ -231,8 +221,7 @@ public sealed class TypeSlotThroughTypeParameterTests
     public void ASlotNamedWithTypeArgumentsItDoesNotDeclareIsRefusedAndNeverThatSlot(string slotName, int typeArguments)
     {
         parameter.ConstraintsList.Add(new TypeConstraint(producer));
-        var reference = Reference("T", slotName);
-        reference.TypeArgs = typeArguments == 0 ? null : BindingFragments.TypeArguments("Int32");
+        var reference = Reference(typeArguments == 0 ? $"T.{slotName}" : $"T.{slotName}<Int32>");
 
         var resolution = Resolve(reference);
 
@@ -245,8 +234,7 @@ public sealed class TypeSlotThroughTypeParameterTests
         var named = Abstract("INamedProducer");
         named.BaseAbstractTypes.Add(producer);
         parameter.ConstraintsList.Add(new TypeConstraint(named));
-        var reference = Reference("T", "Pair");
-        reference.TypeArgs = BindingFragments.TypeArguments("Int32");
+        var reference = Reference("T.Pair<Int32>");
 
         var resolution = Resolve(reference);
 
@@ -259,29 +247,7 @@ public sealed class TypeSlotThroughTypeParameterTests
     {
         f.Register(producer);
         var host = new AbstractType("IHelpers", "Probe", f.Types, null, null);
-        var type = new TypeReferenceNode { First = Reference("T", "Output") };
-        var method = BindingFragments.At<MethodDeclarationNode>();
-        method.Name = BindingFragments.Token("Echo");
-        method.TypeParams = new TypeParameterListNode
-        {
-            TypeParameter = new RegularTypeParameterTypeParameterNode { Name = BindingFragments.Token("T") },
-        };
-        method.Parameters = new ParameterListNode
-        {
-            Parameter = new ParameterNode { Name = BindingFragments.Token("value"), Type = type },
-        };
-        method.ReturnType = type;
-        method.Constraints =
-        [
-            new GenericConstraintClauseWhereClauseNode
-            {
-                Name = BindingFragments.Token("T"),
-                Constraints = new ConstraintListNode
-                {
-                    Constraint = new TypeConstraintConstraintNode { Type = BindingFragments.TypeName("IProducer") },
-                },
-            },
-        ];
+        var method = ParsedSyntax.Parse("T.Output Echo<T>(T.Output value) where T : IProducer;", MistParser.WithPositions.ParseMethodDeclaration);
 
         var resolver = f.Builder.Resolver;
         var builder = new MethodBuilder(f.Builder, resolver,
@@ -319,8 +285,7 @@ public sealed class TypeSlotThroughTypeParameterTests
 
     private InvocationExpression Call(string receiver)
     {
-        return Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier(receiver),
-            new MethodCallSuffixPostfixSuffixNode { Name = BindingFragments.Token("Create") }));
+        return Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix($"{receiver}.Create()"), f.Binding, f.Builder));
     }
 
     private AssociatedType AssertProjection(TypeResolution resolution, TypeSlot slot, AbstractType closing)
@@ -338,7 +303,7 @@ public sealed class TypeSlotThroughTypeParameterTests
     {
         var finding = Assert.Single(f.Diagnostics.Admitted);
         Assert.Equal(DiagnosticSeverity.Error, finding.Severity);
-        Assert.Equal(ReferenceOffset, Assert.IsType<SourceRange>(finding.Location).Offset);
+        Assert.Equal(0, Assert.IsType<SourceRange>(finding.Location).Offset);
         Assert.True(resolution.IsFailed);
         Assert.Same(ErrorType.Instance, resolution.Type);
     }
@@ -348,23 +313,9 @@ public sealed class TypeSlotThroughTypeParameterTests
         return f.Builder.Resolver.ResolveWithFailure(reference, new BodyScope(member));
     }
 
-    private static NamedSingleTypeRefSingleTypeRefNode Reference(params string[] parts)
+    private static NamedSingleTypeRefSingleTypeRefNode Reference(string text)
     {
-        var reference = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(ReferenceOffset);
-        reference.Name = new QualifiedIdentifierNode
-        {
-            IDENTIFIER = BindingFragments.Token(parts[0]),
-            IDENTIFIERs = [.. parts.Skip(1).Select(BindingFragments.Token)],
-        };
-        return reference;
-    }
-
-    private static GenericConstraintClauseWhereClauseNode Clause(string name, TypeReferenceNode type, int offset = 0)
-    {
-        var clause = BindingFragments.At<GenericConstraintClauseWhereClauseNode>(offset);
-        clause.Name = BindingFragments.Token(name);
-        clause.Constraints = new ConstraintListNode { Constraint = new TypeConstraintConstraintNode { Type = type } };
-        return clause;
+        return Assert.IsType<NamedSingleTypeRefSingleTypeRefNode>(ParsedSyntax.Parse(text, MistParser.WithPositions.ParseSingleTypeRef));
     }
 
     private static AbstractType Abstract(string name)

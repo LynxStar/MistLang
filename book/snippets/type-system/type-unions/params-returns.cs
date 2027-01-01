@@ -1,48 +1,44 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     private static void Describe(Union_Int32_String value)
     {
+        int n = default(int);
         {
-            if (value.AsInt32OrNull is int n)
+            Union_Int32_String t1 = value;
+            bool t2 = (t1.Payload is int);
+            if (t2)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"  int: {n}"));
+                n = ((int)t1.Payload);
+                Console.WriteLine(("  int: " + MistText.Format(n)));
             }
         }
+        string s = default(string);
         {
-            if (value.AsStringOrNull is string s)
+            Union_Int32_String t6 = value;
+            bool t7 = (t6.Payload is string);
+            if (t7)
             {
-                System.Console.WriteLine($"  string: {s}");
+                s = ((string)t6.Payload);
+                Console.WriteLine(("  string: " + s));
             }
         }
     }
-
     private static Union_Int32_String GetValue(bool useInt)
     {
         if (useInt)
         {
-            return 100;
+            return new Union_Int32_String("Standard.Int32", ((object)100));
         }
-        return "hello";
+        return new Union_Int32_String("Standard.String", ((object)"hello"));
     }
-
     public static void Main(string[] args)
     {
-        Program.Describe(7);
-        Program.Describe("Mist");
+        Program.Describe(new Union_Int32_String("Standard.Int32", ((object)7)));
+        Program.Describe(new Union_Int32_String("Standard.String", ((object)"Mist")));
         Union_Int32_String result = Program.GetValue(true);
-        System.Console.WriteLine($"GetValue(true) returned a value");
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine("GetValue(true) returned a value");
     }
 }

@@ -1,39 +1,53 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Rectangle
-{
-    public Rectangle(int width, int height)
-    {
-        this.Width = default(int);
-        this.Height = default(int);
-        this.Width = width;
-        this.Height = height;
-    }
-
-    public int Width { get; }
-
-    public int Height { get; }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Rectangle rect = new Rectangle(4, 4);
-        if (rect is { Width: >= 1 and <= 10, Height: >= 1 and <= 10 })
+        Rectangle t1 = rect;
+        int t2 = t1.__storage_Width;
+        bool t6;
+        if (((t2 >= 1) && (t2 <= 10)))
         {
-            System.Console.WriteLine("Small rectangle (both sides 1-10)");
+            int t7 = t1.__storage_Height;
+            t6 = ((t7 >= 1) && (t7 <= 10));
+        }
+        else
+        {
+            t6 = false;
+        }
+        if (t6)
+        {
+            Console.WriteLine("Small rectangle (both sides 1-10)");
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Rectangle
+{
+    internal int __storage_Width;
+    internal int __storage_Height;
+    public Rectangle(int width, int height)
     {
+        this.__storage_Width = width;
+        this.__storage_Height = height;
     }
-
-    public static Program __CreateDefault()
+    public int Width
     {
-        return new Program();
+        get
+        {
+            return this.__storage_Width;
+        }
+    }
+    public int Height
+    {
+        get
+        {
+            return this.__storage_Height;
+        }
     }
 }

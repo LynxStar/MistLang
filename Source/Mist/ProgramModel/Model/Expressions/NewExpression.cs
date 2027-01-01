@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -11,8 +12,13 @@ internal sealed class NewExpression(
     IReadOnlyList<Expression> arguments,
     Constructor? constructor,
     IReadOnlyList<ObjectInitializerAssignment> initializer,
-    IReadOnlyList<IMistType>? parameterTypes) : Expression(node)
+    IReadOnlyList<IMistType>? parameterTypes,
+    CallForm? form = null) : Expression(node)
 {
+    public override SequenceOperation? Sequence { get; } = SequenceOperation.Creation(constructor, arguments, type);
+
+    public CallForm? Form { get; } = form;
+
     public IReadOnlyList<Expression> Arguments { get; } = arguments;
 
     public IReadOnlyList<EmptySpread> EmptySpreads { get; init; } = [];
@@ -31,12 +37,6 @@ internal sealed class NewExpression(
     /// </summary>
     public IReadOnlyList<IMistType>? ParameterTypes { get; } = parameterTypes;
 
-    /// <summary>
-    /// Mist's own conversions do not say which constructor constraint takes the arguments. Emission must not pick a
-    /// factory from their types: a <c>5</c> that C# passes as a byte is still typed int.
-    /// </summary>
-    public bool IsLeftToCSharp { get; init; }
-
     public IReadOnlyList<IMistType> ContextTypes { get; init; } = ContextBinding.TypesOf(constructor);
 
     public IReadOnlyList<bool> WrittenRef { get; init; } = [];
@@ -49,14 +49,16 @@ internal sealed class NewExpression(
 }
 
 /// <summary>
-/// One <c>Name = value</c> of an initializer block. Not an <see cref="AssignmentExpression"/> over a
-/// member reference: the member belongs to the object being constructed, which nothing at this
-/// position denotes, so there is no receiver to hold and nothing for a later pass to mistake for an
+/// One entry of an initializer block. Not an <see cref="AssignmentExpression"/> over a member
+/// reference: the member belongs to the object being constructed, which nothing at this position
+/// denotes, so there is no receiver to hold and nothing for a later pass to mistake for an
 /// assignment to a name in scope.
 /// </summary>
 internal sealed class ObjectInitializerAssignment(
-    SyntaxNode node, string? memberName, Expression value, IMistType? targetType, Method? add = null, LookupResult? member = null)
+    SyntaxNode node, string? memberName, Expression value, IMistType? targetType, Method? add = null, LookupResult? member = null, CallForm? form = null)
 {
+    public CallForm? AddForm { get; } = form;
+
     public SyntaxNode Node { get; } = node;
 
     /// <summary>
@@ -69,10 +71,6 @@ internal sealed class ObjectInitializerAssignment(
 
     public bool IsTargetFailed { get; init; }
 
-    /// <summary>
-    /// The <c>Add</c> overload a collection element resolved to. Emission writes the element back as C#'s
-    /// own initializer syntax and lets Roslyn resolve Add AGAIN.
-    /// </summary>
     public Method? Add { get; } = add;
 
     public IReadOnlyList<IMistType>? AddParameterTypes { get; init; }

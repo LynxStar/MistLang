@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.BindingFragments;
 
@@ -32,9 +31,9 @@ public sealed class ContextualTupleArgumentTests
         var target = new TupleType([bound, integer]);
         _ = Member(owner, "Pick", text, new TupleType([UnknownType.Instance, integer]));
         var method = Member(owner, "Pick", integer, target);
-        var argument = Tuple(Expression(Identifier("value")), Expression(Identifier("number")));
+        const string argument = "(value, number)";
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix($"api.Pick({argument})", f.Binding));
 
         Assert.Same(method, call.Method);
         Assert.Same(bound, Assert.IsType<TupleLiteralExpression>(Assert.Single(call.Arguments)).ContextualSlots?[0]);
@@ -65,12 +64,11 @@ public sealed class ContextualTupleArgumentTests
         var other = interner.GetOrCreateTupleType([incompatibleAlternative ? f.Built.Type("String") : UnknownType.Instance, integer]);
         _ = Member(owner, "Pick", integer, interner.GetOrCreateFunctionType([], other));
         var method = Member(owner, "Pick", integer, interner.GetOrCreateFunctionType([], target));
-        var tuple = Tuple(Expression(Identifier("value")), Expression(Identifier("number")));
-        var selection = Switch(nested ? Switch(tuple, tuple) : tuple, tuple);
-        var lambda = Lambda(selection);
-        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
+        const string tuple = "(value, number)";
+        var first = nested ? $"flag switch {{ true => {tuple}, _ => {tuple} }}" : tuple;
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(new LambdaFormExpressionNode { Lambda = lambda })));
+        var call = Assert.IsType<InvocationExpression>(
+            f.BindPostfix($"api.Pick(() => flag switch {{ true => {first}, _ => {tuple} }})", f.Binding));
 
         Assert.Same(method, call.Method);
         var callback = Assert.IsType<LambdaExpression>(Assert.Single(call.Arguments));
@@ -94,10 +92,8 @@ public sealed class ContextualTupleArgumentTests
         _ = f.Local("value", useBoundLocal ? bound : source);
         _ = Member(owner, "Pick", octet, new TupleType([bound, octet]));
         var method = Member(owner, "Pick", integer, new TupleType([bound, integer]));
-        var one = Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = Token("1") });
-        var argument = Tuple(Expression(Identifier("value")), one);
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick((value, 1))", f.Binding));
 
         Assert.Same(method, call.Method);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -121,9 +117,9 @@ public sealed class ContextualTupleArgumentTests
         _ = f.Local("number", integer);
         _ = Member(owner, "Pick", integer, new TupleType([upper, integer]));
         var method = Member(owner, "Pick", integer, new TupleType([bound, integer]));
-        var argument = Tuple(Expression(Identifier("value")), Expression(Identifier("number")));
+        const string argument = "(value, number)";
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix($"api.Pick({argument})", f.Binding));
 
         Assert.Same(method, call.Method);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -158,10 +154,8 @@ public sealed class ContextualTupleArgumentTests
         other.ConstructorsList.Add(otherConstructor);
         var method = Member(owner, "Pick", integer, box);
         _ = Member(owner, "Pick", integer, other);
-        var creation = At<TargetTypedNewExpressionPrimaryNode>();
-        creation.Arguments = Arguments(Tuple(Expression(Identifier("value")), Expression(Identifier("number"))));
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(Expression(creation))));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick(new((value, number)))", f.Binding));
 
         Assert.Same(method, call.Method);
         Assert.Same(constructor, Assert.IsType<NewExpression>(Assert.Single(call.Arguments)).Constructor);
@@ -192,11 +186,8 @@ public sealed class ContextualTupleArgumentTests
 
         var method = Member(owner, "Pick", integer, slot(integer));
         _ = Member(owner, "Pick", integer, slot(text));
-        var value = Expression(Identifier("value"));
-        var lambda = new LambdaFormExpressionNode { Lambda = Lambda(Expression(Identifier("x"))) };
-        var argument = Tuple(value, nested ? Tuple(value, lambda) : lambda);
-
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix(
+            nested ? "api.Pick((value, (value, x => x)))" : "api.Pick((value, x => x))", f.Binding));
         var tuple = Assert.IsType<TupleLiteralExpression>(Assert.Single(call.Arguments));
         var element = nested ? Assert.IsType<TupleLiteralExpression>(tuple.Elements[1]).Elements[1] : tuple.Elements[1];
 
@@ -228,16 +219,14 @@ public sealed class ContextualTupleArgumentTests
         var constituent = interner.GetOrCreateTupleType([bound, callbackType]);
         var union = interner.GetOrCreateUnionType([constituent, text]);
 
-        var lambda = Lambda(Tuple(Expression(Identifier("returned")), Expression(Identifier("number"))));
-        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        var literal = Tuple(Expression(Identifier("value")), new LambdaFormExpressionNode { Lambda = lambda });
+        const string literal = "(value, () => (returned, number))";
         Expression value;
         if(asOverloadedArgument)
         {
             _ = f.Local("api", owner);
             var method = Member(owner, "Pick", integer, union);
             _ = Member(owner, "Pick", text, text);
-            var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(literal)));
+            var call = Assert.IsType<InvocationExpression>(f.BindPostfix($"api.Pick({literal})", f.Binding));
             Assert.Same(method, call.Method);
             value = Assert.Single(call.Arguments);
         }
@@ -245,7 +234,7 @@ public sealed class ContextualTupleArgumentTests
         {
             using(f.Binding.PushTargetType(union))
             {
-                value = ExpressionBinder.BindExpression(literal, f.Binding, f.Builder);
+                value = ExpressionBinder.BindExpression(ParsedSyntax.Expression(literal), f.Binding, f.Builder);
             }
         }
 
@@ -295,17 +284,10 @@ public sealed class ContextualTupleArgumentTests
             method = Member(owner, "Pick", integer, slot(integer));
         }
 
-        var lambda = Lambda(Expression(Identifier(hasParameter ? "x" : "number")), "Int32");
-        if(!hasParameter)
-        {
-            lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        }
+        var lambda = hasParameter ? "(Int32 x) => x" : "() => number";
+        var argument = nested ? $"(value, (value, {lambda}))" : $"(value, {lambda})";
 
-        var value = Expression(Identifier("value"));
-        var lambdaExpression = new LambdaFormExpressionNode { Lambda = lambda };
-        var argument = Tuple(value, nested ? Tuple(value, lambdaExpression) : lambdaExpression);
-
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix($"api.Pick({argument})", f.Binding));
         var tuple = Assert.IsType<TupleLiteralExpression>(Assert.Single(call.Arguments));
         var element = nested ? Assert.IsType<TupleLiteralExpression>(tuple.Elements[1]).Elements[1] : tuple.Elements[1];
 
@@ -329,11 +311,7 @@ public sealed class ContextualTupleArgumentTests
         var function = f.Built.Interner.GetOrCreateFunctionType([integer], item);
         var method = Member(owner, "Pick", integer, new TupleType([integer, function]));
         _ = Member(owner, "Pick", integer, new TupleType([text, text]));
-        var construction = Expression(At<TargetTypedNewExpressionPrimaryNode>());
-        var lambda = new LambdaFormExpressionNode { Lambda = Lambda(construction, "Int32") };
-        var argument = Tuple(Expression(Identifier("value")), lambda);
-
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick((value, (Int32 x) => new()))", f.Binding));
         var tuple = Assert.IsType<TupleLiteralExpression>(Assert.Single(call.Arguments));
 
         Assert.Same(method, call.Method);
@@ -353,10 +331,8 @@ public sealed class ContextualTupleArgumentTests
         _ = f.Local("value", integer);
         var method = Member(owner, "Pick", integer, new TupleType([integer, item]));
         _ = Member(owner, "Pick", integer, new TupleType([f.Built.Type("String"), item]));
-        var construction = Expression(At<TargetTypedNewExpressionPrimaryNode>());
-        var argument = Tuple(Expression(Identifier("value")), construction);
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick((value, new()))", f.Binding));
         var tuple = Assert.IsType<TupleLiteralExpression>(Assert.Single(call.Arguments));
 
         Assert.Same(method, call.Method);
@@ -376,11 +352,8 @@ public sealed class ContextualTupleArgumentTests
         var method = Member(owner, "Pick", integer, new TupleType([integer, f.Built.Interner.GetOrCreateFunctionType([integer], integer)]));
         _ = Member(owner, "Pick", integer, new TupleType([integer, f.Built.Interner.GetOrCreateFunctionType([integer], text)]));
         var callback = Member(owner, "Transform", integer, integer);
-        var group = At<MemberAccessSuffixPostfixSuffixNode>();
-        group.Name = Token("Transform");
-        var argument = Tuple(Expression(Identifier("value")), Expression(Identifier("api"), group));
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick((value, api.Transform))", f.Binding));
         var tuple = Assert.IsType<TupleLiteralExpression>(Assert.Single(call.Arguments));
 
         Assert.Same(method, call.Method);
@@ -405,11 +378,8 @@ public sealed class ContextualTupleArgumentTests
         var wrong = f.Built.Interner.GetOrCreateTupleType([text, integer]);
         var method = Member(owner, "Pick", integer, f.Built.Interner.GetOrCreateFunctionType([], target));
         _ = Member(owner, "Pick", integer, f.Built.Interner.GetOrCreateFunctionType([], wrong));
-        var body = Tuple(Expression(Identifier("value")), Expression(Identifier("number")));
-        var lambda = Lambda(body);
-        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(new LambdaFormExpressionNode { Lambda = lambda })));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("api.Pick(() => (value, number))", f.Binding));
         var result = Assert.IsType<LambdaExpression>(Assert.Single(call.Arguments));
         var tuple = Assert.IsType<TupleLiteralExpression>(result.Result);
 
@@ -434,9 +404,8 @@ public sealed class ContextualTupleArgumentTests
         var callback = f.Built.Interner.GetOrCreateFunctionType([integer], f.Built.Type("Int64"));
         _ = Member(owner, "Pick", integer, new TupleType([bound, callback]));
         _ = Member(owner, "Pick", integer, new TupleType([text, text]));
-        var lambda = new LambdaFormExpressionNode { Lambda = Lambda(Expression(Identifier("text")), "Int32") };
 
-        _ = Assert.IsType<ErrorExpression>(f.Bind(Identifier("api"), Call(Tuple(Expression(Identifier("value")), lambda))));
+        _ = Assert.IsType<ErrorExpression>(f.BindPostfix("api.Pick((value, (Int32 x) => text))", f.Binding));
 
         Assert.Equal("MIST0390", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -479,13 +448,10 @@ public sealed class ContextualTupleArgumentTests
         };
         _ = Member(owner, "Pick", f.Built.Type("String"), nested ? new TupleType([other, integer]) : other);
         var selected = Member(owner, "Pick", integer, nested ? new TupleType([target, integer]) : target);
-        var number = Expression(Identifier("number"));
-        var syntax = Lambda(Tuple(Expression(Identifier("value")), number));
-        syntax.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        var lambda = new LambdaFormExpressionNode { Lambda = syntax };
-        var argument = nested ? Tuple(lambda, Expression(Identifier("number"))) : lambda;
+        const string lambda = "() => (value, number)";
+        var argument = nested ? $"({lambda}, number)" : lambda;
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix($"api.Pick({argument})", f.Binding));
         var actual = Assert.Single(call.Arguments);
         var callback = Assert.IsType<LambdaExpression>(nested ? Assert.IsType<TupleLiteralExpression>(actual).Elements[0] : actual);
         var result = Assert.IsType<TupleLiteralExpression>(callback.Result);
@@ -520,11 +486,7 @@ public sealed class ContextualTupleArgumentTests
             owner.IndexersList.Add(new Indexer(integer, [new Parameter("key", wrong)], new MemberModifiers()) { DeclaringType = owner });
         }
 
-        var lambda = new LambdaFormExpressionNode { Lambda = Lambda(Expression(Identifier("x")), "Int32") };
-        var suffix = At<IndexSuffixPostfixSuffixNode>();
-        suffix.Index = Tuple(Expression(Identifier("value")), lambda);
-
-        var index = Assert.IsType<IndexExpression>(f.Bind(Identifier("api"), suffix));
+        var index = Assert.IsType<IndexExpression>(f.BindPostfix("api[(value, (Int32 x) => x)]", f.Binding));
         var tuple = Assert.IsType<TupleLiteralExpression>(index.Index);
         var result = Assert.IsType<LambdaExpression>(tuple.Elements[1]);
 
@@ -532,38 +494,6 @@ public sealed class ContextualTupleArgumentTests
         Assert.Same(target, index.ParameterType);
         Assert.Same(wider, Assert.IsAssignableFrom<IFunctionType>(result.Type).ReturnType);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-    }
-
-    private static ExpressionNode Tuple(ExpressionNode first, ExpressionNode second)
-    {
-        var tuple = At<TupleLiteralExpressionPrimaryNode>();
-        tuple.First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = first };
-        tuple.Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = second };
-        tuple.TupleLiteralElements = [];
-        return Expression(tuple);
-    }
-
-    private static ExpressionNode Switch(ExpressionNode first, ExpressionNode second)
-    {
-        var suffix = At<SwitchExpressionSuffixPostfixSuffixNode>();
-        suffix.Arms = new SwitchArmListNode
-        {
-            SwitchArm = Arm(new ConstantPatternPrimaryPatternNode { Literal = At<TrueConstantConstantLiteralNode>() }, first),
-            SwitchArms = [Arm(new DiscardPatternPrimaryPatternNode(), second)],
-        };
-        return Expression(Identifier("flag"), suffix);
-    }
-
-    private static SwitchArmNode Arm(PrimaryPatternNode pattern, ExpressionNode result)
-    {
-        return new SwitchArmNode
-        {
-            Pattern = new PatternNode
-            {
-                OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = pattern } } },
-            },
-            Result = result,
-        };
     }
 
     [Theory]
@@ -595,15 +525,13 @@ public sealed class ContextualTupleArgumentTests
             target = owner;
         }
 
-        var lambda = Lambda(Tuple(Expression(Identifier("value")), Expression(Identifier("number"))));
-        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        var literal = Tuple(Expression(Identifier("value")), new LambdaFormExpressionNode { Lambda = lambda });
+        const string literal = "(value, () => (value, number))";
         Expression operand;
         if(isImplicit)
         {
             using(f.Binding.PushTargetType(target))
             {
-                var conversion = Assert.IsType<ImplicitConversionExpression>(ExpressionBinder.BindExpression(literal, f.Binding, f.Builder));
+                var conversion = Assert.IsType<ImplicitConversionExpression>(ExpressionBinder.BindExpression(ParsedSyntax.Expression(literal), f.Binding, f.Builder));
                 Assert.Same(selected, conversion.Operator);
                 operand = conversion.Operand;
             }
@@ -611,10 +539,8 @@ public sealed class ContextualTupleArgumentTests
         else
         {
             f.Register(new TypeAlias("Target", "Probe", f.Types, null, At<TypeAliasDeclarationNode>()) { AliasedType = target });
-            var cast = At<CastExpressionUnaryNode>();
-            cast.TargetType = TypeName("Target");
-            cast.Operand = MistAstGenerator.ExtractUnary(literal);
-            var boundCast = Assert.IsType<CastExpression>(ExpressionBinder.BindExpression(Expression(cast), f.Binding, f.Builder));
+            var boundCast = Assert.IsType<CastExpression>(
+                ExpressionBinder.BindExpression(ParsedSyntax.Expression($"(Target){literal}"), f.Binding, f.Builder));
             Assert.Same(selected, boundCast.Operator);
             operand = boundCast.Operand;
         }
@@ -625,13 +551,5 @@ public sealed class ContextualTupleArgumentTests
         Assert.Same(bound, tuple.ContextualSlots?[0]);
         Assert.Same(resultType, Assert.IsAssignableFrom<IFunctionType>(callback.Type).ReturnType);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-    }
-
-    private static MethodCallSuffixPostfixSuffixNode Call(ExpressionNode argument)
-    {
-        var call = At<MethodCallSuffixPostfixSuffixNode>();
-        call.Name = Token("Pick");
-        call.Arguments = Arguments(argument);
-        return call;
     }
 }

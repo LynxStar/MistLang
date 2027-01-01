@@ -19,9 +19,9 @@ public sealed class LambdaParameterDeclarationBindingTests
         var f = new BindingFragments();
         var text = f.Built.Type("String");
         f.Binding.TargetType = f.Built.Interner.GetOrCreateFunctionType([text], text);
-        var parameters = shape == "empty" ? Parenthesized() : Parenthesized(Untyped("a", 40), Untyped("b", 50));
+        var syntax = Lambda(shape == "empty" ? "() => x" : "(a, b) => x");
 
-        _ = Assert.IsType<ErrorExpression>(LambdaBinder.Bind(Lambda(parameters, Read("x")), f.Binding, f.Builder));
+        _ = Assert.IsType<ErrorExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0359", diagnostic.Number.Value);
@@ -38,7 +38,7 @@ public sealed class LambdaParameterDeclarationBindingTests
         var f = new BindingFragments();
         var types = Enumerable.Repeat(f.Built.Type("String"), supplied).ToList();
 
-        _ = Assert.IsType<ErrorExpression>(LambdaBinder.BindWithParameters(Lambda(Implicit("x", 40), Read("x")), types, f.Binding, f.Builder));
+        _ = Assert.IsType<ErrorExpression>(LambdaBinder.BindWithParameters(Lambda("x => x"), types, f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
@@ -53,10 +53,7 @@ public sealed class LambdaParameterDeclarationBindingTests
         var f = new BindingFragments();
         var (text, flag) = (f.Built.Type("String"), f.Built.Type("Boolean"));
         IMistType[] expected = stated ? [f.Built.Type("Int32"), f.Built.Type("Int64")] : [text, flag];
-        var parameters = stated
-            ? Parenthesized(Typed("a", "Int32", 40), Typed("b", "Int64", 50))
-            : Parenthesized(Untyped("a", 40), Untyped("b", 50));
-        var syntax = Lambda(parameters, BindingFragments.Expression(new TrueLiteralExpressionPrimaryNode()));
+        var syntax = Lambda(stated ? "(Int32 a, Int64 b) => true" : "(a, b) => true");
 
         Expression bound;
         if(source == "supplied")
@@ -83,11 +80,10 @@ public sealed class LambdaParameterDeclarationBindingTests
     public void AnUnstatedParameterNothingTypesIsRefusedByNameAtThatParameter(string shape, string name, int offset)
     {
         var f = new BindingFragments();
-        var parameters = shape == "implicit"
-            ? Implicit("x", 40)
-            : Parenthesized(Untyped("a", 45), Untyped("b", 50));
+        var head = shape == "implicit" ? "x" : "(a, b)";
+        var syntax = Lambda($"{new string(' ', shape == "implicit" ? offset : offset - 1)}{head} => {name}");
 
-        _ = Assert.IsType<ErrorExpression>(LambdaBinder.Bind(Lambda(parameters, Read(name)), f.Binding, f.Builder));
+        _ = Assert.IsType<ErrorExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0360", diagnostic.Number.Value);
@@ -102,7 +98,7 @@ public sealed class LambdaParameterDeclarationBindingTests
         var f = new BindingFragments();
         using var target = f.Binding.PushTargetType(ErrorType.Instance, isFailed: true);
 
-        _ = Assert.IsType<ErrorExpression>(LambdaBinder.Bind(Lambda(Implicit("x", 40), Read("x")), f.Binding, f.Builder));
+        _ = Assert.IsType<ErrorExpression>(LambdaBinder.Bind(Lambda("x => x"), f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.Admitted);
     }
@@ -115,7 +111,7 @@ public sealed class LambdaParameterDeclarationBindingTests
         var outer = Assert.IsType<LocalReferenceExpression>(f.Local("x", f.Built.Type("Int32"))).Local;
         f.Binding.TargetType = f.Built.Interner.GetOrCreateFunctionType([text], text);
 
-        var lambda = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(Lambda(Implicit("x", 40), Read("x")), f.Binding, f.Builder));
+        var lambda = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(Lambda("x => x"), f.Binding, f.Builder));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         var parameter = Assert.Single(lambda.Parameters);
@@ -134,13 +130,13 @@ public sealed class LambdaParameterDeclarationBindingTests
         var f = new BindingFragments();
         var (parameters, expected) = shape switch
         {
-            "implicit" => (Implicit("x", 40), new IMistType?[] { null }),
-            "untyped" => (Parenthesized(Untyped("a", 40), Untyped("b", 50)), [null, null]),
-            "typed" => (Parenthesized(Typed("a", "Int32", 40), Typed("b", "String", 50)), [f.Built.Type("Int32"), f.Built.Type("String")]),
-            _ => (Parenthesized(), []),
+            "implicit" => ("x", new IMistType?[] { null }),
+            "untyped" => ("(a, b)", [null, null]),
+            "typed" => ("(Int32 a, String b)", [f.Built.Type("Int32"), f.Built.Type("String")]),
+            _ => ("()", []),
         };
 
-        var stated = LambdaBinder.StatedParameterTypes(Lambda(parameters, Read("x")), f.Binding, f.Builder);
+        var stated = LambdaBinder.StatedParameterTypes(Lambda($"{parameters} => x"), f.Binding, f.Builder);
 
         Assert.Equal(expected.Length, stated.Count);
         Assert.All(expected.Zip(stated), pair => Assert.Same(pair.First, pair.Second));
@@ -163,11 +159,8 @@ public sealed class LambdaParameterDeclarationBindingTests
             f.Binding.TargetType = f.Built.Interner.GetOrCreateFunctionType([integer], integer);
         }
 
-        var syntax = Lambda(Implicit("x", 40), Read(body == "unbound-name" ? "missing" : "x"));
-        if(asyncLambda)
-        {
-            syntax.Modifiers = [new AsyncLambdaModifierLambdaModifierNode()];
-        }
+        var result = body == "unbound-name" ? "missing" : "x";
+        var syntax = Lambda(asyncLambda ? $"async x => {result}" : $"x => {result}");
 
         var bound = LambdaBinder.Bind(syntax, f.Binding, f.Builder);
 
@@ -178,46 +171,8 @@ public sealed class LambdaParameterDeclarationBindingTests
         Assert.Same(f.Scope, f.Binding.Scope);
     }
 
-    private static ExpressionLambdaLambdaExpressionNode Lambda(LambdaParameterListNode parameters, ExpressionNode body)
+    private static LambdaExpressionNode Lambda(string text)
     {
-        var lambda = BindingFragments.At<ExpressionLambdaLambdaExpressionNode>();
-        lambda.Params = parameters;
-        lambda.Body = body;
-        return lambda;
-    }
-
-    private static ExpressionNode Read(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static LambdaParameterListNode Implicit(string name, int offset)
-    {
-        var node = BindingFragments.At<SingleImplicitParamLambdaParameterListNode>(offset);
-        node.Name = BindingFragments.Token(name);
-        return node;
-    }
-
-    private static LambdaParameterListNode Parenthesized(params LambdaParamNode[] parameters)
-    {
-        return new ParenthesizedLambdaParamsLambdaParameterListNode
-        {
-            Params = parameters.Length == 0 ? null : new LambdaParamListNode { LambdaParam = parameters[0], LambdaParams = [.. parameters.Skip(1)] },
-        };
-    }
-
-    private static UntypedLambdaParamLambdaParamNode Untyped(string name, int offset)
-    {
-        var node = BindingFragments.At<UntypedLambdaParamLambdaParamNode>(offset);
-        node.Name = BindingFragments.Token(name);
-        return node;
-    }
-
-    private static TypedLambdaParamLambdaParamNode Typed(string name, string type, int offset)
-    {
-        var node = BindingFragments.At<TypedLambdaParamLambdaParamNode>(offset);
-        node.Name = BindingFragments.Token(name);
-        node.Type = BindingFragments.TypeName(type);
-        return node;
+        return ParsedSyntax.Parse(text, MistParser.WithPositions.ParseLambdaExpression);
     }
 }

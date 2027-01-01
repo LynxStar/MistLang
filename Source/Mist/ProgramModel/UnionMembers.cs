@@ -31,7 +31,7 @@ internal static class UnionMembers
             : SubstructuralDiscipline.None;
     }
 
-    private static IMistType Unwrapped(IMistType type)
+    internal static IMistType Unwrapped(IMistType type)
     {
         return type switch
         {

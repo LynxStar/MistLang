@@ -1,39 +1,6 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Counter
-{
-    private int Value;
-
-    public Counter(int value)
-    {
-        this.Value = default(int);
-        this.Value = value;
-    }
-
-    public void Increment()
-    {
-        this.Value = this.Value + 1;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Counter({this.Value})");
-    }
-}
-
-public class Label
-{
-    public string Text;
-
-    public Label(string text)
-    {
-        this.Text = "";
-        this.Text = text;
-    }
-}
-
 public class OwnershipInferenceDemo
 {
     public static void Main()
@@ -42,28 +9,52 @@ public class OwnershipInferenceDemo
         counter.Increment();
         {
             Counter view = counter;
-            System.Console.WriteLine($"view={view.Describe()}");
+            Console.WriteLine(("view=" + view.Describe()));
         }
         {
             Counter editor = counter;
             editor.Increment();
         }
-        System.Console.WriteLine($"after editor={counter.Describe()}");
+        Console.WriteLine(("after editor=" + counter.Describe()));
         Counter last = counter;
         last.Increment();
-        System.Console.WriteLine($"last={last.Describe()}");
+        Console.WriteLine(("last=" + last.Describe()));
         Label first = new Label("draft");
         Label second = first;
         second.Text = "final";
-        System.Console.WriteLine($"first={first.Text}, second={second.Text}");
+        string t14 = first.Text;
+        string t15 = second.Text;
+        Console.WriteLine(((("first=" + t14) + ", second=") + t15));
     }
+}
 
-    public OwnershipInferenceDemo()
+#nullable enable annotations
+namespace Snippet;
+public class Counter
+{
+    private int Value;
+    public Counter(int value)
     {
+        this.Value = value;
     }
-
-    public static OwnershipInferenceDemo __CreateDefault()
+    public void Increment()
     {
-        return new OwnershipInferenceDemo();
+        int t2 = (this.Value + 1);
+        this.Value = t2;
+    }
+    public string Describe()
+    {
+        return (("Counter(" + MistText.Format(this.Value)) + ")");
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Label
+{
+    public string Text;
+    public Label(string text)
+    {
+        this.Text = text;
     }
 }

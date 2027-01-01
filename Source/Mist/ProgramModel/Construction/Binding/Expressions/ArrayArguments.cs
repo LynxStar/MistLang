@@ -29,6 +29,14 @@ internal static class ArrayArguments
         Func<IReadOnlyList<Expression>, bool, OverloadChoice<T>> select)
         where T : class, IOverload
     {
+        return ctx.Enums.Choose(arguments, context, () => ChooseForm(arguments, written, ctx, context, select), chosen => chosen.Choice);
+    }
+
+    private static (IReadOnlyList<Expression> Arguments, OverloadChoice<T> Choice) ChooseForm<T>(
+        IReadOnlyList<Expression> arguments, ArgumentListNode? written, BindingContext ctx, BuilderContext context,
+        Func<IReadOnlyList<Expression>, bool, OverloadChoice<T>> select)
+        where T : class, IOverload
+    {
         (arguments, var choice) = FlagsBinder.Choose(arguments, written, ctx, context, tried => select(tried, false));
 
         if(IsUnanswered(choice) && arguments.Any(IsNonEmpty) && !arguments.Any(PriorFailure.Of))
@@ -41,11 +49,11 @@ internal static class ArrayArguments
     }
 
     internal static Expression Settle(
-        ArrayLiteralExpression literal, IReadOnlyList<IMistType> targets, BindingContext ctx, BuilderContext context)
+        ArrayLiteralExpression literal, IMistType? target, BindingContext ctx, BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
 
-        foreach(var target in targets)
+        if(target is not null)
         {
             if(!ArrayLiteralConversion.IsNeeded(literal, target, interner))
             {

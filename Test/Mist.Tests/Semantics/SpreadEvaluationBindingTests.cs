@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -25,8 +26,7 @@ public sealed class SpreadEvaluationBindingTests
     [Fact]
     public void ACallSpreadIntoFixedSlots_IsEvaluatedByTheFirstElementAndReadByTheRest()
     {
-        var call = BindTake(BindingFragments.Expression(
-            BindingFragments.Identifier("make"), new InvocationSuffixPostfixSuffixNode(), new SpreadSuffixPostfixSuffixNode()));
+        var call = Bind("take(make()...)");
 
         var elements = call.Arguments.Select(Assert.IsType<MemberAccessExpression>).ToList();
         Assert.Equal(["Item1", "Item2", "Item3"], elements.Select(element => element.MemberName));
@@ -42,7 +42,7 @@ public sealed class SpreadEvaluationBindingTests
     {
         _ = f.Local("t", triple);
 
-        var call = BindTake(BindingFragments.Expression(BindingFragments.Identifier("t"), new SpreadSuffixPostfixSuffixNode()));
+        var call = Bind("take(t...)");
 
         Assert.All(call.Arguments, argument => _ = Assert.IsType<LocalReferenceExpression>(Assert.IsType<MemberAccessExpression>(argument).Receiver));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -53,7 +53,7 @@ public sealed class SpreadEvaluationBindingTests
     {
         _ = f.Local("t", triple);
 
-        var call = BindTake(BindingFragments.Expression(BindingFragments.Identifier("t"), new SpreadSuffixPostfixSuffixNode()));
+        var call = Bind("take(t...)");
 
         Assert.Equal(triple.PositionalFields, call.Arguments.Select(argument =>
             Assert.IsType<FieldResult>(Assert.IsType<MemberAccessExpression>(argument).Member).Field));
@@ -65,10 +65,8 @@ public sealed class SpreadEvaluationBindingTests
         var holder = HandBuiltModel.Class("Holder");
         holder.FieldsList.Add(new Field("Pack", triple, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = holder });
         _ = f.Local("h", holder);
-        var pack = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        pack.Name = BindingFragments.Token("Pack");
 
-        var call = BindTake(BindingFragments.Expression(BindingFragments.Identifier("h"), pack, new SpreadSuffixPostfixSuffixNode()));
+        var call = Bind("take(h.Pack...)");
 
         Assert.All(call.Arguments, argument => Assert.Equal("Pack", Assert.IsType<MemberAccessExpression>(Assert.IsType<MemberAccessExpression>(argument).Receiver).MemberName));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -82,12 +80,12 @@ public sealed class SpreadEvaluationBindingTests
         Declare(f.Function("none", new TupleType([])));
         Declare(f.Function("one", f.Built.Type("Int32"), f.Built.Type("Int32")));
         _ = f.Local("n", f.Built.Type("Int32"));
-        var written = new List<ExpressionNode> { BindingFragments.Expression(BindingFragments.Identifier("n")) };
-        written.Insert(position, None());
-
-        var call = Bind("one", [.. written]);
+        var call = Bind(position == 0 ? "one(none()..., n)" : "one(n, none()...)");
 
         _ = Assert.IsType<LocalReferenceExpression>(Assert.Single(call.Arguments));
+        var match = Assert.Single(call.Form!.Value.Arguments);
+        Assert.Equal(0, match.OriginalSlot);
+        Assert.Same(f.Built.Type("Int32"), match.Target);
         var empty = Assert.Single(call.EmptySpreads);
         Assert.Equal(position, empty.Before);
         Assert.Equal("none", Assert.IsType<InvocationExpression>(empty.Spread.Operand).Method?.Name);
@@ -102,17 +100,17 @@ public sealed class SpreadEvaluationBindingTests
         Declare(f.Function("none", new TupleType([])));
         var bag = HandBuiltModel.Class("Bag");
         bag.ConstructorsList.Add(new Constructor("Bag", bag, [], DeclarationFragments.Public) { DeclaringType = bag });
-        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>();
-        creation.Arguments = BindingFragments.Arguments(None());
+        var creation = ParsedSyntax.Postfix("new(none()...)");
 
         Expression bound;
         using(f.Binding.PushTargetType(bag))
         {
-            bound = f.Bind(creation);
+            bound = PostfixBinder.BindPostfix(creation, f.Binding, f.Builder);
         }
 
         var made = Assert.IsType<NewExpression>(bound);
         Assert.Empty(made.Arguments);
+        Assert.Empty(made.Form!.Value.Arguments);
         Assert.Contains(Assert.Single(made.EmptySpreads).Spread, BodyWalker.ChildrenOf(made));
     }
 
@@ -122,16 +120,10 @@ public sealed class SpreadEvaluationBindingTests
         Declare(f.Function("zero", f.Built.Type("Int32")));
         _ = f.Local("t", new TupleType([]));
 
-        var call = Bind("zero", BindingFragments.Expression(BindingFragments.Identifier("t"), new SpreadSuffixPostfixSuffixNode()));
+        var call = Bind("zero(t...)");
 
         Assert.Empty(call.Arguments);
         Assert.Empty(call.EmptySpreads);
-    }
-
-    private static ExpressionNode None()
-    {
-        return BindingFragments.Expression(
-            BindingFragments.Identifier("none"), new InvocationSuffixPostfixSuffixNode(), new SpreadSuffixPostfixSuffixNode());
     }
 
     private void Declare(Method function)
@@ -141,14 +133,8 @@ public sealed class SpreadEvaluationBindingTests
         f.Scope.DeclareLocalFunction(node, function, f.Diagnostics);
     }
 
-    private InvocationExpression BindTake(ExpressionNode argument)
+    private InvocationExpression Bind(string text)
     {
-        return Bind("take", argument);
-    }
-
-    private InvocationExpression Bind(string name, params ExpressionNode[] arguments)
-    {
-        return Assert.IsType<InvocationExpression>(f.Bind(
-            BindingFragments.Identifier(name), new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(arguments) }));
+        return Assert.IsType<InvocationExpression>(PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), f.Binding, f.Builder));
     }
 }

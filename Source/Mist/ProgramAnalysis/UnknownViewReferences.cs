@@ -1,8 +1,9 @@
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -17,15 +18,15 @@ internal static class UnknownViewReferences
 {
     public static string? CopyOf(Expression source)
     {
-        return source switch
+        return SourcePlace.Of(source) switch
         {
-            InvocationExpression { Receiver: MemberAccessExpression access, Method: { } method } call
+            { Call: { Receiver: MemberAccessExpression access, Method: { } method } call }
                 when IsReached(access.Receiver, method.DeclaringType, method.Modifiers) && IsCopied(call.Type, access.IsConditional, method.ParametersList)
                 => Describe($"'{method.Name}'", access.Receiver),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } access
+            { Property: { } property, Site: MemberAccessExpression access }
                 when IsReached(access.Receiver, property.DeclaringType, property.Modifiers) && IsCopied(access.Type, access.IsConditional, [])
                 => Describe($"'{property.Name}'", access.Receiver),
-            IndexExpression { Indexer: { } indexer } index
+            { Index: { } index, Indexer: { } indexer }
                 when IsReached(index.Receiver, indexer.DeclaringType, indexer.Modifiers) && IsCopied(index.Type, isConditional: false, [])
                 => Describe("the indexer", index.Receiver),
             _ => null,
@@ -37,29 +38,22 @@ internal static class UnknownViewReferences
         return isConditional || TypeParameterOccurrences.BearsUnknown(type) || parameters.Any(IsLentLocation);
     }
 
-    public static (string Copy, string Member)? LostWrite(Expression expression)
+    public static (string Copy, string Member)? LostWrite(FlowGraphs flowGraphs, Expression expression)
     {
         return Reached(expression) is var (receiver, member, name) && OwnedTypes.IsValueHolder(receiver.Type)
-            && (HeldCopy(receiver) ?? UnknownViewPlaces.CopyWritten(receiver)) is { } copy && ValueWrites.By(member) ? (copy, name) : null;
+            && (HeldCopy(receiver) ?? UnknownViewPlaces.CopyWritten(receiver)) is { } copy && ValueWrites.By(flowGraphs, member) ? (copy, name) : null;
     }
 
-    /// <summary>The instance member an expression runs, and what it runs it on.</summary>
     public static (Expression Receiver, object Member, string Name)? Reached(Expression expression)
     {
-        return expression switch
-        {
-            InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when Operands.ReceiverOf(call) is { } receiver => (receiver, method, method.Name),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } } access => (access.Receiver, property, property.Name),
-            IndexExpression { Indexer: { } indexer } index => (index.Receiver, indexer, "this[]"),
-            _ => null,
-        };
+        return CallTarget.OnCopy(expression);
     }
 
     private static string? HeldCopy(Expression source)
     {
         return Operands.Unwrapped(source) switch
         {
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } when OwnedTypes.IsValueHolder(holder.Type)
+            var path when SourcePlace.Of(path).ValueHolder is { } holder
                 => HeldCopy(holder) is { } copy ? $"a field of {copy}" : null,
             var place => CopyOf(place),
         };

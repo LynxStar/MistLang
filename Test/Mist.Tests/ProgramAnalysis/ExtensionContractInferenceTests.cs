@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -61,7 +62,7 @@ public sealed class ExtensionContractInferenceTests
         var write = fixture.View(fixture.Declaration(fixture.Writing(fixture.MutableRead())));
         var caller = new Method("Caller", fixture.Integer, [], default) { Body = ExtensionContractFragments.Returning(ExtensionContractFragments.Call(read)) };
         var writer = new Method("Writer", fixture.Integer, [], default) { Body = ExtensionContractFragments.Returning(ExtensionContractFragments.Call(write)) };
-        var inference = new ReadonlyInference();
+        var inference = new ReadonlyInference(new FlowGraphs());
 
         Assert.True(inference.IsReadonly(read));
         Assert.False(inference.IsReadonly(write));
@@ -140,7 +141,7 @@ public sealed class ExtensionContractInferenceTests
         var input = new LocalVariable("external", fixture.Cell) { Parameter = new Parameter("external", fixture.Cell) };
         var call = ExtensionContractFragments.Call(view, new LocalReferenceExpression(HandBuiltModel.Node(), input));
         var root = ExtensionContractFragments.Returning(call);
-        var origins = new Origins(root, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, fixture.Cell));
+        var origins = new Origins(new FlowGraphs(), root, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, fixture.Cell));
 
         Assert.Equal(Origin.External, origins.Of(call));
         Assert.Equal(Origin.Own, origins.Of(ExtensionContractFragments.Call(view,
@@ -180,7 +181,7 @@ public sealed class ExtensionContractInferenceTests
         var view = fixture.View(declaration);
 
         Assert.Equal(Promise.None, fixture.Inference().Of(view));
-        Assert.False(new ReadonlyInference().IsReadonly(view));
+        Assert.False(new ReadonlyInference(new FlowGraphs()).IsReadonly(view));
         _ = Assert.Single(fixture.ThroughCaller(view));
     }
 

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -6,7 +7,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -138,13 +138,8 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
 
     private static bool RootedAtThis(Expression value)
     {
-        var current = Operands.Unwrapped(value);
-        while(current is MemberAccessExpression { Member: FieldResult, Receiver: var receiver })
-        {
-            current = Operands.Unwrapped(receiver);
-        }
-
-        return current is ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false };
+        var root = SourcePlace.FieldRoot(value, allowConditional: true, includeStatic: true);
+        return SourcePlace.Of(root) is { Self: true } or { Receiver: null, Field.Modifiers.IsStatic: false };
     }
 
     private static IReadOnlyList<IMistType>? Closings(AnalysisContext context, IMistType type)

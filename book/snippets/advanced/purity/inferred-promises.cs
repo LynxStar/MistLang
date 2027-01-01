@@ -1,88 +1,85 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace PurityInference;
-
-public class Vec
-{
-    public int X;
-
-    public Vec(int x)
-    {
-        this.X = default(int);
-        this.X = x;
-    }
-}
-
-public class Holder
-{
-    public Vec Origin = new Vec(7);
-
-    public Holder()
-    {
-    }
-
-    public static Holder __CreateDefault()
-    {
-        return new Holder();
-    }
-}
-
-public class Interval
-{
-    public readonly int Start;
-    public readonly int End;
-
-    public Interval(int start, int end)
-    {
-        this.Start = default(int);
-        this.End = default(int);
-        this.Start = start;
-        this.End = end;
-    }
-
-    public int Length
-    {
-        get
-        {
-            return this.End - this.Start;
-        }
-    }
-}
-
 public class Program
 {
     public static int Square(int n)
     {
-        return n * n;
+        return (n * n);
     }
-
     public static int SumOfSquares(int a, int b)
     {
-        return Square(a) + Square(b);
+        return (Program.Square(a) + Program.Square(b));
     }
-
     public static void Main(string[] args)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"SumOfSquares(3, 4)={SumOfSquares(3, 4)}"));
-        Holder first = Holder.__CreateDefault();
-        Holder second = Holder.__CreateDefault();
+        Console.WriteLine(("SumOfSquares(3, 4)=" + MistText.Format(Program.SumOfSquares(3, 4))));
+        Holder first = new Holder();
+        Holder second = new Holder();
         first.Origin.X = 70;
-        System.Console.WriteLine(System.FormattableString.Invariant($"first.Origin.X={first.Origin.X} second.Origin.X={second.Origin.X}"));
+        string t7 = MistText.Format(first.Origin.X);
+        string t10 = MistText.Format(second.Origin.X);
+        Console.WriteLine(((("first.Origin.X=" + t7) + " second.Origin.X=") + t10));
         Interval span = new Interval(3, 8);
+        Interval proven = default(Interval);
         {
-            if (span is Interval and { Length: > 0 } and var proven)
+            Interval t14 = span;
+            bool t17;
+            if ((t14.Length > 0))
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"proven.Length={proven.Length}"));
+                proven = t14;
+                t17 = true;
+            }
+            else
+            {
+                t17 = false;
+            }
+            if (t17)
+            {
+                Console.WriteLine(("proven.Length=" + MistText.Format(proven.Length)));
             }
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace PurityInference;
+public class Vec
+{
+    public int X;
+    public Vec(int x)
     {
+        this.X = x;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace PurityInference;
+public class Holder
+{
+    public Vec Origin = Holder.Initialize_Origin();
+    internal static Vec Initialize_Origin()
     {
-        return new Program();
+        return new Vec(7);
+    }
+}
+
+#nullable enable annotations
+namespace PurityInference;
+public class Interval
+{
+    public readonly int Start;
+    public readonly int End;
+    public Interval(int start, int end)
+    {
+        this.Start = start;
+        this.End = end;
+    }
+    public int Length
+    {
+        get
+        {
+            return (this.End - this.Start);
+        }
     }
 }

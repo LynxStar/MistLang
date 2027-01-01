@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Enums;
@@ -69,11 +68,7 @@ public sealed class PackInTypePositionTests
 
     private static NamedSingleTypeRefSingleTypeRefNode Reference(string name)
     {
-        return new NamedSingleTypeRefSingleTypeRefNode
-        {
-            Name = BindingFragments.Name(name),
-            Span = new Storm.Runtime.SourceSpan(21, name.Length),
-            Origin = new ParsedOrigin(new SourceText("bare.mist", new string(' ', 40))),
-        };
+        return (NamedSingleTypeRefSingleTypeRefNode)ParsedSyntax.Parse($"{new string(' ', 21)}{name}",
+            MistParser.WithPositions.ParseSingleTypeRef, "bare.mist");
     }
 }

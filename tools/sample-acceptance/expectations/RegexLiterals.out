@@ -48,4 +48,7 @@ pattern=[0-9]+
 regex_pattern=[a-z]+, matches_abc=True
 --- String Variable with Cast to Regex Parameter ---
 regex_pattern=[A-Z]{2,4}, matches_abc=False
+digits=\d+, search=True, full=False
+multiline=False, commented=True, word=a
+optional regex=a+, text=a+, conversions=1/2
 Done!

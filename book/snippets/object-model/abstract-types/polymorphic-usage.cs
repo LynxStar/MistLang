@@ -1,48 +1,37 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Person : IDescribable
-{
-    private string name;
-    private int age;
-
-    public Person(string name, int age)
-    {
-        this.name = "";
-        this.age = default(int);
-        this.name = name;
-        this.age = age;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Person: {this.name}, age {this.age}");
-    }
-}
-
 public class Program
 {
     private static void PrintDescription(IDescribable item)
     {
-        System.Console.WriteLine(item.Describe());
+        Console.WriteLine(item.Describe());
     }
-
     public static void Main(string[] args)
     {
         Person person = new Person("Alice", 30);
         Robot robot = new Robot("T-800", 2);
-        IDescribable describable = person;
-        PrintDescription(person);
-        PrintDescription(robot);
+        IDescribable describable = ((IDescribable)person);
+        Program.PrintDescription(((IDescribable)person));
+        Program.PrintDescription(((IDescribable)robot));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Person : IDescribable
+{
+    private string name;
+    private int age;
+    public Person(string name, int age)
     {
+        this.name = name;
+        this.age = age;
     }
-
-    public static Program __CreateDefault()
+    public string Describe()
     {
-        return new Program();
+        string t1 = this.name;
+        string t3 = MistText.Format(this.age);
+        return ((("Person: " + t1) + ", age ") + t3);
     }
 }

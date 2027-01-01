@@ -18,11 +18,6 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// </summary>
 internal static class ArraySizes
 {
-    private static readonly HashSet<string> Sized =
-    [
-        WellKnownTypes.Array.FullyQualifiedName, WellKnownTypes.Span.FullyQualifiedName, WellKnownTypes.ReadOnlySpan.FullyQualifiedName,
-    ];
-
     public static bool Fills(TypeParameter slot, IMistType size)
     {
         return IntegralDomain(slot) is not null && IntegralPrimitive(size) is not null;
@@ -51,8 +46,8 @@ internal static class ArraySizes
 
     private static IMistType? IntegralDomain(TypeParameter slot)
     {
-        return slot is { IsDependent: true, IsPack: false, DeclaringType.FullyQualifiedName: var declaring, Domain: { } domain }
-            && Sized.Contains(declaring)
+        return slot is { IsDependent: true, IsPack: false, DeclaringType: { } declaring, Domain: { } domain }
+            && WellKnownTypes.HasErasedLength(declaring)
             ? IntegralPrimitive(domain)
             : null;
     }

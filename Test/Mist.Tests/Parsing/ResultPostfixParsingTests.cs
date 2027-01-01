@@ -39,9 +39,10 @@ public sealed class ResultPostfixParsingTests
     private static PostfixNode Parse(params (TokenKind Kind, string Text)[] parts)
     {
         var (tokens, diagnostics) = Tokens(parts);
-        var postfix = Assert.IsType<PostfixNode>(MistParser.ParsePostfix(tokens, diagnostics));
+        var (node, end, _) = MistParser.WithPositions.ParsePostfix(tokens, diagnostics);
+        var postfix = Assert.IsType<PostfixNode>(node);
         Assert.Empty(diagnostics.Entries);
-        Assert.Equal(parts.Length, MistParser.LastPosition);
+        Assert.Equal(parts.Length, end);
         return postfix;
     }
 

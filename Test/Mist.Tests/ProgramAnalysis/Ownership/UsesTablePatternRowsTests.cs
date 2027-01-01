@@ -113,7 +113,9 @@ public sealed class UsesTablePatternRowsTests
         var run = u.At(pattern, test, FlowStepKind.Run);
 
         Assert.Equal(["g:Move"], UsesFragments.Uses(run));
-        Assert.Same(test.Scrutinee, Assert.Single(Assert.Single(run).Uses).At);
+        var move = Assert.Single(Assert.Single(run).Uses);
+        Assert.Same(test.Scrutinee, move.At);
+        Assert.Equal(new PatternMove(pattern), Assert.IsType<PatternMove>(move.For));
         Assert.Empty(bind.Uses);
         Assert.Equal(new Place(n), Assert.Single(bind.Starts));
     }

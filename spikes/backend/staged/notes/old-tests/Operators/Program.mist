@@ -1,0 +1,19 @@
+using Standard;
+namespace Operators;
+
+public struct Amount
+{
+    public int Value;
+    public Amount(int value) { Value = value; }
+    public static Amount operator +(Amount left, Amount right) { return new Amount(left.Value + right.Value); }
+    public static explicit operator int(Amount value) { return value.Value; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Amount total = new Amount(2) + new Amount(3);
+        Console.WriteLine((int)total);
+    }
+}

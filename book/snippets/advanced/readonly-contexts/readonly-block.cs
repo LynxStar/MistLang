@@ -1,35 +1,30 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class ReadonlyBlockDemo
 {
     public int Value;
-
     public ReadonlyBlockDemo(int value)
     {
-        this.Value = default(int);
         this.Value = value;
     }
-
     public string SafeRead()
     {
         string result = "";
         {
             int v = this.Value;
-            result = System.FormattableString.Invariant($"SafeRead={v}");
+            result = ("SafeRead=" + MistText.Format(v));
         }
         return result;
     }
-
     public string MixedMethod()
     {
         int before = this.Value;
-        this.Value = this.Value + 1;
+        int t2 = (this.Value + 1);
+        this.Value = t2;
         int after = 0;
-        {
-            after = this.Value;
-        }
-        return System.FormattableString.Invariant($"before={before}, after={after}");
+        after = this.Value;
+        string t4 = MistText.Format(before);
+        string t5 = MistText.Format(after);
+        return ((("before=" + t4) + ", after=") + t5);
     }
 }

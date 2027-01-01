@@ -1,20 +1,25 @@
-using Standard;
-
-namespace Snippet;
-
-internal class RefOnly<T>
-    where T : class
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    public T Item;
+    public static int Main(string[] args)
+    {
+        Console.WriteLine(new Snippet.RefOnly_Of_String("hello").Show());
+        return 0;
+    }
+}
 
-    public RefOnly(T item)
+#nullable enable annotations
+namespace Snippet;
+internal class RefOnly_Of_String
+{
+    public string Item;
+    public RefOnly_Of_String(string item)
     {
         this.Item = item;
     }
-
     public string Show()
     {
-        return $"RefOnly: {MistInvariant.Text(this.Item)}";
+        return ("RefOnly: " + this.Item);
     }
 }

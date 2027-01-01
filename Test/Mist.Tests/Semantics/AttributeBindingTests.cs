@@ -26,9 +26,9 @@ public sealed class AttributeBindingTests
         var model = new HandBuiltModel().Model;
         var builder = new BuilderContext(model, new DiagnosticBag(), NullAmbientTypeProvider.Instance).Attributes;
         var applied = new List<DeclaredAttribute>();
-        var attribute = new AttributeNode { Name = BindingFragments.Name("Range") };
+        var attribute = ParsedSyntax.Parse("[Range]", MistParser.WithPositions.ParseAttributeList);
 
-        builder.Build([new AttributeListNode { Attribute = attribute }], applied, new CandidateScope(written, suffixed));
+        builder.Build([attribute], applied, new CandidateScope(written, suffixed));
 
         Assert.Same(suffixed, Assert.Single(applied).AttributeType);
     }
@@ -56,7 +56,7 @@ public sealed class AttributeBindingTests
         var diagnostic = Assert.Single(f.Diagnostics.Admitted);
         Assert.Same(ProgramModelDiagnostics.DependentValueUsedAsType, diagnostic.Descriptor);
         Assert.Equal(new NameValue("N"), Assert.Single(diagnostic.Arguments));
-        Assert.Equal(18, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Equal(1, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
     [Theory]
@@ -66,21 +66,10 @@ public sealed class AttributeBindingTests
     {
         var f = new BindingFragments();
         var scope = new TypeScope(f.Types, DependentOwner(f));
-        var read = BindingFragments.Expression(BindingFragments.Identifier("N"));
-        if(named)
-        {
-            read = BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode { Inner = read });
-        }
-
-        var value = new RegularExpressionAttributeExpressionNode { Expr = read };
-        AttributeArgumentNode argument = named
-            ? new NamedAttributeArgumentAttributeArgumentNode { Name = BindingFragments.Token("Value"), Value = value }
-            : new PositionalAttributeArgumentAttributeArgumentNode { Value = value };
-
-        var applied = BindMarker(f, scope, argument);
+        var applied = BindMarker(f, scope, named ? "Value = (N)" : "N");
 
         _ = Assert.IsType<ErrorExpression>(named ? Assert.Single(applied.NamedArguments).Value : Assert.Single(applied.PositionalArguments));
-        AssertOpenAttributeValueDiagnostic(f);
+        AssertOpenAttributeValueDiagnostic(f, named ? 17 : 8);
     }
 
     [Fact]
@@ -90,21 +79,9 @@ public sealed class AttributeBindingTests
         var owner = DependentOwner(f);
         f.Register(owner);
         var scope = new TypeScope(f.Types, owner);
-        var written = BindingFragments.At<QualifiedIdentifierNode>();
-        written.IDENTIFIER = BindingFragments.Token("N");
-        var argument = new TypeReferenceTypeArgumentTypeArgumentNode
-        {
-            Type = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = written } },
-        };
-        var value = new GenericTypeLiteralExpressionAttributeExpressionNode
-        {
-            Name = BindingFragments.Name("Ring"),
-            TypeArgs = new TypeArgumentListNode { TypeArgument = argument },
-        };
+        _ = BindMarker(f, scope, "Ring<N>");
 
-        _ = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
-
-        AssertOpenAttributeValueDiagnostic(f);
+        AssertOpenAttributeValueDiagnostic(f, 13);
     }
 
     [Fact]
@@ -114,15 +91,7 @@ public sealed class AttributeBindingTests
         var integer = f.Built.Type("Int32");
         var literal = f.Built.Interner.LiftLiteral(integer, 6L);
         var scope = new ConstructionScope(f.Types, new ConstructedType(DependentOwner(f), [literal]));
-        var applied = BindMarker(f, scope,
-            new PositionalAttributeArgumentAttributeArgumentNode
-            {
-                Value = new RegularExpressionAttributeExpressionNode { Expr = BindingFragments.Expression(BindingFragments.Identifier("N")) },
-            },
-            new PositionalAttributeArgumentAttributeArgumentNode
-            {
-                Value = new RegularExpressionAttributeExpressionNode { Expr = BindingFragments.Expression(BindingFragments.Identifier("Int32")) },
-            });
+        var applied = BindMarker(f, scope, "N, Int32");
 
         Assert.Same(literal, Assert.IsType<TypeReferenceExpression>(applied.PositionalArguments[0]).ReferencedType);
         var typeLiteral = Assert.IsType<TypeLiteralExpression>(applied.PositionalArguments[1]);
@@ -139,15 +108,10 @@ public sealed class AttributeBindingTests
         var scope = new TypeScope(f.Types, owner);
         var type = new ConstructedType(owner, [owner.TypeParametersList[0]]);
         f.Register(new TypeAlias("Alias", "Probe", scope, owner, new TypeAliasDeclarationNode()) { AliasedType = type });
-        var value = new RegularExpressionAttributeExpressionNode
-        {
-            Expr = BindingFragments.Expression(BindingFragments.Identifier("Alias")),
-        };
-
-        var applied = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
+        var applied = BindMarker(f, scope, "Alias");
 
         _ = Assert.IsType<ErrorExpression>(Assert.Single(applied.PositionalArguments));
-        AssertOpenAttributeValueDiagnostic(f);
+        AssertOpenAttributeValueDiagnostic(f, 8);
     }
 
     [Theory]
@@ -168,17 +132,14 @@ public sealed class AttributeBindingTests
         IMistType closing = open ? owner.TypeParametersList[0] : f.Built.Interner.LiftLiteral(integer, 6L);
         alias.AliasedType = new ConstructedType(target, [closing, parameter]);
         f.Register(alias);
-        var value = BindingFragments.At<GenericTypeLiteralExpressionAttributeExpressionNode>();
-        value.Name = BindingFragments.Name("Alias");
-        value.TypeArgs = BindingFragments.TypeArguments("Int32");
 
-        var applied = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
+        var applied = BindMarker(f, scope, "Alias<Int32>");
         var bound = Assert.Single(applied.PositionalArguments);
 
         if(open)
         {
             _ = Assert.IsType<ErrorExpression>(bound);
-            AssertOpenAttributeValueDiagnostic(f);
+            AssertOpenAttributeValueDiagnostic(f, 8);
         }
         else
         {
@@ -215,17 +176,14 @@ public sealed class AttributeBindingTests
         var pack = f.Built.Interner.LiftPack(packDomain, new TypePackValue([parameter, element]));
         alias.AliasedType = new ConstructedType(target, [pack]);
         f.Register(alias);
-        var value = BindingFragments.At<GenericTypeLiteralExpressionAttributeExpressionNode>();
-        value.Name = BindingFragments.Name("Alias");
-        value.TypeArgs = BindingFragments.TypeArguments("Int32");
 
-        var applied = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
+        var applied = BindMarker(f, scope, "Alias<Int32>");
         var bound = Assert.Single(applied.PositionalArguments);
 
         if(open)
         {
             _ = Assert.IsType<ErrorExpression>(bound);
-            AssertOpenAttributeValueDiagnostic(f);
+            AssertOpenAttributeValueDiagnostic(f, 8);
         }
         else
         {
@@ -264,7 +222,6 @@ public sealed class AttributeBindingTests
         target.TypeParametersList.Add(slot);
         IMistType closing = open ? owner.TypeParametersList[0] : f.Built.Interner.LiftLiteral(integer, 6L);
         var closed = new ConstructedType(target, [closing]);
-        var read = BindingFragments.Expression(BindingFragments.Identifier("R"));
         if(inherited)
         {
             owner.BaseType = closed;
@@ -272,19 +229,15 @@ public sealed class AttributeBindingTests
         else
         {
             f.Register(new TypeAlias("Alias", "Probe", scope, owner, new TypeAliasDeclarationNode()) { AliasedType = closed });
-            var member = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-            member.Name = BindingFragments.Token("R");
-            read = BindingFragments.Expression(BindingFragments.Identifier("Alias"), member);
         }
 
-        var value = new RegularExpressionAttributeExpressionNode { Expr = read };
-        var applied = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
+        var applied = BindMarker(f, scope, inherited ? "R" : "Alias.R");
         var bound = Assert.Single(applied.PositionalArguments);
 
         if(open)
         {
             _ = Assert.IsType<ErrorExpression>(bound);
-            AssertOpenAttributeValueDiagnostic(f);
+            AssertOpenAttributeValueDiagnostic(f, inherited ? 8 : 13);
         }
         else
         {
@@ -324,9 +277,7 @@ public sealed class AttributeBindingTests
         f.Register(new ClassType("Attribute", "System", null, null, null));
         var suffixed = DeclareClassWithBase(f, "MarkerAttribute", "Attribute");
         var exact = DeclareClassWithBase(f, "Marker", "Attribute");
-        var declaration = ClassDeclaration("Ring");
-        var node = new AttributeNode { Name = BindingFragments.Name("Marker") };
-        declaration.TypeBody.Attributes = [new AttributeListNode { Attribute = node }];
+        var declaration = ParsedSyntax.Parse("[Marker] class Ring {}", MistParser.WithPositions.ParseTypeDeclaration);
         var owner = DependentOwner(f, declaration);
 
         ProgramModelBuilder.BuildMemberSignatures([suffixed, owner, exact], [], f.Builder)();
@@ -362,13 +313,8 @@ public sealed class AttributeBindingTests
         }
 
         f.Register(alias);
-        var node = new AttributeNode
-        {
-            Name = BindingFragments.Name("Marker"),
-            TypeArgs = generic ? BindingFragments.TypeArguments("Int32") : null,
-        };
-        var declaration = ClassDeclaration("Ring");
-        declaration.TypeBody.Attributes = [new AttributeListNode { Attribute = node }];
+        var declaration = ParsedSyntax.Parse(generic ? "[Marker<Int32>] class Ring {}" : "[Marker] class Ring {}",
+            MistParser.WithPositions.ParseTypeDeclaration);
         var owner = DependentOwner(f, declaration);
 
         ProgramModelBuilder.BuildMemberSignatures([owner, suffixed, target], [], f.Builder)();
@@ -385,12 +331,9 @@ public sealed class AttributeBindingTests
         var f = new BindingFragments();
         var attributeBase = new ClassType("Attribute", "System", null, null, null);
         f.Register(attributeBase);
-        var node = new AttributeNode { Name = BindingFragments.Name("N") };
-        var ownerDeclaration = ClassDeclaration("Ring");
-        ownerDeclaration.TypeBody.Attributes = [new AttributeListNode { Attribute = node }];
+        var ownerDeclaration = ParsedSyntax.Parse("[N] class Ring {}", MistParser.WithPositions.ParseTypeDeclaration);
         var owner = DependentOwner(f, ownerDeclaration);
-        var suffixed = DeclareClassWithBase(f, "NAttribute", genericBase ? "BaseAttribute" : "Attribute",
-            genericBase ? BindingFragments.TypeArguments("Int32") : null);
+        var suffixed = DeclareClassWithBase(f, "NAttribute", genericBase ? "BaseAttribute<Int32>" : "Attribute");
         var declarations = new List<DeclaredType> { owner, suffixed };
         if(genericBase)
         {
@@ -405,24 +348,12 @@ public sealed class AttributeBindingTests
         Assert.Empty(f.Diagnostics.Admitted);
     }
 
-    private static ClassType DeclareClassWithBase(BindingFragments f, string name, string baseName, TypeArgumentListNode? arguments = null)
+    private static ClassType DeclareClassWithBase(BindingFragments f, string name, string baseType)
     {
-        var declaration = ClassDeclaration(MistType.StripArity(name));
-        declaration.TypeBody.BaseList = new BaseListNode
-        {
-            First = new BaseTypeRefNode { Name = BindingFragments.Name(baseName), TypeArgs = arguments },
-        };
+        var declaration = ParsedSyntax.Parse($"class {MistType.StripArity(name)} : {baseType} {{}}", MistParser.WithPositions.ParseTypeDeclaration);
         var type = new ClassType(name, "Probe", f.Types, null, declaration);
         f.Register(type);
         return type;
-    }
-
-    private static BodyTypeTypeDeclarationNode ClassDeclaration(string name)
-    {
-        return new BodyTypeTypeDeclarationNode
-        {
-            TypeBody = new TypeBodyDeclarationNode { Name = BindingFragments.Token(name), Keyword = new ClassKeywordTypeKeywordNode() },
-        };
     }
 
     private static ClassType DependentOwner(BindingFragments f, TypeDeclarationNode? declaration = null)
@@ -438,39 +369,34 @@ public sealed class AttributeBindingTests
 
     private static DeclaredAttribute BindDependentAttribute(BindingFragments f, Scope scope)
     {
-        var name = BindingFragments.At<QualifiedIdentifierNode>(18);
-        name.IDENTIFIER = BindingFragments.Token("N");
-        var attribute = new AttributeNode { Name = name };
+        var attribute = ParsedSyntax.Parse("[N]", MistParser.WithPositions.ParseAttributeList);
         var applied = new List<DeclaredAttribute>();
 
-        f.Builder.Attributes.Build([new AttributeListNode { Attribute = attribute }], applied, scope);
+        f.Builder.Attributes.Build([attribute], applied, scope);
 
         return Assert.Single(applied);
     }
 
-    private static DeclaredAttribute BindMarker(BindingFragments f, Scope scope, AttributeArgumentNode first, params AttributeArgumentNode[] rest)
+    private static DeclaredAttribute BindMarker(BindingFragments f, Scope scope, string arguments)
     {
-        f.Register(HandBuiltModel.Class("MarkerAttribute", new ClassType("Attribute", "System", null, null, null)));
-        var attribute = new AttributeNode
-        {
-            Name = BindingFragments.Name("Marker"),
-            Arguments = new AttributeArgumentsNode
-            {
-                ArgList = new AttributeArgumentListNode { AttributeArgument = first, AttributeArguments = [.. rest] },
-            },
-        };
+        var marker = HandBuiltModel.Class("MarkerAttribute", new ClassType("Attribute", "System", null, null, null));
+        _ = GenericDefaultShapes.Constructor(marker);
+        _ = GenericDefaultShapes.Constructor(marker, UnknownType.Instance);
+        _ = GenericDefaultShapes.Constructor(marker, UnknownType.Instance, UnknownType.Instance);
+        f.Register(marker);
+        var attribute = ParsedSyntax.Parse($"[Marker({arguments})]", MistParser.WithPositions.ParseAttributeList);
         var applied = new List<DeclaredAttribute>();
-        f.Builder.Attributes.Build([new AttributeListNode { Attribute = attribute }], applied, scope);
+        f.Builder.Attributes.Build([attribute], applied, scope);
 
         return Assert.Single(applied);
     }
 
-    private static void AssertOpenAttributeValueDiagnostic(BindingFragments f)
+    private static void AssertOpenAttributeValueDiagnostic(BindingFragments f, int offset)
     {
         var diagnostic = Assert.Single(f.Diagnostics.Admitted);
         Assert.Same(ProgramModelDiagnostics.DependentValueInAttribute, diagnostic.Descriptor);
         Assert.Equal(new NameValue("N"), Assert.Single(diagnostic.Arguments));
-        Assert.Equal(30, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Equal(offset, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
     private sealed class CandidateScope(ClassType written, ClassType suffixed) : Scope(null)

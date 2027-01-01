@@ -1,28 +1,24 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-public class FixedBuffer<TSize>
-    where TSize : IConstIntegral
+internal class BufferExample
 {
-    public static int Size => ((int)TSize.Value);
+    public static int Size()
+    {
+        return new FixedBuffer_Of_Runtime_Int32(5).GetSize();
+    }
+}
 
+#nullable enable annotations
+namespace Snippet;
+public class FixedBuffer_Of_Runtime_Int32
+{
+    internal int __value_Snippet_FixedBuffer___Size;
     public int GetSize()
     {
-        return ((int)TSize.Value);
+        return this.__value_Snippet_FixedBuffer___Size;
     }
-
-    public string Describe()
+    public FixedBuffer_Of_Runtime_Int32(int Size)
     {
-        return System.FormattableString.Invariant($"FixedBuffer<{((int)TSize.Value)}>");
-    }
-
-    public FixedBuffer()
-    {
-    }
-
-    public static FixedBuffer<TSize> __CreateDefault()
-    {
-        return new FixedBuffer<TSize>();
+        this.__value_Snippet_FixedBuffer___Size = Size;
     }
 }

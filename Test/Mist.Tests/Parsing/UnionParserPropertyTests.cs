@@ -5,10 +5,8 @@ using System.Collections.Immutable;
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -27,11 +25,9 @@ public sealed class UnionParseScenario
     }
 }
 
+[Trait("Tier", "2")]
 public class UnionParserPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     /// <summary>
     /// Includes both plain types and array types (array rank binds tighter than |).
     /// </summary>
@@ -48,31 +44,10 @@ public class UnionParserPropertyTests
         return gen.ToArbitrary();
     }
 
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
-    }
-
     private static TypeReferenceNode GetVariableTypeRef(string typeAnnotation)
     {
         var source = $"class T {{ public void M() {{ {typeAnnotation} x = default; }} }}";
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
 
         var typeDecl = (BodyTypeTypeDeclarationNode)cu.GetTypes()[0];
         var methodMember = (MethodMemberMemberDeclarationNode)typeDecl.TypeBody.Members[0];

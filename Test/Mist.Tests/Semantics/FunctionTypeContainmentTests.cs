@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "1")]
 public sealed class FunctionTypeContainmentTests
 {
     private static readonly ClassType Marker = Declare("Marker", "Probe");

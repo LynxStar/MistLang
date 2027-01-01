@@ -19,20 +19,13 @@ public sealed class DependentValueTypePositionTests
     {
         var f = new BindingFragments();
         _ = DeclareDependent(f);
-        var name = WrittenName();
-        PrimaryPatternNode primary = form switch
+        var pattern = form switch
         {
-            "bare" => new BareTypePatternPrimaryPatternNode { Type = new TypeReferenceNode { First = name } },
-            "binding" => new TypePatternPrimaryPatternNode { Type = new TypeReferenceNode { First = name }, Name = BindingFragments.Token("value") },
-            _ => new PropertyPatternPrimaryPatternNode { TypeName = name.Name },
+            "bare" => "N",
+            "binding" => "N value",
+            _ => "N {}",
         };
-        var syntax = new PatternNode
-        {
-            OrPattern = new OrPatternNode
-            {
-                Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } },
-            },
-        };
+        var syntax = ParsedSyntax.Parse(new string(' ', 18) + pattern, MistParser.WithPositions.ParsePattern);
 
         var bound = PatternBinder.Bind(syntax, f.Built.Type("Int32"), f.Binding, f.Builder);
 
@@ -56,15 +49,7 @@ public sealed class DependentValueTypePositionTests
             Domain = dependent ? f.Built.Type("Int32") : f.Built.Type("Type"),
         });
         f.Register(box);
-        var reference = new TypeReferenceNode
-        {
-            First = new NamedSingleTypeRefSingleTypeRefNode
-            {
-                Name = BindingFragments.Name("Box"),
-                TypeArgs = WrittenArguments(),
-                Optional = BindingFragments.Token("?"),
-            },
-        };
+        var reference = ParsedSyntax.TypeReference("              Box<N>?");
 
         var bound = f.Builder.Resolver.ResolveWithFailure(reference, f.Types);
 
@@ -123,7 +108,7 @@ public sealed class DependentValueTypePositionTests
         var literal = f.Built.Interner.LiftLiteral(integer, 6L);
         var closed = new ConstructionScope(f.Types, new ConstructedType(owner, [literal]));
 
-        var bound = f.Builder.Resolver.ResolveWithFailure(WrittenName(), closed);
+        var bound = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.Parse("                  N", MistParser.WithPositions.ParseSingleTypeRef), closed);
         var arguments = f.Builder.Resolver.ResolveTypeArguments(WrittenArguments(), closed, owner);
 
         Assert.True(bound.IsFailed);
@@ -141,18 +126,7 @@ public sealed class DependentValueTypePositionTests
 
     private static TypeArgumentListNode WrittenArguments()
     {
-        return new TypeArgumentListNode
-        {
-            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = WrittenName() } },
-        };
-    }
-
-    private static NamedSingleTypeRefSingleTypeRefNode WrittenName()
-    {
-        var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(18);
-        node.Name = BindingFragments.At<QualifiedIdentifierNode>(18);
-        node.Name.IDENTIFIER = BindingFragments.Token("N");
-        return node;
+        return ParsedSyntax.Parse("                 <N>", MistParser.WithPositions.ParseTypeArgumentList);
     }
 
     private static void AssertRefused(BindingFragments f)

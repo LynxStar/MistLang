@@ -25,7 +25,7 @@ public sealed class LocalTiersTests
         var declaration = Declare(f.Local("old", f.Token, OwnershipKind.Borrowed), replace);
 
         Assert.False(EndedValues.IsTemporary(replace));
-        Assert.Empty(LentValues.LoanedBy(declaration, LocalTiers.Declared));
+        Assert.Empty(LentValues.LoanedBy(new FlowGraphs(), declaration, LocalTiers.Declared));
     }
 
     [Theory]
@@ -40,7 +40,7 @@ public sealed class LocalTiersTests
 
         Assert.Equal(Enum.Parse<Holder>(tier), tiers.Of(local));
         Assert.Equal(loan, tiers.IsLoan(local));
-        Assert.Equal(loan, LocalTiers.Declared.IsView(With(Ref(local), HandBuiltModel.Block())));
+        Assert.Equal(loan, LocalTiers.Declared.IsView(new FlowGraphs(), With(Ref(local), HandBuiltModel.Block())));
     }
 
     [Theory]
@@ -53,7 +53,7 @@ public sealed class LocalTiersTests
 
         Assert.Null(tiers.Of(local));
         Assert.False(tiers.IsLoan(local));
-        Assert.False(tiers.IsView(With(Ref(local), HandBuiltModel.Block())));
+        Assert.False(tiers.IsView(new FlowGraphs(), With(Ref(local), HandBuiltModel.Block())));
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class LocalTiersTests
         var declaration = Declare(f.Local("held", carrying, OwnershipKind.Frozen), made);
 
         Assert.False(LocalTiers.Declared.IsLoan(declaration.Local));
-        Assert.Same(made, Assert.Single(LentValues.LoanedBy(declaration, LocalTiers.Declared)));
+        Assert.Same(made, Assert.Single(LentValues.LoanedBy(new FlowGraphs(), declaration, LocalTiers.Declared)));
     }
 
     [Theory]
@@ -78,7 +78,7 @@ public sealed class LocalTiersTests
 
         Assert.Equal(Enum.Parse<Holder>(inferred), tiers.Of(local));
         Assert.Equal(loan, tiers.IsLoan(local));
-        Assert.Equal(loan, tiers.IsView(With(Ref(local), HandBuiltModel.Block())));
+        Assert.Equal(loan, tiers.IsView(new FlowGraphs(), With(Ref(local), HandBuiltModel.Block())));
     }
 
     [Theory]
@@ -118,8 +118,8 @@ public sealed class LocalTiersTests
 
         Assert.Null(LocalTiers.Declared.Of(local));
         Assert.False(LocalTiers.Declared.IsLoan(local));
-        Assert.False(LocalTiers.Declared.IsView(With(Ref(f.Local("held")), HandBuiltModel.Block())));
-        Assert.False(LocalTiers.Declared.IsView(With(f.New(1), HandBuiltModel.Block())));
+        Assert.False(LocalTiers.Declared.IsView(new FlowGraphs(), With(Ref(f.Local("held")), HandBuiltModel.Block())));
+        Assert.False(LocalTiers.Declared.IsView(new FlowGraphs(), With(f.New(1), HandBuiltModel.Block())));
     }
 
     [Theory]
@@ -133,6 +133,6 @@ public sealed class LocalTiersTests
 
         Assert.Equal(Holder.Borrowed, tiers.Of(binding));
         Assert.Equal(!takes, tiers.IsLoan(binding));
-        Assert.Equal(!takes, tiers.IsView(scope));
+        Assert.Equal(!takes, tiers.IsView(new FlowGraphs(), scope));
     }
 }

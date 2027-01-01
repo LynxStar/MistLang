@@ -127,6 +127,89 @@ public sealed class NativeCallSelectionTests
         Assert.Equal(expected, Assert.IsType<Method>(Select(candidates, argument).Selected).Name);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void TheWinnerMapsAnExpandedMiddlePackBackToItsDeclaredSlot(int width)
+    {
+        var method = VariadicMethodGroupClosingTests.Describe(built);
+        var tail = new Parameter("tail", built.Type("String"));
+        method.ParametersList.Add(tail);
+        var inputs = new IMistType[] { built.Type("Int32"), built.Type("Boolean") }.Take(width).ToArray();
+        var pack = built.Interner.LiftPack(method.TypeParametersList[0], new TypePackValue(inputs));
+        var arguments = inputs.Append(tail.Type).Select(type => (Expression)HandBuiltModel.Literal(type)).ToArray();
+
+        var choice = OverloadResolution.Select([method], arguments, null, [pack], built.Interner);
+
+        Assert.Same(method, choice.Selected);
+        Assert.Equal(Enumerable.Repeat(0, width).Append(1), choice.Form.Arguments.Select(match => match.OriginalSlot));
+        Assert.Equal(inputs.Append(tail.Type), choice.Form.Arguments.Select(match => match.Parameter.Type));
+        Assert.Same(tail, choice.Form.Arguments[^1].Declared);
+    }
+
+    [Fact]
+    public void OptionalOutputKeepsItsStorageAndOmittedDefaultsHaveNoArgument()
+    {
+        var value = HandBuiltModel.Class("Value");
+        var optional = built.Interner.GetOrCreateUnionType([value, built.Type("Void")]);
+        var output = new Parameter("output", value, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Out))
+        {
+            IsClrProjected = true,
+            ClrLeavesNull = true,
+        };
+        var method = Method("Read", [output, Default("label", "String")]);
+
+        var choice = OverloadResolution.Select([method], [HandBuiltModel.Literal(optional)], null, null, built.Interner, argumentIsRef: [true]);
+
+        Assert.Equal(1, choice.Form.Omitted);
+        var match = Assert.Single(choice.Form.Arguments);
+        Assert.True(match.RequiresStorageIdentity);
+        Assert.Same(optional, match.Target);
+        Assert.Same(value, match.Parameter.Type);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnImplicitOperatorConvertsToTheSelectedElementOrCollection(bool whole)
+    {
+        var box = HandBuiltModel.Class("Box");
+        var array = Array(built.Type("Int32"));
+        IMistType input = whole ? box : array;
+        IMistType target = whole ? array : box;
+        var conversion = new CastOperator(target, new Parameter("value", input), true, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = box,
+        };
+        box.CastOperatorsList.Add(conversion);
+        var method = Method("Show", [new Parameter("items", whole ? array : Array(box)) { IsFlattened = true }]);
+        var value = HandBuiltModel.Literal(input);
+
+        var choice = OverloadResolution.Select([method], [value], null, null, built.Interner);
+        var converted = Assert.Single(ImplicitConversions.AtParameters([value], choice.Form, built.Interner));
+
+        Assert.Same(target, Assert.Single(choice.Form.Arguments).Target);
+        Assert.Equal(whole, choice.Form.TakesCollectionWhole(0));
+        Assert.Same(conversion, Assert.IsType<ImplicitConversionExpression>(converted).Operator);
+    }
+
+    [Fact]
+    public void AnArrayPayloadConstructsOneResultElement()
+    {
+        var payload = Array(built.Type("Int32"));
+        var result = new ResultModel().Result(payload, built.Type("String"));
+        var method = Method("Show", [new Parameter("items", Array(result)) { IsFlattened = true }]);
+        var value = HandBuiltModel.Literal(payload);
+
+        var choice = OverloadResolution.Select([method], [value], null, null, built.Interner);
+        var converted = Assert.Single(ImplicitConversions.AtParameters([value], choice.Form, built.Interner));
+
+        Assert.Same(result, Assert.Single(choice.Form.Arguments).Target);
+        var construction = Assert.IsType<ResultConstructionExpression>(converted);
+        Assert.Same(value, construction.Payload);
+        Assert.Equal(ResultCase.Success, construction.Case);
+    }
+
     private OverloadChoice<Method> Select(List<Method> candidates, string arguments)
     {
         return OverloadResolution.Select(candidates, Arguments(arguments), null, null, built.Interner);

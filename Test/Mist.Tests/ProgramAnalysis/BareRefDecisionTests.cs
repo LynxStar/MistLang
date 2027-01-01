@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -33,7 +34,7 @@ public sealed class BareRefDecisionTests
         var value = Argument(shape);
         var parameter = new Parameter("parameter", tier == "plain" ? f.Top : value.Type, Tier(tier));
         var target = f.Static("Call", f.F.Int32, parameter);
-        var view = new BodyView(_ => Holder.Owner, Holder.Owner, _ => null, Signatures.Empty, f.F.Clones());
+        var view = new BodyView(new FlowGraphs(), _ => Holder.Owner, Holder.Owner, _ => null, Signatures.Empty, f.F.Clones());
 
         var calls = UsesTable.CallOf(target, MemberSignature.Nothing, null, [new UsesTable.CallArgument(value, parameter)], target, view);
         var outcomes = calls.SelectMany(call => call.Refused.Select(refusal => refusal.Reason.ToString())

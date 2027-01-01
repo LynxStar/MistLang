@@ -1,71 +1,37 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Counter
-{
-    public readonly int __N;
-
-    public sealed class __Statics
-    {
-        public readonly int __N;
-        public int hits;
-        public int[] slots;
-
-        public __Statics(int __N)
-        {
-            this.__N = __N;
-            __statics.Enter(__N, this);
-            this.slots = new int[__N];
-        }
-    }
-
-    private static readonly MistStatics.Table<int, __Statics> __statics = new MistStatics.Table<int, __Statics>(static key => new __Statics(key));
-
-    public static __Statics __StaticsOf(int __N)
-    {
-        return __statics.Of(__N);
-    }
-
-    public static int Twice(int __N, int x)
-    {
-        return x * 2;
-    }
-
-    public Counter(int __N)
-    {
-        this.__N = __N;
-    }
-
-    public static Counter __CreateDefault(int __N)
-    {
-        return new Counter(__N);
-    }
-}
-
 public class Program
 {
     public static void Statics(int n)
     {
-        Counter.__StaticsOf(1).hits = 5;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Counter<2>.hits = {Counter.__StaticsOf(2).hits}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"Counter<n>.hits = {Counter.__StaticsOf(n).hits}"));
-        int[] a = Counter.__StaticsOf(n).slots;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Counter<n>.slots: length {a.Length}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"Twice(3) = {Counter.Twice(default, 3)}"));
+        Counter_Of_Runtime_Int32__Storage.ForClosing(1).value_hits = 5;
+        Console.WriteLine(("Counter<2>.hits = " + MistText.Format(Counter_Of_Runtime_Int32__Storage.ForClosing(2).value_hits)));
+        Console.WriteLine(("Counter<n>.hits = " + MistText.Format(Counter_Of_Runtime_Int32__Storage.ForClosing(n).value_hits)));
+        int[] a = Counter_Of_Runtime_Int32__Storage.ForClosing(n).value_slots;
+        Console.WriteLine(("Counter<n>.slots: length " + MistText.Format(a.Length)));
+        int t12 = default(int);
+        Console.WriteLine(("Twice(3) = " + MistText.Format(Counter_Of_Runtime_Int32.Twice(3, t12))));
     }
-
     public static void Main()
     {
-        Statics(1);
+        int t1 = ((int)1);
+        Program.Statics(t1);
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class Counter_Of_Runtime_Int32
+{
+    internal int __value_Snippet_Counter___N;
+    public static int Twice(int x, int N)
     {
+        return (x * 2);
     }
-
-    public static Program __CreateDefault()
+    internal static int[] Initialize_slots(int N)
     {
-        return new Program();
+        int[] t1 = new int[N];
+        return t1;
     }
 }

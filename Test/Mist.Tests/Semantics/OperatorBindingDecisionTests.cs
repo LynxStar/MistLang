@@ -1,12 +1,10 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -30,7 +28,7 @@ public sealed class OperatorBindingDecisionTests
         DeclareAnimals();
         _ = fragments.Local("choice", fragments.Built.Interner.GetOrCreateUnionType([Int32, fragments.Built.Type("String")]));
 
-        var conversion = Assert.IsType<AsExpression>(Bind(As(operand, target)));
+        var conversion = Assert.IsType<AsExpression>(Bind($"{operand} as {target}"));
 
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
         Assert.Equal(kind, conversion.Kind.ToString());
@@ -45,7 +43,7 @@ public sealed class OperatorBindingDecisionTests
         DeclareAnimals();
         _ = fragments.Local("failed", ErrorType.Instance, failed: true);
 
-        _ = Assert.IsType<ErrorExpression>(Bind(As(operand, target)));
+        _ = Assert.IsType<ErrorExpression>(Bind($"{operand} as {target}"));
 
         Assert.DoesNotContain(fragments.Diagnostics.ToImmutableArray(),
             diagnostic => diagnostic.Number == ProgramModelDiagnostics.AsConversionNoRelationship.Number);
@@ -59,8 +57,8 @@ public sealed class OperatorBindingDecisionTests
         _ = fragments.Local("second", optional);
         _ = fragments.Local("last", Int32);
 
-        var stillAbsent = Assert.IsType<CoalesceExpression>(Bind(Coalesce("first", "second")));
-        var settled = Assert.IsType<CoalesceExpression>(Bind(Coalesce("first", "second", "last")));
+        var stillAbsent = Assert.IsType<CoalesceExpression>(Bind("first ?? second"));
+        var settled = Assert.IsType<CoalesceExpression>(Bind("first ?? second ?? last"));
 
         Assert.Same(Int32, NonVoid(stillAbsent.Type));
         Assert.Same(Int32, settled.Type);
@@ -75,7 +73,7 @@ public sealed class OperatorBindingDecisionTests
         _ = fragments.Local("left", results.Of(results.Error));
         _ = fragments.Local("right", results.Of(results.Division));
 
-        var sum = Assert.IsType<BinaryExpression>(Bind(Add("left", "right")));
+        var sum = Assert.IsType<BinaryExpression>(Bind("left + right"));
 
         Assert.Same(composed, sum.Operator);
         Assert.Equal([results.Error, results.Division], RecordedFor(composed));
@@ -89,7 +87,7 @@ public sealed class OperatorBindingDecisionTests
         var negation = results.Declare(OperatorKind.Minus, "E");
         _ = fragments.Local("value", results.Of(results.Division));
 
-        var negated = Assert.IsType<UnaryExpression>(Bind(Negate("value")));
+        var negated = Assert.IsType<UnaryExpression>(Bind("-value"));
 
         Assert.Same(negation, negated.Operator);
         Assert.Equal([results.Division], RecordedFor(negation));
@@ -129,54 +127,9 @@ public sealed class OperatorBindingDecisionTests
         Assert.All(closings, closing => Assert.Same(site.Node, closing.Node));
     }
 
-    private Expression Bind(ExpressionNode expression)
+    private Expression Bind(string text)
     {
-        return ExpressionBinder.BindExpression(expression, fragments.Binding, fragments.Builder);
-    }
-
-    private static ExpressionNode As(string operand, string target)
-    {
-        var expression = Read(operand);
-        var conversion = BindingFragments.At<AsExpressionRelationalNode>();
-        conversion.Left = BitwiseSyntax.Wrap(AdditiveOf(Read(operand)));
-        conversion.TargetType = BindingFragments.TypeName(target);
-        expression.AsAssignment().Target.Left.Left.Left.Left = conversion;
-        return expression;
-    }
-
-    private static ExpressionNode Coalesce(string first, params string[] rest)
-    {
-        var expression = Read(first);
-        expression.AsAssignment().Target.LogicalOrs = [.. rest.Select(name => Read(name).AsAssignment().Target.Left)];
-        return expression;
-    }
-
-    private static ExpressionNode Add(string left, string right)
-    {
-        var expression = Read(left);
-        AdditiveOf(expression).Group0 = [new AdditiveNodeGroup0
-        {
-            Operator = BindingFragments.Token("+"),
-            Right = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = MistAstGenerator.ExtractUnary(Read(right)) } },
-        }];
-        return expression;
-    }
-
-    private static ExpressionNode Negate(string operand)
-    {
-        var negate = BindingFragments.At<NegateUnaryNode>();
-        negate.Operand = MistAstGenerator.ExtractUnary(Read(operand));
-        return BindingFragments.Expression(negate);
-    }
-
-    private static ExpressionNode Read(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static AdditiveNode AdditiveOf(ExpressionNode expression)
-    {
-        return ((RelationalComparisonRelationalNode)expression.AsAssignment().Target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
+        return ExpressionBinder.BindExpression(ParsedSyntax.Expression(text), fragments.Binding, fragments.Builder);
     }
 
     private sealed class GenericResults

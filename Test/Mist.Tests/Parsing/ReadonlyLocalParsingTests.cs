@@ -1,24 +1,13 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
 using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
 /// Requirements: 1.1–1.7, 7.1–7.3
+[Trait("Tier", "2")]
 public class ReadonlyLocalParsingTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static ParseResult ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        return Parser.Parse(tokens, bag);
-    }
-
     private static StatementNode GetFirstStatement(ParseResult result)
     {
         var cu = (CompilationUnitNode)result.Root!;
@@ -31,7 +20,7 @@ public class ReadonlyLocalParsingTests
     public void ReadonlyVar_ParsesAsInferredVariableDeclaration_WithReadonlyModifier()
     {
         var source = "class T { public void M() { readonly var x = 7; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -46,7 +35,7 @@ public class ReadonlyLocalParsingTests
     public void ReadonlyTyped_ParsesAsTypedVariableDeclaration_WithReadonlyModifier()
     {
         var source = "class T { public void M() { readonly int x = 7; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -61,7 +50,7 @@ public class ReadonlyLocalParsingTests
     public void ReadonlyVarTuple_ParsesAsVarTupleDeconstruction_WithReadonlyModifier()
     {
         var source = "class T { public void M() { readonly var (a, b) = (1, 2); } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -78,7 +67,7 @@ public class ReadonlyLocalParsingTests
     public void ReadonlyTypedTuple_ParsesAsTypedTupleDeconstruction_WithReadonlyModifier()
     {
         var source = """class T { public void M() { readonly (int a, string b) = (1, "hi"); } }""";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -94,7 +83,7 @@ public class ReadonlyLocalParsingTests
     public void ReadonlyOwned_ParsesWithBothModifierAndOwnership()
     {
         var source = "class T { public void M() { readonly owned var x = 7; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -110,7 +99,7 @@ public class ReadonlyLocalParsingTests
     public void ReadonlyBlock_StillParsesCorrectly_NoRegression()
     {
         var source = "class T { public void M() { readonly { int y = 1; } } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 
@@ -123,7 +112,7 @@ public class ReadonlyLocalParsingTests
     public void NonReadonlyVar_HasNullReadonlyModifier()
     {
         var source = "class T { public void M() { var x = 7; } }";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         Assert.Empty(result.Diagnostics);
 

@@ -1,54 +1,39 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface ITaggable
-{
-    string Tag();
-
-    string DisplayTag()
-    {
-        return $"[{this.Tag()}]";
-    }
-}
-
-public class Widget : ITaggable
-{
-    public string GetWidgetTag()
-    {
-        return "widget";
-    }
-
-    public Widget()
-    {
-    }
-
-    public static Widget __CreateDefault()
-    {
-        return new Widget();
-    }
-
-    string ITaggable.Tag() => this.GetWidgetTag();
-
-    protected string __conformanceλ536e69707065742e576964676574_0_0() => this.GetWidgetTag();
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
         Widget widget = new Widget();
-        ITaggable taggable = widget;
-        System.Console.WriteLine(taggable.Tag());
-        System.Console.WriteLine(taggable.DisplayTag());
+        ITaggable taggable = ((ITaggable)widget);
+        Console.WriteLine(taggable.Tag());
+        Console.WriteLine(taggable.DisplayTag());
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public interface ITaggable
+{
+    public string Tag();
+    public string DisplayTag();
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Widget : ITaggable
+{
+    public string DisplayTag()
     {
+        return (("[" + this.GetWidgetTag()) + "]");
     }
-
-    public static Program __CreateDefault()
+    public string GetWidgetTag()
     {
-        return new Program();
+        return "widget";
+    }
+    string ITaggable.Tag()
+    {
+        return this.GetWidgetTag();
     }
 }

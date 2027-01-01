@@ -62,4 +62,8 @@ noted 8
 note: expression body
 note: block body
 voidCall=Void voidBlock=Void
+bound=8 returned=9 rebound=1
+captured self=5 direct=5 caller=5
+static=6 recursive=4 async=11 generic=5
+immediate=7 waiting=42
 === FirstClassFunctions Done ===

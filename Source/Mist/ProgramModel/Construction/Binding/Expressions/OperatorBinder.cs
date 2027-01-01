@@ -62,7 +62,7 @@ internal static partial class OperatorBinder
         {
             context.Diagnostics.ReportAtNodeTyped(
                 AsFinding(operand.Type, target)!, node, null,
-                DiagnosticSnapshot.Type(operand.Type, operand.Type.Name), DiagnosticSnapshot.Type(target, target.Name));
+                DiagnosticSnapshot.Type(operand.Type), DiagnosticSnapshot.Type(target));
 
             return new ErrorExpression(node);
         }
@@ -196,10 +196,8 @@ internal static partial class OperatorBinder
                     return MakeUnary(node, UnaryOperatorKind.LogicalNot, operand, choice.Type, choice, ctx, context);
                 }
 
-            // Alone among the unary arms this does not answer with its operand's type. `^1` is an
-            // OFFSET FROM THE END and not the integer 1, so an element access has to be able to tell
-            // the two apart to know whether it was handed a position or a count -- which is what makes
-            // the offset a type here rather than a spelling the emitter recovers.
+            // `^1` is an OFFSET FROM THE END and not the integer 1. An element access tells the two
+            // apart by type, so the offset has one of its own.
             case FromEndExpressionUnaryNode fromEnd:
                 {
                     var operand = BindUnary(fromEnd.Operand, ctx, context);
@@ -255,13 +253,13 @@ internal static partial class OperatorBinder
 
                         if(FailureDependency.NeedsAnalysis(operand))
                         {
-                            var pending = context.Diagnostics.Withhold(() => context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type, operand.Type.Name)));
+                            var pending = context.Diagnostics.Withhold(() => context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type)));
                             var diagnostic = pending.Occurrences.Single();
                             pending.Discard();
                             return new ErrorExpression(node, [operand], diagnostic);
                         }
 
-                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type, operand.Type.Name));
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type));
                         return new ErrorExpression(node, [operand]);
                     }
 
@@ -318,7 +316,7 @@ internal static partial class OperatorBinder
         var interner = context.ProgramModel.TypeInterner;
         var choice = OperatorAdmissibility.Binary(
             op, left.Type, right.Type, context.Resolver.LookupWellKnown,
-            [ConstantConversion.IntegerConstant(left), ConstantConversion.IntegerConstant(right)], interner);
+            OperatorAdmissibility.ConstantsOf(left, right), interner);
         var selected = choice.Selected;
         var numeric = ResultTypes.Of(choice.Type)?.Success ?? choice.Type;
 
@@ -376,6 +374,11 @@ internal static partial class OperatorBinder
         Storm.Runtime.SyntaxNode node, IMistType numeric, Expression left, BinaryOperatorKind op, Expression right,
         BindingContext ctx, BuilderContext context)
     {
+        return StandardCall(node, "ResultArithmetic", CheckedName(op, numeric), [left, right], ctx, context);
+    }
+
+    internal static string CheckedName(BinaryOperatorKind op, IMistType numeric)
+    {
         var verb = op switch
         {
             BinaryOperatorKind.Add => "AddChecked",
@@ -385,7 +388,7 @@ internal static partial class OperatorBinder
             _ => "RemainderChecked",
         };
 
-        return StandardCall(node, "ResultArithmetic", verb + HelperSuffix(numeric), [left, right], ctx, context);
+        return verb + HelperSuffix(numeric);
     }
 
     private static string HelperSuffix(IMistType numeric)

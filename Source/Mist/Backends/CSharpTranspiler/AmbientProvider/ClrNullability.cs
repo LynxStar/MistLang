@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
@@ -24,10 +23,6 @@ internal static class ClrNullability
 
     private const byte Oblivious = 0;
     private const byte Nullable = 2;
-
-    private static readonly ConditionalWeakTable<Type, StrongBox<byte?>> TypeContexts = [];
-
-    private static readonly ConditionalWeakTable<Module, StrongBox<byte?>> ModuleContexts = [];
 
     public static bool ResultIsNonNull(ICustomAttributeProvider result, MemberInfo member)
     {
@@ -73,19 +68,18 @@ internal static class ClrNullability
     // compiler wrote them in, each standing for everything inside it that said nothing.
     private static byte? Context(MemberInfo member)
     {
-        return FirstFlag(CustomAttributes(member), NullableContextAttribute)
-            ?? (member.DeclaringType is { } declaring ? TypeContexts.GetValue(declaring, ReadContext).Value : null);
-    }
+        if(FirstFlag(CustomAttributes(member), NullableContextAttribute) is { } stated)
+        {
+            return stated;
+        }
 
-    private static StrongBox<byte?> ReadContext(Type declaring)
-    {
-        return new StrongBox<byte?>(FirstFlag(CustomAttributes(declaring), NullableContextAttribute)
-            ?? ModuleContexts.GetValue(declaring.Module, ReadContext).Value);
-    }
+        if(member.DeclaringType is not { } declaring)
+        {
+            return null;
+        }
 
-    private static StrongBox<byte?> ReadContext(Module module)
-    {
-        return new StrongBox<byte?>(FirstFlag(SafeAttributes(module.GetCustomAttributesData), NullableContextAttribute));
+        return FirstFlag(CustomAttributes(declaring), NullableContextAttribute)
+            ?? FirstFlag(SafeAttributes(declaring.Module.GetCustomAttributesData), NullableContextAttribute);
     }
 
     internal static IEnumerable<CustomAttributeData> CustomAttributes(object target)

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -52,7 +53,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                     JudgeBinary(context, binary);
                     break;
 
-                case CompoundAssignmentExpression { ResultType: ErrorType } compound:
+                case CompoundAssignmentExpression { ResultType: ErrorType, Target: not TupleLiteralExpression } compound:
                     JudgeCompound(context, compound);
                     break;
 
@@ -82,7 +83,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                     context.Refuse(coalesce, descriptor, [coalesce.Left], DiagnosticSnapshot.Type(coalesce.Left.Type));
                     break;
 
-                case AssignmentExpression { IsCoalescing: true } assignment
+                case AssignmentExpression { IsCoalescing: true, Target: not TupleLiteralExpression } assignment
                     when OperatorDecision.Coalescing(StoredType(assignment.Target), assigns: true) is { } descriptor:
                     context.Refuse(assignment, descriptor, [assignment.Target], DiagnosticSnapshot.Type(StoredType(assignment.Target)));
                     break;
@@ -149,7 +150,8 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(OperatorDecision.Binary(binary.OperatorKind, binary.Left.Type, binary.Right.Type, wellKnown, context.Model.TypeInterner) is not { } descriptor)
+        if(OperatorDecision.Binary(binary.OperatorKind, binary.Left.Type, binary.Right.Type, wellKnown, context.Model.TypeInterner,
+            OperatorAdmissibility.ConstantsOf(binary.Left, binary.Right)) is not { } descriptor)
         {
             return;
         }
@@ -162,6 +164,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
 
     private static void JudgeCompound(AnalysisContext context, CompoundAssignmentExpression compound)
     {
+        var write = SourceWrite.Of(compound);
         IMistType wellKnown(WellKnownType type)
         {
             return context.Model.TypesByFQN[type.FullyQualifiedName];
@@ -172,24 +175,25 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
         if(OperatorDecision.Tie(compound.AmbiguousOperators) is { } tie)
         {
             context.Refuse(
-                compound, tie, [compound.Target, compound.Value],
+                compound, tie, [write.Target, write.Operand],
                 OperatorDecision.Callee(compound.AmbiguousOperators, $"operator '{spelling}'"), OperatorDecision.Signatures(compound.AmbiguousOperators));
             return;
         }
 
         var descriptor = compound.IncrementForm == IncrementForm.None
-            ? OperatorDecision.Binary(compound.OperatorKind, compound.Target.Type, compound.Value.Type, wellKnown, context.Model.TypeInterner)
-            : OperatorDecision.Increment(compound.Target.Type, compound.OperatorKind, wellKnown);
+            ? OperatorDecision.Binary(compound.OperatorKind, write.Target.Type, write.Operand.Type, wellKnown, context.Model.TypeInterner,
+                OperatorAdmissibility.ConstantsOf(write.Target, write.Operand))
+            : OperatorDecision.Increment(write.Target.Type, compound.OperatorKind, wellKnown);
 
-        if(descriptor is null || context.HasFailure(compound.Target))
+        if(descriptor is null || context.HasFailure(write.Target))
         {
             return;
         }
 
         context.Refuse(
-            InvalidBitwiseOperand(compound.OperatorKind, compound.Target, compound.Value) ?? compound, descriptor, [],
-            Operands(descriptor, spelling, compound.Target.Type, compound.Value.Type,
-                OperatorDecision.Remedy(compound.OperatorKind, compound.Target.Type, compound.Value.Type, context.Model.TypeInterner)));
+            InvalidBitwiseOperand(compound.OperatorKind, write.Target, write.Operand) ?? compound, descriptor, [],
+            Operands(descriptor, spelling, write.Target.Type, write.Operand.Type,
+                OperatorDecision.Remedy(compound.OperatorKind, write.Target.Type, write.Operand.Type, context.Model.TypeInterner)));
     }
 
     private static Expression? InvalidBitwiseOperand(BinaryOperatorKind kind, Expression left, Expression right)

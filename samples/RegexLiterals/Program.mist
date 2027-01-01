@@ -23,6 +23,19 @@ namespace RegexLiterals;
 // Regex-refined string type: only matches valid email-like patterns
 type Email = string `^[^@]+@[^@]+\.[^@]+$`;
 
+type Word = string `[a-z]+`;
+
+public class Pattern
+{
+    public int Conversions;
+
+    public static implicit operator Regex(Pattern source)
+    {
+        source.Conversions++;
+        return `a+`;
+    }
+}
+
 public class Program
 {
     // Accepts a string parameter — used to demonstrate implicit regex→string conversion
@@ -194,6 +207,25 @@ public class Program
         var regexlit = `myregexlit`;
 
 
+        MatchPatterns();
         Console.WriteLine("Done!");
+    }
+
+    private static void MatchPatterns()
+    {
+        var digits = `\d+`;
+        Console.WriteLine($"digits={digits.Pattern}, search={digits.IsMatch("a12")}, full={digits.IsFullMatch("a12")}");
+        var line = "a\n";
+        var letter = "a";
+        bool multiline = line is `(?m)^a$`;
+        bool commented = letter is `(?x)a # end`;
+        var word = letter switch { Word name => name, _ => "failed" };
+        Console.WriteLine($"multiline={multiline}, commented={commented}, word={word}");
+
+        var source = new Pattern();
+        Regex? pattern = source;
+        int first = source.Conversions;
+        string? text = source;
+        Console.WriteLine($"optional regex={pattern}, text={text}, conversions={first}/{source.Conversions}");
     }
 }

@@ -1,5 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -38,8 +37,8 @@ public sealed class InheritedDropLifetimeTests
             _ => derived,
         };
 
-        Assert.Equal([(inherited, false)], PurityJudge.Drops(type, awaitable: false));
-        Assert.True(LocalLifetimes.IsTracked(type));
+        Assert.Equal([(inherited, false)], ReleaseCalls.Drops(CloneDerivation.Empty, type, awaitable: false));
+        Assert.True(LocalLifetimes.IsTracked(new FlowGraphs(), type));
     }
 
     [Theory]
@@ -51,9 +50,9 @@ public sealed class InheritedDropLifetimeTests
         var derived = (ConcreteType)f.Inheriting(isStruct, SubstructuralDiscipline.Relevant);
         var inherited = ((ConcreteType)derived.BaseType!).MethodsList[0];
 
-        Assert.Equal([(inherited, false)], PurityJudge.Drops(derived, awaitable: false));
-        Assert.True(LocalLifetimes.IsRelevant(derived));
-        Assert.Equal(isStruct, ReplacementLifetimes.TracksConstruction(derived));
+        Assert.Equal([(inherited, false)], ReleaseCalls.Drops(CloneDerivation.Empty, derived, awaitable: false));
+        Assert.True(LocalLifetimes.IsRelevant(new FlowGraphs(), derived));
+        Assert.Equal(isStruct, ReplacementLifetimes.TracksConstruction(new FlowGraphs(), derived));
     }
 
     [Theory]
@@ -64,8 +63,8 @@ public sealed class InheritedDropLifetimeTests
     {
         var derived = f.Inheriting(isStruct: false, discipline);
 
-        Assert.Empty(PurityJudge.Drops(derived, awaitable: false));
-        Assert.False(LocalLifetimes.IsTracked(derived) || LocalLifetimes.IsRelevant(derived) || LocalLifetimes.IsScoped(derived));
+        Assert.Empty(ReleaseCalls.Drops(CloneDerivation.Empty, derived, awaitable: false));
+        Assert.False(LocalLifetimes.IsTracked(new FlowGraphs(), derived) || LocalLifetimes.IsRelevant(new FlowGraphs(), derived) || LocalLifetimes.IsScoped(new FlowGraphs(), derived));
     }
 
     [Fact]
@@ -76,7 +75,7 @@ public sealed class InheritedDropLifetimeTests
         var own = new Method("Drop", f.Void, [], default) { DeclaringType = derived };
         derived.MethodsList.Add(own);
 
-        Assert.Equal([(own, false)], PurityJudge.Drops(derived, awaitable: false));
+        Assert.Equal([(own, false)], ReleaseCalls.Drops(CloneDerivation.Empty, derived, awaitable: false));
     }
 
     [Fact]
@@ -86,7 +85,7 @@ public sealed class InheritedDropLifetimeTests
         var first = Linear("First");
         first.BaseType = Linear("Second", first);
 
-        Assert.Empty(PurityJudge.Drops(first, awaitable: false));
+        Assert.Empty(ReleaseCalls.Drops(CloneDerivation.Empty, first, awaitable: false));
     }
 
     [Theory]
@@ -97,7 +96,7 @@ public sealed class InheritedDropLifetimeTests
     {
         var made = Made(f.Inheriting(isStruct));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(made)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(made)));
 
         Assert.True(plan.EndsAtStatement(made));
     }
@@ -113,7 +112,7 @@ public sealed class InheritedDropLifetimeTests
         var discarded = Made(type);
         var assignment = Assign(local, Made(type));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(discarded), Declare(local, Made(type)), Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(discarded), Declare(local, Made(type)), Run(assignment)));
 
         Assert.True(plan.EndsAtStatement(discarded));
         Assert.True(plan.Replaces(assignment, out _));
@@ -128,7 +127,7 @@ public sealed class InheritedDropLifetimeTests
         var local = f.Local("d", type);
         var assignment = Assign(local, Made(type));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, Made(type)), Run(f.Call(Taking(type), Ref(local))), Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(local, Made(type)), Run(f.Call(Taking(type), Ref(local))), Run(assignment)));
 
         Assert.False(plan.Replaces(assignment, out _));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(local));
@@ -142,27 +141,9 @@ public sealed class InheritedDropLifetimeTests
         var type = f.Inheriting(isStruct: true);
         var store = Store(new Field("F", type, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder }, Made(type));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(store)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(store)));
 
         Assert.True(plan.Replaces(store, out _));
-    }
-
-    [Fact]
-    [Trait("Tier", "2")]
-    public void AParameterStoredInAFieldIsNotReleasedByItsConstructorWhereItsDropIsInherited()
-    {
-        var type = f.Inheriting(isStruct: true);
-        var parameter = Owned("t", type);
-        var field = new Field("F", type, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
-        var constructor = new Constructor("Holder", f.Holder, [parameter], default)
-        {
-            DeclaringType = f.Holder,
-            Body = HandBuiltModel.Block(Run(Store(field, Ref(parameter)))),
-        };
-
-        var plan = LocalLifetimes.Plan(constructor.Body, constructor);
-
-        Assert.Empty(DropInsertion.ReleasedParameters(constructor, constructor.Body, plan));
     }
 
     [Fact]
@@ -174,7 +155,7 @@ public sealed class InheritedDropLifetimeTests
         var binding = f.Local("t", type, OwnershipKind.Owned);
         var assignment = Assign(binding, Made(type));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(
             Declare(source, Made(type)), new IfStatement(Moving(Ref(source), binding), HandBuiltModel.Block(Run(assignment)), null)));
 
         Assert.True(plan.Replaces(assignment, out var owner));
@@ -191,7 +172,7 @@ public sealed class InheritedDropLifetimeTests
         var binding = f.Local("f", type, OwnershipKind.Owned);
         var taken = Ref(binding);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(
             new IfStatement(Moving(made, binding), HandBuiltModel.Block(Run(f.Call(Taking(type), taken))), null)));
 
         var handoff = Assert.Single(plan.Handoffs);
@@ -213,7 +194,7 @@ public sealed class InheritedDropLifetimeTests
         var lent = shape == "whole" ? held : new SwitchExpression(HandBuiltModel.Node(), Made(type),
             [new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), type, binding) { MovesScrutinee = true }, null, held)], type);
 
-        Assert.Equal([held], LentValues.Of(f.Call(look, lent)).Select(found => found.Value));
+        Assert.Equal([held], LentValues.Of(new FlowGraphs(), f.Call(look, lent)).Select(found => found.Value));
     }
 
     [Theory]
@@ -227,9 +208,9 @@ public sealed class InheritedDropLifetimeTests
     {
         var type = Synthesizing(shape);
 
-        Assert.Empty(PurityJudge.Drops(type, awaitable: false));
-        Assert.Equal(followed, LocalLifetimes.IsRelevant(type));
-        Assert.False(LocalLifetimes.RunsKnownRelevantDrop(type));
+        Assert.Empty(ReleaseCalls.Drops(CloneDerivation.Empty, type, awaitable: false));
+        Assert.Equal(followed, LocalLifetimes.IsRelevant(new FlowGraphs(), type));
+        Assert.False(LocalLifetimes.RunsKnownRelevantDrop(new FlowGraphs(), type));
     }
 
     [Theory]
@@ -244,7 +225,7 @@ public sealed class InheritedDropLifetimeTests
         var local = f.Local("a", type);
         var assignment = Assign(local, f.Call(make));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(
             Run(discarded), Declare(local, f.Call(make)), Run(assignment), Run(f.Call(Taking(type), Ref(local)))));
 
         Assert.True(plan.EndsAtStatement(discarded));
@@ -289,8 +270,8 @@ public sealed class InheritedDropLifetimeTests
         var (parent, middle) = Hierarchy(shape == "affine base" ? SubstructuralDiscipline.Affine : SubstructuralDiscipline.Linear, drops: shape != "no subclass drops");
         IMistType type = shape switch { "middle" => middle, "optional" => f.Optional(parent), _ => parent };
 
-        Assert.Equal(followed, LocalLifetimes.IsTracked(type));
-        Assert.Empty(PurityJudge.Drops(type, awaitable: false));
+        Assert.Equal(followed, LocalLifetimes.IsTracked(new FlowGraphs(), type));
+        Assert.Empty(ReleaseCalls.Drops(CloneDerivation.Empty, type, awaitable: false));
     }
 
     [Theory]
@@ -305,7 +286,7 @@ public sealed class InheritedDropLifetimeTests
         var discarded = Made(type);
         var assignment = Assign(local, Made(type));
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(discarded), Declare(local, Made(type)), Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(discarded), Declare(local, Made(type)), Run(assignment)));
 
         Assert.True(plan.EndsAtStatement(discarded));
         Assert.True(plan.Replaces(assignment, out _));
@@ -336,7 +317,7 @@ public sealed class InheritedDropLifetimeTests
             _ => With(holder, f.Optional(f.Token)),
         };
 
-        Assert.Equal(followed, LocalLifetimes.IsTracked(type));
+        Assert.Equal(followed, LocalLifetimes.IsTracked(new FlowGraphs(), type));
     }
 
     [Theory]
@@ -349,7 +330,7 @@ public sealed class InheritedDropLifetimeTests
         var local = f.Local("box", type);
         var fill = new Method("Fill", f.Void, [Owned("box", type, tier)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, Made(type)), Run(f.Call(fill, Ref(local)))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(local, Made(type)), Run(f.Call(fill, Ref(local)))));
 
         Assert.Equal(release, plan.ReleaseOf(local).ToString());
     }

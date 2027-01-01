@@ -38,6 +38,35 @@ public sealed class ExchangeRefusalTests
         Assert.Empty(h.Built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(Take(HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(b)))));
     }
 
+    [Theory]
+    [InlineData("original", true)]
+    [InlineData("rebound", false)]
+    [InlineData("both", true)]
+    [InlineData("one", false)]
+    public void TakeRequiresDistinctStorageAtTheJoin(string binding, bool refused)
+    {
+        var first = new LocalVariable("first", h.Int);
+        var other = new LocalVariable("other", h.Int);
+        var alias = new LocalVariable("alias", h.Int) { IsRef = true };
+        var declaration = new LocalDeclarationStatement(alias, HandBuiltRefinements.Read(binding == "both" ? other : first));
+        RefRebindStatement bind(LocalVariable local)
+        {
+            return new RefRebindStatement(HandBuiltModel.Node(), HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(local));
+        }
+
+        Statement change = binding switch
+        {
+            "original" => HandBuiltModel.Block(),
+            "rebound" => bind(other),
+            _ => new IfStatement(HandBuiltRefinements.Local(h.Bool), HandBuiltModel.Block(bind(first)),
+                HandBuiltModel.Block(bind(binding == "both" ? first : other))),
+        };
+        var body = HandBuiltModel.Block(declaration, change, Take(HandBuiltRefinements.Read(first), HandBuiltRefinements.Read(alias)));
+        var findings = h.Built.Analyze(new ExchangeAnalyzer(), body);
+
+        Assert.Equal(refused ? ["MIST0519"] : Array.Empty<string>(), findings.Select(finding => finding.Number.Value));
+    }
+
     [Fact]
     public void SwappedOperandsOfDifferentTypesAreRefused()
     {

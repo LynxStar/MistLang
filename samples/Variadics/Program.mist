@@ -230,6 +230,10 @@ public class Program
         //        empty tuple, for a class and for a flattened struct alike.
         Console.WriteLine($"emptyPackChain={new Uncounted().Width} {new Unsized().Width}");
 
+        ParamsCalls.RunDemo();
+        PackSuffix.RunDemo();
+        PackValues.RunDemo();
+
         Console.WriteLine("=== Variadics Done ===");
     }
 

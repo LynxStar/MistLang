@@ -19,6 +19,30 @@ public sealed class StructuralContainmentOracleTests
     private readonly HandBuiltRefinements h = new();
 
     [Fact]
+    public void TupleContainment_AgreesWithEnumerationOverEveryBooleanPair()
+    {
+        var pair = new TupleType([h.Bool, h.Bool]);
+        var node = HandBuiltModel.Node();
+        (string Text, Pattern Pattern)[] parts =
+        [
+            ("_", Any(h.Bool)),
+            ("true", h.Compare(h.Bool, ComparisonKind.Equal, true)),
+            ("false", h.Compare(h.Bool, ComparisonKind.Equal, false)),
+        ];
+        var catalogue = new List<(string Text, Pattern Pattern)> { ("_", Any(pair)) };
+
+        foreach(var left in parts)
+        {
+            foreach(var right in parts)
+            {
+                catalogue.Add(($"({left.Text}, {right.Text})", new TuplePattern(node, [left.Pattern, right.Pattern], pair, null, null)));
+            }
+        }
+
+        AssertAgreement(pair, catalogue, [(false, false), (false, true), (true, false), (true, true)]);
+    }
+
+    [Fact]
     public void ListContainment_AgreesWithEnumerationOverEveryCataloguePair()
     {
         var numbers = h.Sequence();
@@ -95,6 +119,8 @@ public sealed class StructuralContainmentOracleTests
             ConjunctionPattern conjunction => conjunction.Operands.All(operand => Matches(operand, value)),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => Matches(operand, value)),
             ComparisonPattern { Bound: LiteralExpression { Value: int bound } } comparison => value is long number && Holds(comparison.Kind, number, bound),
+            ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: bool bit } } => value is bool actual && bit == actual,
+            TuplePattern { Elements: [var left, var right] } => value is (bool first, bool second) && Matches(left, first) && Matches(right, second),
             TypeTestPattern => value is not null,
             PropertyPattern property => value is Dictionary<object, long> members
                 && property.Subpatterns.All(subpattern => Matches(subpattern.Pattern, members[((PropertyResult)subpattern.Member).Property])),

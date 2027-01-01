@@ -133,7 +133,7 @@ public sealed class UserSliceBindingTests
         _ = DeclareIndexer(cuts, f.Int32, f.Int32);
         var indexer = BindingFragments.ProjectedSlice(cuts, count, f.Range, f.String, f.Int32);
 
-        var bound = f.Match(cuts, Patterns.Element(Patterns.Var("first")), Patterns.Slice(Patterns.Var("middle")), Patterns.Element(Patterns.Var("last")));
+        var bound = f.Match(cuts, "[var first, .. var middle, var last]");
 
         Assert.Empty(f.Errors());
         Assert.Same(indexer.ProjectedSlice, bound.Slice);
@@ -152,7 +152,7 @@ public sealed class UserSliceBindingTests
         _ = DeclareIndexer(spans, f.Int32, f.Int32);
         var ranged = DeclareIndexer(spans, f.Range, f.String);
 
-        var bound = f.Match(spans, Patterns.Element(Patterns.Var("first")), Patterns.Slice(Patterns.Var("rest")));
+        var bound = f.Match(spans, "[var first, .. var rest]");
 
         Assert.Empty(f.Errors());
         Assert.Equal(new CountedSlice(length, ranged, null), bound.Slice);
@@ -167,7 +167,7 @@ public sealed class UserSliceBindingTests
         _ = DeclareCount(rows, "Count", f.Int32);
         _ = DeclareIndexer(rows, f.Int32, f.Int32);
 
-        var bound = f.Match(rows, Patterns.Element(Patterns.Var("first")), Patterns.Slice(null));
+        var bound = f.Match(rows, "[var first, ..]");
 
         Assert.Empty(f.Errors());
         Assert.Null(bound.Slice);
@@ -182,7 +182,7 @@ public sealed class UserSliceBindingTests
         _ = DeclareIndexer(rows, f.Int32, f.Int32);
         _ = DeclareIndexer(rows, f.Range, f.String);
 
-        var bound = f.Match(rows, Patterns.Element(Patterns.Var("first")), Patterns.Slice(Patterns.Var("rest")));
+        var bound = f.Match(rows, "[var first, .. var rest]");
 
         Assert.Equal(["MIST0355", NotSliceable], f.Errors().Select(diagnostic => diagnostic.Number.Value));
         Assert.StartsWith("'Rows' cannot be sliced by a range.", f.Errors().Last().Message, StringComparison.Ordinal);
@@ -212,8 +212,8 @@ public sealed class UserSliceBindingTests
         }
 
         var bound = refusal == "two-slices"
-            ? f.Match(rows, Patterns.Slice(Patterns.Var("first")), Patterns.Slice(Patterns.Var("middle")), Patterns.Element(Patterns.Var("last")))
-            : f.Match(rows, Patterns.Element(Patterns.Var("first")), Patterns.Slice(Patterns.Var("middle")), Patterns.Element(Patterns.Var("last")));
+            ? f.Match(rows, "[.. var first, .. var middle, var last]")
+            : f.Match(rows, "[var first, .. var middle, var last]");
 
         Assert.Equal(id, Assert.Single(f.Errors()).Number.Value);
         Assert.True(bound.IsFailed);
@@ -312,54 +312,17 @@ public sealed class UserSliceBindingTests
         public Expression Slice(IMistType receiver)
         {
             _ = Fragments.Local("receiver", receiver);
-            var index = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-            index.Index = BindingFragments.Expression(BindingFragments.Identifier("window"));
-            return Fragments.Bind(BindingFragments.Identifier("receiver"), index);
+            return PostfixBinder.BindPostfix(ParsedSyntax.Postfix("receiver[window]"), Fragments.Binding, Fragments.Builder);
         }
 
-        public ListPattern Match(IMistType scrutinee, params ListPatternElementNode[] elements)
+        public ListPattern Match(IMistType scrutinee, string text)
         {
-            return Assert.IsType<ListPattern>(PatternBinder.Bind(Patterns.List(elements), scrutinee, Fragments.Binding, Fragments.Builder));
+            return Assert.IsType<ListPattern>(PatternBinder.Bind(ParsedSyntax.Parse(text, MistParser.WithPositions.ParsePattern), scrutinee, Fragments.Binding, Fragments.Builder));
         }
 
         public IEnumerable<Mist.Common.Diagnostics.Diagnostic> Errors()
         {
             return Fragments.Diagnostics.ToImmutableArray().Where(diagnostic => diagnostic.Severity == Mist.Common.Diagnostics.DiagnosticSeverity.Error);
-        }
-    }
-
-    private static class Patterns
-    {
-        public static PatternNode List(params ListPatternElementNode[] elements)
-        {
-            var list = BindingFragments.At<ListPatternPrimaryPatternNode>();
-            list.Elements = new ListPatternElementListNode { ListPatternElement = elements[0], ListPatternElements = [.. elements.Skip(1)] };
-            return Pattern(list);
-        }
-
-        public static ListPatternElementNode Element(PatternNode pattern)
-        {
-            return new PatternElementListPatternElementNode { Pattern = pattern };
-        }
-
-        public static ListPatternElementNode Slice(PatternNode? subpattern)
-        {
-            return new SliceElementListPatternElementNode { Subpattern = subpattern };
-        }
-
-        public static PatternNode Var(string name)
-        {
-            var primary = BindingFragments.At<VarPatternPrimaryPatternNode>();
-            primary.Name = BindingFragments.Token(name);
-            return Pattern(primary);
-        }
-
-        private static PatternNode Pattern(PrimaryPatternNode primary)
-        {
-            return new()
-            {
-                OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-            };
         }
     }
 }

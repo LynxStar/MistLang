@@ -1,43 +1,43 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Narrow(int x)
     {
-        if (x >= 18)
+        if ((x >= 18))
         {
             int narrowed = x;
-            System.Console.WriteLine(System.FormattableString.Invariant($"Narrowed to AdultAge: {narrowed}"));
+            Console.WriteLine(("Narrowed to AdultAge: " + MistText.Format(narrowed)));
         }
     }
-
     public static void Validate(int userInput)
     {
+        int validAge = default(int);
         {
-            if (userInput is int and >= 21 and var validAge)
+            int t1 = userInput;
+            bool t3;
+            if ((t1 >= 21))
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Valid drinking age: {validAge}"));
+                validAge = t1;
+                t3 = true;
+            }
+            else
+            {
+                t3 = false;
+            }
+            if (t3)
+            {
+                Console.WriteLine(("Valid drinking age: " + MistText.Format(validAge)));
             }
         }
     }
-
     public static void Main(string[] args)
     {
-        Narrow(25);
-        Validate(21);
-        int age = 30;
+        Program.Narrow(25);
+        Program.Validate(21);
+        int age = ((int)30);
         int baseValue = age;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Widened to int: {baseValue}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        Console.WriteLine(("Widened to int: " + MistText.Format(baseValue)));
     }
 }

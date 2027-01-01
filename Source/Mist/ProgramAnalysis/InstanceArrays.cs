@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -69,7 +70,7 @@ internal sealed class InstanceArrays
 
     public bool ExchangesOwnElements(object node)
     {
-        return node is SwapExpression { Left: IndexExpression { Indexer: null } left, Right: IndexExpression { Indexer: null } right }
+        return SourceWrite.Exchanges(node) is [{ Target: IndexExpression { Indexer: null } left }, { Target: IndexExpression { Indexer: null } right }]
             && ThisField(OriginSurvey.Unwrapped(left.Receiver)) is { } a && ThisField(OriginSurvey.Unwrapped(right.Receiver)) is { } b
             && ReferenceEquals(Declaration(a), Declaration(b)) && Controls(a);
     }
@@ -129,7 +130,7 @@ internal sealed class InstanceArrays
             case Expression expression when ArrayName(expression) is { } name:
                 UseReference(name, site);
                 break;
-            case AssignmentExpression assignment when FieldOf(assignment.Target) is { } field:
+            case AssignmentExpression when SourceWrite.Assignment(node) is { } assignment && FieldOf(assignment.Target) is { } field:
                 Store(field, assignment.Value, assignment.Target);
                 break;
             case ObjectInitializerAssignment { Member: FieldResult { Field: var field } } entry:
@@ -185,10 +186,10 @@ internal sealed class InstanceArrays
 
     private static object? ArrayName(Expression expression)
     {
-        return expression switch
+        return SourcePlace.Of(expression) switch
         {
-            _ when FieldOf(expression) is { } field && PrivateArray(field) => Declaration(field),
-            LocalReferenceExpression { Local: { IsRef: false } local } when IsArray(local.Type) => (object?)local.Parameter ?? local,
+            { Field: { } field } when PrivateArray(field) => Declaration(field),
+            { Local: { IsRef: false } local } when IsArray(local.Type) => (object?)local.Parameter ?? local,
             _ => null,
         };
     }
@@ -205,12 +206,7 @@ internal sealed class InstanceArrays
 
     private static Field? FieldOf(Expression expression)
     {
-        return expression switch
-        {
-            FieldReferenceExpression reference => reference.Field,
-            MemberAccessExpression { Member: FieldResult result } => result.Field,
-            _ => null,
-        };
+        return SourcePlace.Of(expression).Field;
     }
 
     private static bool Fresh(Expression value)
@@ -228,7 +224,7 @@ internal sealed class InstanceArrays
 
     private static Field? ThisField(Expression expression)
     {
-        return expression is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression } ? FieldOf(expression) : null;
+        return SourcePlace.Of(expression).OwnMember as Field;
     }
 
     // Follow references available only through checked bodies and private slots. An observer may read the array but must never write or expose it.
@@ -237,11 +233,11 @@ internal sealed class InstanceArrays
         return node switch
         {
             ExpressionStatement => Use.Discard,
-            AssignmentExpression assignment when use == Use.Discard && ReferenceEquals(child, assignment.Target) => Use.Store,
-            AssignmentExpression assignment when use == Use.Discard && Grows(assignment.Target, assignment.Value) => Use.Growth,
-            CompoundAssignmentExpression compound when ReferenceEquals(child, compound.Target) || ReferenceEquals(child, compound.TargetRead) => Use.Mutate,
+            _ when use == Use.Discard && ReferenceEquals(child, SourceWrite.Assignment(node)?.Target) => Use.Store,
+            _ when use == Use.Discard && SourceWrite.Assignment(node) is { } assignment && Grows(assignment.Target, assignment.Value) => Use.Growth,
+            _ when SourceWrite.Update(node) is { Kind: WriteKind.Compound } compound && (ReferenceEquals(child, compound.Target) || ReferenceEquals(child, compound.OldRead)) => Use.Mutate,
             SwapExpression or ReplaceExpression when child is Expression place && ArrayName(place) is null
-                && Exchanges.Written(node).Any(target => ReferenceEquals(child, target)) => Use.Mutate,
+                && SourceWrite.Exchanged(node).Any(target => ReferenceEquals(child, target)) => Use.Mutate,
             ImplicitConversionExpression { Operator: null } => use,
             InvocationExpression call when use == Use.Growth && BorrowedElements.IsRelocation(call.Method)
                 && call.Arguments is [var source] && ReferenceEquals(child, source) => Use.Read,
@@ -260,7 +256,7 @@ internal sealed class InstanceArrays
         {
             LocalDeclarationStatement { Local: { IsRef: false, Parameter: null } local } declaration
                 when ReferenceEquals(child, declaration.Initializer) && IsArray(local.Type) => local,
-            AssignmentExpression assignment when use == Use.Discard && ReferenceEquals(child, assignment.Value) => ArrayName(assignment.Target),
+            _ when use == Use.Discard && SourceWrite.Assignment(node) is { } assignment && ReferenceEquals(child, assignment.Value) => ArrayName(assignment.Target),
             InvocationExpression { Method.Modifiers.IsStatic: true } call => ParameterAt(call.Method, call.Arguments, child),
             NewExpression creation => ParameterAt(creation.Constructor, creation.Arguments, child),
             _ => null,
@@ -275,10 +271,10 @@ internal sealed class InstanceArrays
             return null;
         }
 
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, declaration.ParametersList))
         {
-            if(ReferenceEquals(arguments[i], child) && declaration.ParametersList[i] is { IsFlattened: false } parameter
-                && !LendingConvention.PassesLocation(parameter) && IsArray(parameter.Type))
+            if(ReferenceEquals(input.Source, child) && input.Formal is { IsFlattened: false } parameter
+                && !input.PassesLocation && IsArray(parameter.Type))
             {
                 return parameter;
             }
@@ -302,7 +298,7 @@ internal sealed class InstanceArrays
             FunctionReferenceExpression { Receiver: { } receiver } => ReferenceEquals(receiver, child) && OwnedTypes.IsValueHolder(receiver.Type),
             MethodGroupExpression { Receiver: { } receiver } => ReferenceEquals(receiver, child) && OwnedTypes.IsValueHolder(receiver.Type),
             IndexExpression { Indexer: { } indexer } index => ReferenceEquals(index.Receiver, child)
-                ? indexer.Modifiers.IsRef || OwnedTypes.IsValueHolder(index.Receiver.Type) : Lent([index.Index], indexer.ParametersList, child),
+                ? indexer.Modifiers.IsRef || OwnedTypes.IsValueHolder(index.Receiver.Type) : Lent(index.Arguments, indexer.ParametersList, child),
             ForEachStatement { Variable.IsRef: true } loop => ReferenceEquals(child, loop.Collection),
             _ => false,
         };
@@ -310,9 +306,9 @@ internal sealed class InstanceArrays
 
     private static bool Lent(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, object child)
     {
-        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            if(ReferenceEquals(arguments[i], child) && LendingConvention.PassesLocation(parameters[i]))
+            if(ReferenceEquals(input.Source, child) && input.PassesLocation)
             {
                 return true;
             }

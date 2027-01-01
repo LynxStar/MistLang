@@ -1,0 +1,59 @@
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.PurityAssertions;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "2")]
+public sealed class StoredAliasOwnershipTests
+{
+    private const string StoresUnowned = "MIST0141";
+    private const string Writes = "MIST0137";
+
+    private readonly PurityFragments fragments = new();
+
+    [Fact]
+    public void LocalReadonlyObjectInitializerStoresUnownedIntoOwnedField()
+    {
+        Refused(fragments.LocalReadonlyObjectInitializer(fromThis: false), StoresUnowned, "'ext'");
+    }
+
+    [Fact]
+    public void PurityAdmitsAnInitializerStoreOfAValueTheScopeOwns()
+    {
+        Assert.Empty(fragments.LocalReadonlyObjectInitializer(fromThis: true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WriteThroughARefLocalOrARefReturnIntoAnOwnedSlotSkipsTheStoreRule(bool throughCall)
+    {
+        Refused(fragments.WriteThroughARefIntoAnOwnedSlot(throughCall), StoresUnowned, "'ext'");
+    }
+
+    [Fact]
+    public void ARefLocalCannotAliasAnOwnedFieldInAnUnmarkedScope()
+    {
+        Refused(fragments.RefLocalAliasingAnOwnedField(), "MIST0614", "Held");
+    }
+
+    [Theory]
+    [InlineData(false, "MIST0486", "non-owning field 'Plain'")]
+    [InlineData(true, "MIST0227", "'o'")]
+    public void OwnedBindingStorageReportsTheInvalidStoreOrLaterUse(bool intoTuple, string diagnostic, string member)
+    {
+        Refused(fragments.OwnedBindingStoredThenMoved(intoTuple), diagnostic, member);
+    }
+
+    [Fact]
+    public void DeconstructionIntoAFreshLocalAliasesAnExternalArgument()
+    {
+        Refused(fragments.Deconstruction(PurityFragments.DeconstructionSite.FreshLocal), Writes, "field 'N'");
+    }
+
+    [Fact]
+    public void PureMethodWritesAFrozenInputThroughADeconstructionTarget()
+    {
+        Refused(fragments.Deconstruction(PurityFragments.DeconstructionSite.FrozenField), Writes, "field 'N'");
+    }
+}

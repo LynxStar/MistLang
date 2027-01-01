@@ -2,8 +2,6 @@ namespace Mist.ProgramAnalysis.Ownership;
 
 internal readonly record struct ArraySlot(Int128 Index);
 
-internal sealed record SlotChange(Place Array, Int128? Index, object At, Place? Binding = null, bool Swap = false, Int128? Other = null);
-
 internal sealed partial class OwnershipState
 {
     public OwnershipState ForgetSlots(Place array)
@@ -14,45 +12,49 @@ internal sealed partial class OwnershipState
     public bool TryChangeSlots(SlotChange change, out OwnershipState state)
     {
         state = this;
-        if(change.Index is not { } index || (change.Swap && change.Other is null))
+        var proof = change.Slot;
+        if(change is SwapSlots swap)
         {
-            if(change.Binding is not null)
+            state = proof.Number is { } left && swap.Other.Number is { } right
+                ? RewriteSlots(proof.Array, current => current == left ? right : current == right ? left : current)
+                : ForgetSlots(proof.Array);
+            return true;
+        }
+
+        var replacement = (ReplaceSlot)change;
+        if(proof.Number is not { } index)
+        {
+            if(replacement.Binding is not null)
             {
                 return false;
             }
 
-            state = ForgetSlots(change.Array);
+            state = ForgetSlots(proof.Array);
             return true;
         }
 
-        if(change.Swap && change.Other is { } other)
-        {
-            state = RewriteSlots(change.Array, current => current == index ? other : current == other ? index : current);
-            return true;
-        }
-
-        var slot = change.Array.Field(new ArraySlot(index));
+        var slot = proof.Holder;
         var previous = Grants.Where(grant => grant.Until is RetainedBy held && held.Holder == slot).ToArray();
         if(previous.Length == 0)
         {
-            return change.Binding is null;
+            return replacement.Binding is null;
         }
 
         var lender = previous[0].Lender;
         if(!Carried.Contains((slot, lender)) || !previous.All(grant => grant.Tier == Holder.Borrowed && grant.Lender == lender))
         {
-            if(change.Binding is not null)
+            if(replacement.Binding is not null)
             {
                 return false;
             }
 
-            state = RewriteSlots(change.Array, current => current == index ? null : current);
+            state = RewriteSlots(proof.Array, current => current == index ? null : current);
             return true;
         }
 
         var remaining = Grants.Except(previous);
         var carried = Carried.Remove((slot, lender));
-        if(change.Binding is { } binding)
+        if(replacement.Binding is { } binding)
         {
             remaining = remaining.Union(previous.Select(grant => grant with { Until = binding.Root }));
             carried = carried.Add((binding, lender));

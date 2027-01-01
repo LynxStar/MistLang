@@ -1,11 +1,9 @@
-using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using static Mist.Tests.Helpers.FlagsFragments;
 
 namespace Mist.Tests.Semantics;
 
@@ -69,18 +67,11 @@ public sealed class FlagsConstructionTests
     [InlineData(true)]
     public void ALambdaResultAndATupleElementAreCombinations(bool tuple)
     {
-        var pair = new TupleLiteralExpressionPrimaryNode
-        {
-            First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = Literal(Local("read")) },
-            Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = Local("number") },
-        };
         Constrain([tuple
             ? f.Built.Interner.GetOrCreateTupleType([f.Access, f.Integer])
             : f.Built.Interner.GetOrCreateFunctionType([f.Integer], f.Access, false)]);
 
-        var creation = Built(tuple
-            ? BindingFragments.Expression(pair)
-            : new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Literal(Local("read"))) });
+        var creation = Built(tuple ? "([read], number)" : "x => [read]");
 
         Assert.Contains(BodyParts(creation), part => part is FlagsLiteralExpression);
         Assert.Empty(f.Errors);
@@ -91,7 +82,7 @@ public sealed class FlagsConstructionTests
     {
         Constrain([f.Access, f.Text], [f.Access, f.Integer]);
 
-        var creation = Built(Literal(Local("read")), Local("number"));
+        var creation = Built("[read]", "number");
 
         Assert.Equal([f.Access, f.Integer], creation.ParameterTypes!);
         _ = Assert.IsType<FlagsLiteralExpression>(creation.Arguments[0]);
@@ -102,9 +93,8 @@ public sealed class FlagsConstructionTests
     public void AVoidOnlyCSharpCanPlaceStandsBesideACombination()
     {
         Constrain([f.Access, f.Optional(f.Text)], [f.Access, f.Integer]);
-        var nothing = new TypeLiteralExpressionPrimaryNode { TypeRef = new TypeReferenceNode { First = new VoidSingleTypeRefSingleTypeRefNode() } };
 
-        var creation = Built(Literal(Local("read")), BindingFragments.Expression(nothing));
+        var creation = Built("[read]", "void");
 
         _ = Assert.IsType<FlagsLiteralExpression>(creation.Arguments[0]);
         Assert.Empty(f.Errors);
@@ -115,7 +105,7 @@ public sealed class FlagsConstructionTests
     {
         Constrain([f.Access], [f.Share]);
 
-        _ = Assert.IsType<ErrorExpression>(Construct(Literal()));
+        _ = Assert.IsType<ErrorExpression>(Construct("[]"));
 
         Assert.Equal(["MIST0386"], f.Errors);
     }
@@ -125,7 +115,7 @@ public sealed class FlagsConstructionTests
     {
         Constrain([f.Access]);
 
-        var literal = Assert.IsType<FlagsLiteralExpression>(Assert.Single(Built(Literal(Local("read"), Local("shared"))).Arguments));
+        var literal = Assert.IsType<FlagsLiteralExpression>(Assert.Single(Built("[read, shared]").Arguments));
 
         Assert.Equal([f.Access, f.Share], literal.Elements.Select(element => element.Type));
     }
@@ -141,25 +131,25 @@ public sealed class FlagsConstructionTests
 
         _ = Construct(form switch
         {
-            "array variable" => Local("many"),
-            "empty for an array" => Literal(),
-            _ => Literal(Local("number")),
+            "array variable" => "many",
+            "empty for an array" => "[]",
+            _ => "[number]",
         });
 
         Assert.Equal([error], f.Errors);
     }
 
-    private static ExpressionNode Written(string form)
+    private static string Written(string form)
     {
         return form switch
         {
-            "empty" => Literal(),
-            "one" => Literal(Local("read")),
-            "parenthesized" => Parenthesized(Literal(Local("read"))),
-            "nested" => Literal(Literal(Local("read")), Local("write")),
-            "switch" => Selection(Literal(Local("read")), Literal(Local("write"), Local("read"))),
-            "switch with an empty arm" => Selection(Literal(Local("read")), Literal()),
-            _ => Selection(Local("write"), Literal(Local("read"))),
+            "empty" => "[]",
+            "one" => "[read]",
+            "parenthesized" => "([read])",
+            "nested" => "[[read], write]",
+            "switch" => "number switch { _ => [read], _ => [write, read] }",
+            "switch with an empty arm" => "number switch { _ => [read], _ => [] }",
+            _ => "number switch { _ => write, _ => [read] }",
         };
     }
 
@@ -173,16 +163,14 @@ public sealed class FlagsConstructionTests
         parameter.ConstraintsList.AddRange(signatures.Select(signature => new ConstructorConstraint(signature)));
     }
 
-    private NewExpression Built(params ExpressionNode[] arguments)
+    private NewExpression Built(params string[] arguments)
     {
         return Assert.IsType<NewExpression>(Construct(arguments));
     }
 
-    private Expression Construct(params ExpressionNode[] arguments)
+    private Expression Construct(params string[] arguments)
     {
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>(40);
-        creation.Type = BindingFragments.Name("T");
-        creation.Arguments = BindingFragments.Arguments(arguments);
-        return f.Fragments.Bind(creation);
+        var syntax = ParsedSyntax.Postfix($"new T({string.Join(", ", arguments)})");
+        return f.Fragments.Bind(syntax.Target);
     }
 }

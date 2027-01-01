@@ -1,8 +1,15 @@
-using Standard;
-
-static string DescribeVoid(Void v)
+#nullable enable annotations
+using Console = System.Console;
+public static class __MistEntry
 {
-    return "received void";
+    public static int Main(string[] args)
+    {
+        string DescribeVoid(System.ValueTuple v)
+        {
+            return "received void";
+        }
+        string desc = DescribeVoid(default(System.ValueTuple));
+        Console.WriteLine(("DescribeVoid: " + desc));
+        return 0;
+    }
 }
-string desc = DescribeVoid(Void.Instance);
-System.Console.WriteLine($"DescribeVoid: {desc}");

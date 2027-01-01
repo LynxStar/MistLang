@@ -1,51 +1,40 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class UniqueHandle
 {
     private int Id;
     private int RefCount;
-
     public UniqueHandle(int id)
     {
-        this.Id = default(int);
-        this.RefCount = default(int);
         this.Id = id;
         this.RefCount = 1;
     }
-
     public int GetId()
     {
         return this.Id;
     }
-
     public void Touch()
     {
-        this.RefCount = this.RefCount + 1;
+        int t2 = (this.RefCount + 1);
+        this.RefCount = t2;
     }
-
     public string Describe()
     {
-        return System.FormattableString.Invariant($"UniqueHandle(Id={this.Id}, RefCount={this.RefCount})");
+        string t2 = MistText.Format(this.Id);
+        string t4 = MistText.Format(this.RefCount);
+        return (((("UniqueHandle(Id=" + t2) + ", RefCount=") + t4) + ")");
     }
 }
 
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippet;
 public class OwnedTypeDemo
 {
     public static void Run()
     {
         UniqueHandle h = new UniqueHandle(42);
         h.Touch();
-        System.Console.WriteLine($"handle={h.Describe()}");
-    }
-
-    public OwnedTypeDemo()
-    {
-    }
-
-    public static OwnedTypeDemo __CreateDefault()
-    {
-        return new OwnedTypeDemo();
+        Console.WriteLine(("handle=" + h.Describe()));
     }
 }

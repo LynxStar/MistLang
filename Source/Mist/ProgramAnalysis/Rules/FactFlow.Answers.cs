@@ -45,7 +45,7 @@ internal sealed partial class FactFlow
         var opens = first.Kind == (first.Node is IsPatternExpression ? FlowStepKind.Run : FlowStepKind.Evaluate);
         foreach(var answer in (opens ? answers.GetValueOrDefault(first.Node) : null) ?? [])
         {
-            state = state with { Bindings = state.Bindings.Set(answer, new Value(answer.Type, RefinementFindings.Display(answer), answer.Node)) };
+            state = state with { Bindings = state.Bindings.Set(answer, flowGraphs.FactValues.Create(answer.Type, RefinementFindings.Display(answer), answer.Node)) };
         }
 
         return state;

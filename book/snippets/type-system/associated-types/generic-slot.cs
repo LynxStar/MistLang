@@ -1,13 +1,19 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-internal interface ITransform<TIn, TOut>
+internal interface IIntMapper : IMapper_Of_Int32
 {
-    TOut Transform(TIn input);
+    public ITransform_Of_Int32_And_String Formatter();
 }
 
-internal interface IMapper<TIn>
+#nullable enable annotations
+namespace Snippet;
+internal interface IMapper_Of_Int32
 {
-    ITransform<TIn, TOut> GetMapper<TOut>();
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal interface ITransform_Of_Int32_And_String
+{
+    public string Transform(int arg0);
 }

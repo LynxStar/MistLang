@@ -1,42 +1,125 @@
-// Tier 3: reference contracts preserve the declared storage refinement for both reading and writing.
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
 public sealed class RefinedReferenceContractDecisionTests
 {
-    private const string Types = """
-        type Positive = int > 0;
-        type NonNegative = int >= 0;
-        type Strong = int >= 2;
-        """;
+    private readonly HandBuiltRefinements h = new();
 
     [Theory]
-    [InlineData("public abstract IFactory { ref Positive Make(); } public class Factory : IFactory { private Positive held = 1; public ref Positive Make() { return ref held; } }")]
-    [InlineData("public abstract IFactory<T> { ref T Make(); } public class Base<T> { protected T held; public Base(T value) { held = value; } public ref T Make() { return ref held; } } public class Factory : Base<Positive>, IFactory<Positive> { public Factory() : base(1) { } }")]
-    [InlineData("public abstract IWriter { void Fill(ref Positive value); } public class Writer : IWriter { public void Fill(ref Positive value) { value = 1; } }")]
-    [InlineData("public abstract IWriter<T> { void Fill(ref T value); } public class Base<T> { public void Fill(ref T value) { } } public class Writer : Base<Positive>, IWriter<Positive> { }")]
-    public void AReferenceContractWithTheSameDeclaredRefinement_IsAdmitted(string declarations)
+    [Trait("Tier", "1")]
+    [InlineData(true, "positive", null)]
+    [InlineData(false, "positive", null)]
+    [InlineData(true, "nonnegative", "MIST0284")]
+    [InlineData(true, "plain", "MIST0284")]
+    [InlineData(false, "strong", "MIST0283")]
+    [InlineData(false, "nonnegative", "MIST0283")]
+    public void AReferenceContractRequiresEquivalentStorage(bool returns, string implementation, string? expected)
     {
-        Assert.Empty(RefinedReturnContractDecisionTests.Analyse(Types + declarations));
+        var promised = Type("positive");
+        var implemented = Type(implementation);
+        var finding = returns
+            ? RefinementContracts.ReturnFinding(implemented, promised, byReference: true)
+            : RefinementContracts.ParameterFinding(promised, implemented, byReference: true);
+
+        Assert.Equal(expected, finding?.Number.Value);
     }
 
     [Theory]
-    [InlineData("public abstract IFactory { ref Positive Make(); } public class Factory : IFactory { private Strong held = 2; public ref Strong Make() { return ref held; } }")]
-    [InlineData("public abstract IFactory { ref Positive Make(); } public class Factory : IFactory { private NonNegative held = 0; public ref NonNegative Make() { return ref held; } }")]
-    [InlineData("public abstract IFactory { ref Positive Make(); } public class Factory : IFactory { private int held = 1; public ref int Make() { return ref held; } }")]
-    [InlineData("public abstract IFactory<T> { ref T Make(); } public class Base<T> { protected T held; public Base(T value) { held = value; } public ref T Make() { return ref held; } } public class Factory : Base<Strong>, IFactory<Positive> { public Factory() : base(2) { } }")]
-    public void AReferenceReturnWithADifferentStorageRefinement_IsRefused(string declarations)
+    [Trait("Tier", "2")]
+    [InlineData(true, "positive", null)]
+    [InlineData(false, "positive", null)]
+    [InlineData(true, "strong", "MIST0284")]
+    [InlineData(false, "nonnegative", "MIST0283")]
+    public void AReferenceContractReadsTheStorageTypeOfTheClosedInheritedMember(bool returns, string implementation, string? expected)
     {
-        Assert.Equal("MIST0284", Assert.Single(RefinedReturnContractDecisionTests.Analyse(Types + declarations)).Number.Value);
+        var fragment = new DeclarationFragments();
+        var contract = fragment.Abstract(returns ? "IFactory<>" : "IWriter<>");
+        var parent = fragment.Class("Base<>");
+        var child = fragment.Class(returns ? "Factory" : "Writer");
+        var promised = Type("positive");
+        var implemented = Type(implementation);
+        var interner = fragment.Built.Interner;
+        var promise = Parameter(contract);
+        var actual = Parameter(parent);
+        child.BaseAbstractTypes.Add(interner.GetOrCreateConstructedType(contract, [promised]));
+        child.BaseType = interner.GetOrCreateConstructedType(parent, [implemented]);
+        var slot = new Field("held", actual, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Protected })
+        {
+            DeclaringType = parent,
+        };
+        var body = returns
+            ? HandBuiltModel.Block(new ReturnStatement(new FieldReferenceExpression(HandBuiltModel.Node(), slot), actual, isRef: true))
+            : HandBuiltModel.Block();
+        if(returns)
+        {
+            parent.FieldsList.Add(slot);
+        }
+
+        void add(MemberType owner, IMistType type)
+        {
+            var modifiers = DeclarationFragments.Public with { IsRef = returns };
+            var name = returns ? "Make" : "Fill";
+            var method = new Method(name, returns ? type : h.Built.Type("Void"),
+                returns ? [] : [new Parameter("value", type, new ParameterModifier { IsRef = true, Direction = ByRefDirection.Ref })],
+                modifiers)
+            {
+                DeclaringType = owner,
+                Scope = new MethodScope(owner.Scope),
+                DeclarationNode = HandBuiltModel.Node(37),
+                Body = owner == parent ? body : null,
+            };
+            owner.MethodsList.Add(method);
+        }
+
+        add(contract, promise);
+        add(parent, actual);
+        var analyzer = new RefinementAnalyzer();
+        var diagnostics = new DiagnosticBag();
+        var context = fragment.Built.Context(analyzer, diagnostics, types: fragment.Types);
+
+        RefinementContracts.Judge(context, child, new LiftedReturns(new FlowGraphs()));
+
+        if(expected is null)
+        {
+            Assert.Empty(diagnostics.ToImmutableArray());
+        }
+        else
+        {
+            var finding = Assert.Single(diagnostics.ToImmutableArray());
+            Assert.Equal(expected, finding.Number.Value);
+            Assert.Equal(child.DeclarationNode!.Span.Start, Assert.IsType<SourceRange>(finding.Location).Offset);
+        }
     }
 
-    [Theory]
-    [InlineData("public abstract IWriter { void Fill(ref Positive value); } public class Writer : IWriter { public void Fill(ref Strong value) { value = 2; } }")]
-    [InlineData("public abstract IWriter { void Fill(ref Positive value); } public class Writer : IWriter { public void Fill(ref NonNegative value) { value = 0; } }")]
-    [InlineData("public abstract IWriter { void Fill(ref Positive value); } public class Writer : IWriter { public void Fill(ref int value) { value = -1; } }")]
-    [InlineData("public abstract IWriter<T> { void Fill(ref T value); } public class Base<T> { public void Fill(ref T value) { } } public class Writer : Base<NonNegative>, IWriter<Positive> { }")]
-    public void AReferenceParameterWithADifferentStorageRefinement_IsRefused(string declarations)
+    private static TypeParameter Parameter(MemberType owner)
     {
-        Assert.Equal("MIST0283", Assert.Single(RefinedReturnContractDecisionTests.Analyse(Types + declarations)).Number.Value);
+        var parameter = new TypeParameter("T", 0, owner.Scope, owner);
+        owner.TypeParametersList.Add(parameter);
+        return parameter;
+    }
+
+    private IMistType Type(string name)
+    {
+        return name switch
+        {
+            "plain" => h.Int,
+            "positive" => h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Positive"),
+            "nonnegative" => h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0L, "NonNegative"),
+            "strong" => h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 2L, "Strong"),
+            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+        };
     }
 }

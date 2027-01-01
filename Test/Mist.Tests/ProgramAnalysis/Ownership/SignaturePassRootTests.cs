@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -49,7 +50,7 @@ public sealed class SignaturePassRootTests
             new(argument, box, MistAssembly.Synthetic, chaining),
         ];
 
-        var pass = SignaturePass.Solve(new AnalysisScope([box], roots, [], []), u.F.Model.Interner, s.Clones(), _ => default);
+        var pass = SignaturePass.Solve(new FlowGraphs(), new AnalysisScope([box], roots, [], []), u.F.Model.Interner, s.Clones(), _ => default);
 
         Assert.Equal([s.Fetch.Body!, made.Body, chaining.Body], pass.Final.Select(body => body.Root));
         Assert.Same(MemberSignature.Nothing, pass.Signatures.OfRoot(argument));

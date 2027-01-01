@@ -14,3 +14,6 @@ public struct FixedSlot<Capacity:PositiveInt>
 {
     public int GetCapacity() { return Capacity; }
 }
+
+Console.WriteLine(new SizedCollection<3>().GetCount());
+Console.WriteLine(new FixedSlot<1>().GetCapacity());

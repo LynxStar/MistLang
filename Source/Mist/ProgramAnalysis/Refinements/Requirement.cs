@@ -171,12 +171,7 @@ internal sealed record Requirement(Admitted Values, ImmutableArray<SymbolicBound
 
     public static IMistType Unrefined(IMistType type)
     {
-        return type switch
-        {
-            RefinedType refined => Unrefined(refined.BaseType),
-            TypeAlias { AliasedType: { } aliased } => Unrefined(aliased),
-            _ => type,
-        };
+        return UnionMembers.Unwrapped(type);
     }
 
     public static bool IsIntegral(IMistType type)
@@ -189,12 +184,13 @@ internal sealed record Requirement(Admitted Values, ImmutableArray<SymbolicBound
                 || name == WellKnownTypes.Char.FullyQualifiedName);
     }
 
-    public static bool IsUnreadable(IMistType type)
+    public long? Violating(Expression? value, Admitted known)
     {
-        return Refined(type) is not null && Stated(type) && OfType(type) is null;
+        var only = (value is null ? null : Constant(value)) ?? Lengths.Exact(known);
+        return only is { } constant && !Values.Contains(constant) ? constant : null;
     }
 
-    private static bool Stated(IMistType type)
+    public static bool Stated(IMistType type)
     {
         return Refined(type) is not RefinedType refined
             || (refined.Predicate is not null && !Comparability.IsRefused(refined) && Stated(refined.BaseType));

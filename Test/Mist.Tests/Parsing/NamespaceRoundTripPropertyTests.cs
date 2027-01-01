@@ -7,24 +7,14 @@ using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.Parsing;
-using Mist.Parsing.Contracts;
 using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class NamespaceRoundTripPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
-    private static ParseResult ParseSource(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        return Parser.Parse(tokens, bag);
-    }
-
     [Property(Arbitrary = new[] { typeof(MistMultiNamespaceGenerator) }, MaxTest = 100)]
     public Property MultiNamespaceSource_RoundTripsThrough_PrintParsePrint(
         MultiNamespaceSource input)
@@ -41,7 +31,7 @@ public class NamespaceRoundTripPropertyTests
 
     private static Property RoundTripProperty(string source)
     {
-        var result1 = ParseSource(source);
+        var result1 = ParsedSyntax.ParseFile(source, "test.mist").Result;
 
         var errors1 = result1.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -63,7 +53,7 @@ public class NamespaceRoundTripPropertyTests
             return true.ToProperty().Label("Skipped: empty source");
         }
 
-        var result2 = ParseSource(printed1);
+        var result2 = ParsedSyntax.ParseFile(printed1, "test.mist").Result;
 
         var errors2 = result2.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -86,38 +76,14 @@ public class NamespaceRoundTripPropertyTests
             .Label($"Mismatch.\nPrinted1:\n{printed1}\nPrinted2:\n{printed2}");
     }
 
-    [Fact]
-    public void FileScopedNamespace_RoundTrips()
+    [Theory]
+    [InlineData("namespace MyApp.Models;\nclass Player {\n}\n")]
+    [InlineData("namespace MyApp {\n    class Player {\n    }\n}\n")]
+    [InlineData("namespace First;\nclass A {\n}\n\nnamespace Second {\n    class B {\n    }\n}\n")]
+    [InlineData("using System;\n\nnamespace MyApp;\nclass Program {\n}\n")]
+    [InlineData("class A {\n}\nclass B {\n}\n")]
+    public void NamespaceAndTopLevelSyntax_RoundTrips(string source)
     {
-        var source = "namespace MyApp.Models;\nclass Player {\n}\n";
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void BlockNamespace_RoundTrips()
-    {
-        var source = "namespace MyApp {\n    class Player {\n    }\n}\n";
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void MultipleNamespaces_RoundTrip()
-    {
-        var source = "namespace First;\nclass A {\n}\n\nnamespace Second {\n    class B {\n    }\n}\n";
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void UsingAndNamespace_RoundTrips()
-    {
-        var source = "using System;\n\nnamespace MyApp;\nclass Program {\n}\n";
-        AssertRoundTrip(source);
-    }
-
-    [Fact]
-    public void TypesOnly_RoundTrips()
-    {
-        var source = "class A {\n}\nclass B {\n}\n";
         AssertRoundTrip(source);
     }
 
@@ -125,7 +91,7 @@ public class NamespaceRoundTripPropertyTests
     public void EmptyFile_RoundTrips()
     {
         var source = "";
-        var result = ParseSource(source);
+        var result = ParsedSyntax.ParseFile(source, "test.mist").Result;
         Assert.NotNull(result.Root);
         _ = Assert.IsType<CompilationUnitNode>(result.Root);
 
@@ -135,7 +101,7 @@ public class NamespaceRoundTripPropertyTests
 
     private static void AssertRoundTrip(string source)
     {
-        var result1 = ParseSource(source);
+        var result1 = ParsedSyntax.ParseFile(source, "test.mist").Result;
         Assert.NotNull(result1.Root);
         _ = Assert.IsType<CompilationUnitNode>(result1.Root);
         Assert.Empty(result1.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
@@ -143,7 +109,7 @@ public class NamespaceRoundTripPropertyTests
         var printed1 = MistPrettyPrinter.Print(result1.Root, source);
         Assert.False(string.IsNullOrWhiteSpace(printed1), "Pretty-printed output should not be empty");
 
-        var result2 = ParseSource(printed1);
+        var result2 = ParsedSyntax.ParseFile(printed1, "test.mist").Result;
         Assert.NotNull(result2.Root);
         _ = Assert.IsType<CompilationUnitNode>(result2.Root);
         var errors2 = result2.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();

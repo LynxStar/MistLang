@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,14 +30,15 @@ internal readonly record struct LifetimeMark(object Owner, bool Owned, Invocatio
 /// mid-expression must see who owns the value. An argument mark applies after the argument's conversion
 /// or location evaluation, including when the emitter prepares that operand before writing the call.
 /// </summary>
-internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
+internal sealed partial class LifetimePlan(FlowGraphs? flowGraphs, IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
 {
-    public static readonly LifetimePlan Empty = new(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+    public static readonly LifetimePlan Empty = new(null, ImmutableDictionary<LocalVariable, LocalDeclarationStatement>.Empty);
 
     private readonly HashSet<object> covered = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<object> automatic = new(declarations.Keys.Where(local => LocalLifetimes.IsTracked(local.Type)), ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> automatic = new(flowGraphs is null ? [] : declarations.Keys.Where(local => LocalLifetimes.IsTracked(flowGraphs, local.Type)), ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HeldTask> tasks = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> handedOn = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> owed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> reached = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Holding> entries = new(ReferenceEqualityComparer.Instance);
@@ -48,6 +50,16 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selectedEnds = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> repeatedIndexes = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> repeatedOperands = new(ReferenceEqualityComparer.Instance);
+
+    private void RequireWritable()
+    {
+        if(ReferenceEquals(this, Empty))
+        {
+            throw new InvalidOperationException("The empty lifetime plan cannot be modified.");
+        }
+    }
 
     public IEnumerable<Expression> Discarded => discarded.Concat(selectedEnds);
 
@@ -72,14 +84,36 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         return leaves.All(selectedEnds.Contains) ? SelectedRelease.Always : SelectedRelease.Conditional;
     }
 
-    internal void DiscardAt(object site)
+    public bool IsRepeated(IndexExpression index)
     {
-        End(EndedValues.EndingAt(site));
+        return repeatedIndexes.Contains(index);
     }
 
-    internal void DiscardValue(Expression expression, bool scopeless)
+    internal void RepeatAt(FlowGraphs flowGraphs, object node)
     {
-        End(EndedValues.Ending(expression, scopeless));
+        RequireWritable();
+        if(IndexHandoffs.Repeated(flowGraphs, node) is { } index)
+        {
+            _ = repeatedIndexes.Add(index);
+            repeatedOperands.UnionWith(HeldOperands.Of(flowGraphs, node));
+        }
+    }
+
+    public bool HoldsForAccessors(Expression operand)
+    {
+        return repeatedOperands.Contains(operand);
+    }
+
+    internal void DiscardAt(FlowGraphs flowGraphs, object site)
+    {
+        RequireWritable();
+        End(EndedValues.EndingAt(flowGraphs, site));
+    }
+
+    internal void DiscardValue(FlowGraphs flowGraphs, Expression expression, bool scopeless)
+    {
+        RequireWritable();
+        End(EndedValues.Ending(flowGraphs, expression, scopeless));
     }
 
     private void End(IEnumerable<DiscardedEnd> endings)
@@ -99,17 +133,19 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     internal void EndWhenSelected(Expression expression)
     {
+        RequireWritable();
         _ = selectedEnds.Add(expression);
     }
 
     internal void EndAtStatement(Expression expression)
     {
+        RequireWritable();
         _ = discarded.Add(expression);
     }
 
     public RefLocalScopes RefScopes { get; init; } = RefLocalScopes.Empty;
 
-    public Lazy<IReadOnlySet<Expression>> StoredSlots { get; init; } = new(new HashSet<Expression>());
+    public Lazy<IReadOnlySet<Expression>> StoredSlots { get; init; } = new(ImmutableHashSet<Expression>.Empty);
 
     public LocalTiers Tiers { get; init; } = LocalTiers.Declared;
 
@@ -139,8 +175,8 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     }
 
     /// <summary>
-    /// What is left of a release a whole-body approximation decided: a path that handed a followed parameter on does
-    /// not release it.
+    /// What is left of a release a whole-body approximation decided: a path that handed a followed owner on does not
+    /// release it.
     /// </summary>
     public LifetimeRelease Narrowed(object owner, LifetimeRelease approximated)
     {
@@ -173,6 +209,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     internal void Follow(object owner)
     {
+        RequireWritable();
         _ = followed.Add(owner);
     }
 
@@ -181,22 +218,38 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         return tasks.TryGetValue(owner, out var held) ? held : null;
     }
 
+    /// <summary>
+    /// Whether a call may have handed on the task <paramref name="owner"/> holds, which only its record says (<see cref="TaskHandovers"/>).
+    /// </summary>
+    public bool MayHandOn(object owner)
+    {
+        return handedOn.Contains(owner);
+    }
+
+    internal void HandOn(object owner)
+    {
+        RequireWritable();
+        _ = handedOn.Add(owner);
+    }
+
     internal void HoldTask(object owner, HeldTask held)
     {
+        RequireWritable();
         tasks[owner] = held;
         if(owner is Parameter parameter)
         {
-            Enter(owner, TaskHolders.EntryOf(parameter));
+            Enter(owner, TaskHolders.EntryOf(parameter.Type));
         }
     }
 
     public bool HoldsOperand(Expression operand)
     {
-        return heldOperands.Contains(operand) && ReleaseOf(operand) is LifetimeRelease.Guarded;
+        return heldOperands.Contains(operand) && ReleaseOf(operand) is not LifetimeRelease.None;
     }
 
     internal void HoldOperand(Expression operand)
     {
+        RequireWritable();
         _ = heldOperands.Add(operand);
     }
 
@@ -252,6 +305,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     internal void Cover(object owner, bool automaticallyDrops = true)
     {
+        RequireWritable();
         _ = covered.Add(owner);
 
         if(automaticallyDrops)
@@ -267,6 +321,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     internal void Enter(object owner, Holding holding)
     {
+        RequireWritable();
         entries[owner] = holding;
         if(holding != Holding.Owned)
         {
@@ -285,6 +340,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     internal void Owe(object owner, bool isReached = true)
     {
+        RequireWritable();
         _ = owed.Add(owner);
         if(isReached)
         {
@@ -292,15 +348,16 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         }
     }
 
-    internal void MarkTupleSelection(LocalVariable target, Expression element)
+    internal void MarkTupleSelection(FlowGraphs flowGraphs, LocalVariable target, Expression element)
     {
+        RequireWritable();
         // A mixed selection leaves named owners untouched, even when the new local outlives the selection.
-        var leaves = HeldOperands.ElementLeaves(element).ToList();
-        if(leaves.Exists(leaf => !HeldOperands.IsFreshElement(leaf)))
+        var leaves = HandoffValues.Elements(flowGraphs, element).ToList();
+        if(leaves.Exists(leaf => !HeldOperands.IsFreshElement(flowGraphs, leaf)))
         {
             foreach(var leaf in leaves)
             {
-                Mark(leaf, target, HeldOperands.IsFreshElement(leaf));
+                Mark(leaf, target, HeldOperands.IsFreshElement(flowGraphs, leaf));
             }
         }
     }
@@ -308,6 +365,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null, bool atArgument = false,
         ArgumentChoice? choice = null)
     {
+        RequireWritable();
         _ = changing.Add(owner);
 
         if(!marks.TryGetValue(at, out var found))
@@ -330,6 +388,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     internal void Scope(WithBlockStatement scope, object owner, Holding holding)
     {
+        RequireWritable();
         scoped[scope] = (owner, scoped.TryGetValue(scope, out var found) ? found.Holding | holding : holding);
 
         if(holding.HasFlag(Holding.Owned))

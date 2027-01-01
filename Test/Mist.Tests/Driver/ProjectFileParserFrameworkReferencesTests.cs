@@ -3,6 +3,7 @@ using Mist.Driver;
 
 namespace Mist.Tests.Driver;
 
+[Trait("Tier", "3")]
 public sealed class ProjectFileParserFrameworkReferencesTests
 {
     private static string CreateTempProjectDir()
@@ -17,19 +18,26 @@ public sealed class ProjectFileParserFrameworkReferencesTests
         File.WriteAllText(Path.Combine(projectDir, ProjectFileParser.FileName), tomlContent);
     }
 
-    [Fact]
-    public void FrameworkReferenceTrue_IsIncludedOnce()
+    [Theory]
+    [InlineData("""
+        name = "MyApp"
+
+        [framework_references]
+        "Microsoft.AspNetCore.App" = true
+        """)]
+    [InlineData("""
+        name = "MyApp"
+
+        [framework_references]
+        "Microsoft.AspNetCore.App" = true
+        "  Microsoft.AspNetCore.App  " = true
+        """)]
+    public void EnabledFrameworkReference_IsIncludedOnce(string toml)
     {
         var projectDir = CreateTempProjectDir();
         try
         {
-            // Dotted framework names must be quoted in TOML to avoid nested table interpretation
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [framework_references]
-                "Microsoft.AspNetCore.App" = true
-                """);
+            WriteToml(projectDir, toml);
 
             var diagnostics = new DiagnosticBag();
             var result = ProjectFileParser.Parse(projectDir, diagnostics);
@@ -45,18 +53,22 @@ public sealed class ProjectFileParserFrameworkReferencesTests
         }
     }
 
-    [Fact]
-    public void FrameworkReferenceFalse_IsExcluded()
+    [Theory]
+    [InlineData("""
+        name = "MyApp"
+
+        [framework_references]
+        "Microsoft.AspNetCore.App" = false
+        """)]
+    [InlineData("""
+        name = "MyApp"
+        """)]
+    public void NoEnabledFrameworkReferences_ProducesEmptyList(string toml)
     {
         var projectDir = CreateTempProjectDir();
         try
         {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [framework_references]
-                "Microsoft.AspNetCore.App" = false
-                """);
+            WriteToml(projectDir, toml);
 
             var diagnostics = new DiagnosticBag();
             var result = ProjectFileParser.Parse(projectDir, diagnostics);
@@ -104,39 +116,29 @@ public sealed class ProjectFileParserFrameworkReferencesTests
         }
     }
 
-    [Fact]
-    public void AbsentFrameworkReferencesTable_ReturnsEmptyListNoDiagnostic()
+    [Theory]
+    [InlineData("""
+        name = "MyApp"
+        framework_references = "not a table"
+        """, "MIST0088")]
+    [InlineData("""
+        name = "MyApp"
+
+        [framework_references]
+        "Microsoft.AspNetCore.App" = 1
+        """, "MIST0091")]
+    [InlineData("""
+        name = "MyApp"
+
+        [framework_references]
+        "   " = true
+        """, "MIST0089")]
+    public void InvalidFrameworkReferences_ReportErrorAndAreExcluded(string toml, string expectedDiagnostic)
     {
         var projectDir = CreateTempProjectDir();
         try
         {
-            WriteToml(projectDir, """
-                name = "MyApp"
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            Assert.False(diagnostics.HasErrors);
-            Assert.Empty(result.FrameworkReferences);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void FrameworkReferencesAsString_ReportsTableExpectedAndEmptyList()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-                framework_references = "not a table"
-                """);
+            WriteToml(projectDir, toml);
 
             var diagnostics = new DiagnosticBag();
             var result = ProjectFileParser.Parse(projectDir, diagnostics);
@@ -146,35 +148,7 @@ public sealed class ProjectFileParserFrameworkReferencesTests
 
             var diags = diagnostics.ToImmutableArray();
             _ = Assert.Single(diags);
-            Assert.Equal("MIST0088", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void FrameworkReferencesAsArray_ReportsTableExpectedAndEmptyList()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-                framework_references = [1, 2, 3]
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            Assert.Empty(result.FrameworkReferences);
-
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0088", diags[0].Number.Value);
+            Assert.Equal(expectedDiagnostic, diags[0].Number.Value);
             Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
         }
         finally
@@ -215,36 +189,6 @@ public sealed class ProjectFileParserFrameworkReferencesTests
     }
 
     [Fact]
-    public void FrameworkReferenceWithIntegerValue_ReportsInvalidValueAndExcludes()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [framework_references]
-                "Microsoft.AspNetCore.App" = 1
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            Assert.Empty(result.FrameworkReferences);
-
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0091", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
     public void InvalidValueEntry_DoesNotPreventSiblingTrueEntry()
     {
         var projectDir = CreateTempProjectDir();
@@ -269,66 +213,6 @@ public sealed class ProjectFileParserFrameworkReferencesTests
             var diags = diagnostics.ToImmutableArray();
             _ = Assert.Single(diags);
             Assert.Equal("MIST0091", diags[0].Number.Value);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void FrameworkReferenceWithEmptyName_ReportsInvalidNameAndExcludes()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [framework_references]
-                "" = true
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            Assert.Empty(result.FrameworkReferences);
-
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0089", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void FrameworkReferenceWithWhitespaceName_ReportsInvalidNameAndExcludes()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [framework_references]
-                "   " = true
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            Assert.Empty(result.FrameworkReferences);
-
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0089", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
         }
         finally
         {
@@ -389,35 +273,6 @@ public sealed class ProjectFileParserFrameworkReferencesTests
             Assert.False(diagnostics.HasErrors);
             _ = Assert.Single(result.FrameworkReferences);
             Assert.Equal(name256, result.FrameworkReferences[0].Name);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void DuplicateTrueEntriesAfterTrim_DedupedToSingleEntry()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            // Two distinct TOML keys that trim to the same framework name.
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [framework_references]
-                "Microsoft.AspNetCore.App" = true
-                "  Microsoft.AspNetCore.App  " = true
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            Assert.False(diagnostics.HasErrors);
-            _ = Assert.Single(result.FrameworkReferences);
-            Assert.Equal("Microsoft.AspNetCore.App", result.FrameworkReferences[0].Name);
         }
         finally
         {

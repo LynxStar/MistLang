@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -33,7 +34,7 @@ public sealed class WholeDeclarationClosingTests
         _ = DeclarationFragments.Method(holder, "Values", values);
         var seed = new TypeUse(new ConstructedType(holder, [integer]), HandBuiltModel.Node(), null);
 
-        var reached = new DeclarationClosings(new ClosingDependencies([]), built.Interner).Reach([seed]).ToList();
+        var reached = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies([]), built.Interner).Reach([seed]).ToList();
 
         Assert.Contains(reached, use => use.Type is UnionType union && union.Constituents.Contains(integer));
         Assert.DoesNotContain(built.Interner.UnionTypes, union => union.Constituents.Contains(parameter));
@@ -85,7 +86,7 @@ public sealed class WholeDeclarationClosingTests
             : new TypeUse(opening, first, null);
         ClosingUse later = new TypeUse(opening, repeated, null);
         var uses = ClosingDependencies.InBodies([new SourceRoot(uncalled.Body, holder, MistAssembly.Synthetic, uncalled)]).ToList();
-        var closings = new DeclarationClosings(new ClosingDependencies(uses), interner).Reach([later, seed]);
+        var closings = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), interner).Reach([later, seed]);
         var findings = ClosedContainment.FindViolations(closings, interner).ToList();
 
         if(relevant)
@@ -124,7 +125,7 @@ public sealed class WholeDeclarationClosingTests
         var call = new CallableUse(new MemberClosing(method.Scope, substitution, at));
         ClosingUse[] uses = [other, pairUse, call];
 
-        var findings = ClosedContainment.FindViolations(new DeclarationClosings(new ClosingDependencies(uses), interner).Reach(uses), interner);
+        var findings = ClosedContainment.FindViolations(new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), interner).Reach(uses), interner);
 
         if(calledOnResource)
         {
@@ -168,7 +169,7 @@ public sealed class WholeDeclarationClosingTests
         var call = new CallableUse(new MemberClosing(localScope, TypeSubstitution.ForParameters([parameter], [resource]), at));
         var uses = ClosingDependencies.InBodies([new SourceRoot(enclosing.Body, holder, MistAssembly.Synthetic, enclosing)]).ToList();
 
-        var closings = new DeclarationClosings(new ClosingDependencies(uses), interner).Reach([call]);
+        var closings = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), interner).Reach([call]);
 
         var (node, violation) = Assert.Single(ClosedContainment.FindViolations(closings, interner));
         Assert.Same(at, node);
@@ -192,7 +193,7 @@ public sealed class WholeDeclarationClosingTests
         var getter = new TypeUse(new ConstructedType(cell, [parameter]), HandBuiltModel.Node(10), new BodyScope(property.Scope));
         var access = new CallableUse(new MemberClosing(property.Scope, TypeSubstitution.ForParameters([parameter], [resource]), at));
 
-        var closings = new DeclarationClosings(new ClosingDependencies([getter]), interner).Reach([access]);
+        var closings = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies([getter]), interner).Reach([access]);
 
         var (node, violation) = Assert.Single(ClosedContainment.FindViolations(closings, interner));
         Assert.Same(at, node);
@@ -208,7 +209,7 @@ public sealed class WholeDeclarationClosingTests
         var opening = interner.GetOrCreateConstructedType(holder, [HandBuiltModel.Class("Resource")]);
         var first = HandBuiltModel.Node(50, "a.mist");
 
-        var closings = new DeclarationClosings(new ClosingDependencies([]), interner)
+        var closings = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies([]), interner)
             .Reach([new TypeUse(opening, HandBuiltModel.Node(0, "b.mist"), null), new TypeUse(opening, first, null)]);
 
         Assert.Same(first, Assert.Single(closings, closing => ReferenceEquals(closing.Type, opening)).Node);
@@ -246,7 +247,7 @@ public sealed class WholeDeclarationClosingTests
             seed = new TypeUse(interner.GetOrCreateConstructedType(node, [integer]), HandBuiltModel.Node(10), null);
         }
 
-        var reached = new DeclarationClosings(new ClosingDependencies(uses), interner).Reach([seed]).Take(bound).Count();
+        var reached = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), interner).Reach([seed]).Take(bound).Count();
 
         Assert.InRange(reached, 1, bound - 1);
     }
@@ -280,7 +281,7 @@ public sealed class WholeDeclarationClosingTests
         var expected = interner.GetOrCreateConstructedType(box, [interner.GetOrCreateTupleType([relevant, padded])]);
         var identities = new ClosingIdentity();
 
-        var findings = ClosedContainment.FindViolations(new DeclarationClosings(new ClosingDependencies(uses), interner).Reach([seed]), interner).ToList();
+        var findings = ClosedContainment.FindViolations(new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), interner).Reach([seed]), interner).ToList();
 
         Assert.Contains(findings, finding => ReferenceEquals(finding.Node, at) && identities.Same(finding.Violation.Container, expected));
     }
@@ -315,7 +316,7 @@ public sealed class WholeDeclarationClosingTests
             new CallableUse(new MemberClosing(first.Scope, TypeSubstitution.ForMethod(first, [argument]), HandBuiltModel.Node(22), second.Scope))));
         var seed = new CallableUse(new MemberClosing(first.Scope, TypeSubstitution.ForMethod(first, [HandBuiltModel.Struct("Int32")]), HandBuiltModel.Node(10)));
 
-        var reached = new DeclarationClosings(new ClosingDependencies(uses), new TypeInterner()).Reach([seed]).Take(budget).Count();
+        var reached = new DeclarationClosings(CloneDerivation.Empty, new ClosingDependencies(uses), new TypeInterner()).Reach([seed]).Take(budget).Count();
 
         Assert.InRange(reached, 1, budget - 1);
     }

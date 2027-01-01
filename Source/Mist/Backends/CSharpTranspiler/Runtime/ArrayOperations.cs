@@ -2,23 +2,14 @@ namespace Mist.Backends.CSharpTranspiler.Runtime;
 
 internal static class ArrayOperations
 {
-    public static object? IfPresent<T>(T[]? array, Func<T[], object?> operation)
+    public static int? Index(int position)
     {
-        return array is null ? null : operation(array);
-    }
-
-    public static void IfPresentAction<T>(T[]? array, Action<T[]> operation)
-    {
-        if(array is not null)
-        {
-            operation(array);
-        }
+        return position < 0 ? null : position;
     }
 
     public static int? IndexOf<T>(T[] array, T value)
     {
-        var index = Array.IndexOf(array, value);
-        return index >= 0 ? index : null;
+        return Index(Array.IndexOf(array, value));
     }
 
     public static bool Contains<T>(T[] array, T value)
@@ -31,18 +22,17 @@ internal static class ArrayOperations
         Array.Sort(array, comparer);
     }
 
-    // Boxing preserves a matched value-type default independently of the null used for absence.
-    public static object? Find<T>(T[] array, Func<T, bool> predicate)
+    public static TResult Find<T, TResult>(T[] array, Func<T, bool> predicate, Func<T, TResult> present, TResult absent)
     {
         foreach(var value in array)
         {
             if(predicate(value))
             {
-                return value;
+                return present(value);
             }
         }
 
-        return null;
+        return absent;
     }
 
     public static bool Any<T>(T[] array)

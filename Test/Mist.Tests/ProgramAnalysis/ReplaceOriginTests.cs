@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -21,7 +22,7 @@ public sealed class ReplaceOriginTests
     {
         var parameter = Parameter("c");
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Read(parameter), New(), counter);
-        var origins = new Origins(HandBuiltModel.Block(new ExpressionStatement(replace)), null, ScopeKind.Readonly);
+        var origins = new Origins(new FlowGraphs(), HandBuiltModel.Block(new ExpressionStatement(replace)), null, ScopeKind.Readonly);
 
         Assert.Equal(origins.Of(replace.Slot), origins.Of(replace));
         Assert.NotEqual(Origin.Own, origins.Of(replace));
@@ -37,8 +38,8 @@ public sealed class ReplaceOriginTests
         Expression exchange = form == "swapped"
             ? new SwapExpression(HandBuiltModel.Node(), Read(local), Read(parameter), model.Type("Void"))
             : new ReplaceExpression(HandBuiltModel.Node(), Read(local), Read(parameter), counter);
-        var fresh = new Origins(HandBuiltModel.Block(new LocalDeclarationStatement(local, New())), null, ScopeKind.Readonly, keepsReceiver: member => ReferenceEquals(member, counter));
-        var exchanged = new Origins(
+        var fresh = new Origins(new FlowGraphs(), HandBuiltModel.Block(new LocalDeclarationStatement(local, New())), null, ScopeKind.Readonly, keepsReceiver: member => ReferenceEquals(member, counter));
+        var exchanged = new Origins(new FlowGraphs(),
             HandBuiltModel.Block(new LocalDeclarationStatement(local, New()), new ExpressionStatement(exchange)), null, ScopeKind.Readonly, keepsReceiver: member => ReferenceEquals(member, counter));
 
         Assert.Equal(Origin.Own, fresh.Of(Read(local)));

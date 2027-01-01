@@ -1,0 +1,111 @@
+using Standard;
+
+namespace Ownership;
+
+public owned class Motor
+{
+    public int Rpm;
+
+    public Motor(int rpm)
+    {
+        Rpm = rpm;
+    }
+
+    public void Rev()
+    {
+        Rpm += 100;
+    }
+
+    public void Drop()
+    {
+        Console.Write($" drop {Rpm}");
+    }
+}
+
+public owned class Car
+{
+    public Motor Drive;
+    public int Key;
+
+    public Car(owned Motor drive, int key)
+    {
+        Drive = drive;
+        Key = key;
+    }
+
+    public void Rev()
+    {
+        Drive.Rev();
+    }
+}
+
+public linear class Garage
+{
+    Motor Drive;
+    Motor Spare;
+
+    public Garage(int rpm, int spare)
+    {
+        Drive = new Motor(rpm);
+        if (spare < 0)
+        {
+            Spare = new Motor(5);
+            return;
+        }
+        Spare = new Motor(spare);
+    }
+
+    public int Speed()
+    {
+        return Drive.Rpm;
+    }
+}
+
+type Bay = int >= 0 and < 2;
+
+public class GarageDemo
+{
+    static void Park(owned Car car)
+    {
+        Console.WriteLine($"[garage] parked {car.Key} at {car.Drive.Rpm}");
+    }
+
+    static void Store(int rpm, int spare)
+    {
+        var garage = new Garage(rpm, spare);
+        Console.Write($"[garage] stored {garage.Speed()}");
+    }
+
+    static Bay Index(int ticket)
+    {
+        if (ticket == 9)
+        {
+            return 0;
+        }
+        return 1;
+    }
+
+    public static void Run()
+    {
+        var car = new Car(new Motor(900), 7);
+        car.Rev();
+        car.Rev();
+        Console.WriteLine($"[garage] car {car.Key} at {car.Drive.Rpm}");
+        Park(new Car(new Motor(1), 8));
+
+        var offset = new Vec2(3, 4);
+        Console.WriteLine($"[garage] offset sum={offset.Sum()}");
+        Store(900, 1);
+        Console.WriteLine();
+        Store(700, -1);
+        Console.WriteLine();
+
+        var first = new Widget(1, "first");
+        var second = new Widget(2, "second");
+        var held = first;
+        var bays = [7, 8];
+        func<int> move = () => { held = second; return 9; };
+        held.Value :=: bays[Index(move())];
+        Console.WriteLine($"[garage] swap {first.Value} {second.Value} {bays[0]} holding {held.Label}");
+    }
+}

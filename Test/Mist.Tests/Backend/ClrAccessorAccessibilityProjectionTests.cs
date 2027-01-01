@@ -11,6 +11,7 @@ using Mist.Tests.InteropFixtures;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "2")]
 public sealed class ClrAccessorAccessibilityProjectionTests
 {
     [Fact]

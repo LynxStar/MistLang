@@ -100,6 +100,27 @@ public class Money
     }
 }
 
+public struct Score
+{
+    private int points;
+    public static int Additions;
+
+    public Score(int points)
+    {
+        this.points = points;
+    }
+
+    public static implicit operator Score(int points) { return new Score(points); }
+    public static explicit operator int(Score score) { return score.points; }
+    public static Score operator -(Score score) { return new Score(-score.points); }
+
+    public static Score operator +(Score left, Score right)
+    {
+        Additions++;
+        return new Score(left.points + right.points);
+    }
+}
+
 public class Program
 {
     private static string Farthest(Vec2 a, Vec2 b)
@@ -170,6 +191,13 @@ public class Program
         Console.WriteLine($"total = {total.Describe()}");
         Console.WriteLine($"total == 16.25 = {total == new Money(1625)}");
         Console.WriteLine($"lunch != coffee = {lunch != coffee}");
+
+        Score.Additions = 0;
+        Score score = 11;
+        Score change = 3;
+        var reduced = score + -change;
+        score += change;
+        Console.WriteLine($"score + -change = {(int)reduced}, score += change = {(int)score}, additions = {Score.Additions}");
 
         Console.WriteLine("=== Operator Overloads Done ===");
     }

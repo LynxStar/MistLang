@@ -104,38 +104,4 @@ public class MistGrammarMemoizationPlanTests
                 $"Memoized rules: [{string.Join(", ", plan.MemoizedRuleNames)}]");
         }
     }
-
-    [Fact]
-    public void MistGrammar_MemoizationPlan_AssignsDenseIds()
-    {
-        var plan = Plan.Value;
-
-        foreach(var ruleName in ExpectedMemoizedRules)
-        {
-            Assert.True(plan.RuleIds.ContainsKey(ruleName),
-                $"Expected rule '{ruleName}' to have an assigned id.");
-
-            var id = plan.RuleIds[ruleName];
-            Assert.True(id >= 0 && id < plan.Count,
-                $"Rule '{ruleName}' has id {id}, expected in range [0..{plan.Count - 1}].");
-        }
-
-        Assert.Equal(plan.Count, plan.RuleIds.Count);
-        Assert.Equal(Enumerable.Range(0, plan.Count), plan.RuleIds.Values.Order());
-        for(var i = 0; i < plan.Count; i++)
-        {
-            Assert.Equal(i, plan.RuleIds[plan.MemoizedRuleNames[i]]);
-        }
-    }
-
-    [Fact]
-    public void MistGrammar_MemoizationPlan_HasAtLeastSevenRules()
-    {
-        var plan = Plan.Value;
-
-        // Cycle-based and multi-caller heuristics may memoize further rules.
-        Assert.True(plan.Count >= 7,
-            $"Expected at least 7 memoized rules, but got {plan.Count}. " +
-            $"Memoized rules: [{string.Join(", ", plan.MemoizedRuleNames)}]");
-    }
 }

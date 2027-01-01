@@ -27,7 +27,7 @@ public sealed class DependentPredicateBindingTests
                     AliasedType = HandBuiltModel.Refined(integer, "PositiveInt"),
                 }
                 : integer,
-            RefinementNode = LessThan("10"),
+            RefinementNode = ParsedSyntax.Parse("< 10", MistParser.WithPositions.ParseAndPattern),
         };
         owner.TypeParametersList.Add(slot);
         var domain = slot.Domain;
@@ -38,19 +38,5 @@ public sealed class DependentPredicateBindingTests
         Assert.Same(integer, comparison.NarrowedType);
         Assert.Same(domain, slot.Domain);
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
-    }
-
-    private static AndPatternNode LessThan(string bound)
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token(bound);
-        var expression = (AssignmentFormExpressionNode)BindingFragments.Expression(literal);
-        return new AndPatternNode
-        {
-            Left = new DirectPatternUnaryPatternNode
-            {
-                Primary = new LessThanRelationalPatternPrimaryPatternNode { Constant = BitwiseSyntax.Bound(expression.Assignment.Target) },
-            },
-        };
     }
 }

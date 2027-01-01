@@ -1,32 +1,30 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        Union_Int32_String value = 42;
+        Union_Int32_String value = new Union_Int32_String("Standard.Int32", ((object)42));
+        int n = default(int);
         {
-            if (value.AsInt32OrNull is int n)
+            Union_Int32_String t1 = value;
+            bool t2 = (t1.Payload is int);
+            if (t2)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"It's an int: {n}"));
+                n = ((int)t1.Payload);
+                Console.WriteLine(("It's an int: " + MistText.Format(n)));
             }
         }
+        string s = default(string);
         {
-            if (value.AsStringOrNull is string s)
+            Union_Int32_String t6 = value;
+            bool t7 = (t6.Payload is string);
+            if (t7)
             {
-                System.Console.WriteLine($"It's a string: {s}");
+                s = ((string)t6.Payload);
+                Console.WriteLine(("It's a string: " + s));
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

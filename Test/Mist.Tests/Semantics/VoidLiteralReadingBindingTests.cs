@@ -91,8 +91,7 @@ public sealed class VoidLiteralReadingBindingTests
 
     private Expression BindVoid(IMistType? target)
     {
-        var node = BindingFragments.At<TypeLiteralExpressionPrimaryNode>();
-        node.TypeRef = new TypeReferenceNode { First = new VoidSingleTypeRefSingleTypeRefNode() };
+        var node = ParsedSyntax.Postfix("void").Target;
 
         using(f.Binding.PushTargetType(target))
         {

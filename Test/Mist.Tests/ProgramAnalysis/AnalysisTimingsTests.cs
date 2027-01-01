@@ -9,7 +9,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Model = Mist.ProgramModel.Model.ProgramModel;
+using Mist.Tests.Helpers;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -67,7 +67,7 @@ public sealed class AnalysisTimingsTests
     [Trait("Tier", "3")]
     public void TheRunnerTimesEachAnalyzerOnceAcrossTheScopesItActuallyAnalyses()
     {
-        var model = new Model();
+        var model = HandBuiltModel.CreateModel();
         var assembly = model.AddSelfAssembly("Probe", isLibrary: true);
         var declaration = new BodyTypeTypeDeclarationNode { Span = new Storm.Runtime.SourceSpan(0, 100), Origin = Origin("source.mist") };
         var source = new ClassType("Tiger", "Probe", new Scope(null), null, declaration) { Modifiers = Public, Assembly = assembly };
@@ -91,7 +91,7 @@ public sealed class AnalysisTimingsTests
         _ = model.RegisterType(clone);
         var timings = new AnalysisTimings();
 
-        ProgramAnalysisRunner.Run(model, new DiagnosticBag(), timings);
+        _ = ProgramAnalysisRunner.Run(model, new DiagnosticBag(), timings);
 
         Assert.Equal((1, 1, 1), (timings.ProgramScopes, timings.CloneConversionScopes, timings.ClonedTypeScopes));
         Assert.Equal(timings.Analyzers.Count, timings.Analyzers.Select(analyzer => analyzer.Name).Distinct().Count());

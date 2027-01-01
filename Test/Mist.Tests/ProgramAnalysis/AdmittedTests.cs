@@ -7,6 +7,7 @@ namespace Mist.Tests.ProgramAnalysis;
 
 public sealed class AdmittedTests
 {
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(18, 18, true)]
     [InlineData(18, 17, false)]
@@ -16,6 +17,7 @@ public sealed class AdmittedTests
         Assert.Equal(expected, Admitted.AtLeast(bound).Contains(value));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void AboveAndBelowExcludeTheBoundItself()
     {
@@ -25,6 +27,7 @@ public sealed class AdmittedTests
         Assert.True(Admitted.Below(5).Contains(4));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void AConjunctionIsTheIntersection()
     {
@@ -37,6 +40,7 @@ public sealed class AdmittedTests
         Assert.Equal(Admitted.Nothing, Admitted.AtLeast(10).And(Admitted.AtMost(5)));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ADisjunctionMergesAdjacentAndOverlappingIntervals()
     {
@@ -45,6 +49,7 @@ public sealed class AdmittedTests
         Assert.Equal(2, Admitted.Exactly(7).Or(Admitted.Exactly(9)).Intervals.Length);
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void NegationIsTheComplement()
     {
@@ -55,6 +60,7 @@ public sealed class AdmittedTests
         Assert.Equal(Admitted.Between(3, 8), Admitted.Between(3, 8).Not().Not());
     }
 
+    [Trait("Tier", "1")]
     [Theory]
     [InlineData(21, 18, true)]
     [InlineData(18, 21, false)]
@@ -63,6 +69,7 @@ public sealed class AdmittedTests
         Assert.Equal(expected, Admitted.AtLeast(stronger).IsSubsetOf(Admitted.AtLeast(weaker)));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ImplicationIsSubsetAcrossOperators()
     {
@@ -75,6 +82,7 @@ public sealed class AdmittedTests
         Assert.True(Admitted.Nothing.IsSubsetOf(Admitted.Exactly(1)));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void ShiftingMovesEveryIntervalAndSaturatesAtInfinity()
     {
@@ -91,6 +99,7 @@ public sealed class AdmittedTests
         Assert.Equal(Admitted.Everything, Admitted.Exactly(long.MinValue + 1).Minus(Admitted.Exactly(2)));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void WideningOpensTheDirectionThatGrew()
     {
@@ -110,6 +119,7 @@ public sealed class AdmittedTests
         Assert.Equal(narrower, Admitted.Nothing.WidenedAgainst(narrower));
     }
 
+    [Trait("Tier", "1")]
     [Fact]
     public void DescribesItselfAsAPredicate()
     {

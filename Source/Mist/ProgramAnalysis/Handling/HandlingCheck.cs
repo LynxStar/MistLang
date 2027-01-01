@@ -1,11 +1,12 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
@@ -25,7 +26,7 @@ internal sealed record HandlingUse(HandlingKind Kind, ImmutableHashSet<Held> Hel
     public bool IsInOwnInstance { get; init; }
 }
 
-internal sealed partial class HandlingCheck(object member, IReadOnlyList<object> roots, HeldValues values, PurityInference purity, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
+internal sealed partial class HandlingCheck(FlowGraphs flowGraphs, object member, IReadOnlyList<object> roots, HeldValues values, PurityInference purity, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
     Func<IMistType, IEnumerable<TypeParameter?>> formattedBy)
 {
     private readonly ForeignReads foreign = new(changeability);
@@ -101,17 +102,17 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
             return receiver is ThisExpression || values.IsOwnCopy(receiver) || IsNamedReadonly(receiver) || HeldBy(receiver).IsEmpty ? null : "";
         }
 
-        var call = ReadonlyLocalReceivers.MutableImplicitCall(
+        var call = ReadonlyLocalReceivers.MutableImplicitCall(flowGraphs,
             node, values.ScrutineeOf(node), purity.IsReadonly, purity.IsReadonlyGetter, purity.IsReadonlyGetter, describe: describe);
 
         if(call is null && node is InvocationExpression { Method: not null } or IndexExpression { Slice.Method: not null })
         {
-            call = ReadonlyLocalReceivers.MutableCall((Expression)node, purity.IsReadonly, describe: describe);
+            call = ReadonlyLocalReceivers.MutableCall(flowGraphs, (Expression)node, purity.IsReadonly, describe: describe);
         }
 
         if(call is null && node is Expression read)
         {
-            call = ReadonlyLocalReceivers.MutableGetter(read, values.DirectionOf(node) & AccessDirection.Read, purity.IsReadonlyGetter, purity.IsReadonlyGetter, describe: describe);
+            call = ReadonlyLocalReceivers.MutableGetter(flowGraphs, read, values.DirectionOf(node) & AccessDirection.Read, purity.IsReadonlyGetter, purity.IsReadonlyGetter, describe: describe);
         }
 
         if(call is { Member: var mutating } && changed is not null)
@@ -119,11 +120,11 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
             yield return new HandlingUse(HandlingKind.Changed, HeldBy(changed), SiteOf(node, changed), SiteOf(node, changed), changed, $"call '{mutating}'");
         }
 
-        foreach(var formatted in FormattingCallbacks.Sites(node))
+        foreach(var formatted in FormattingCalls.Sites(node))
         {
             var held = HeldBy(formatted);
 
-            if(purity.Formatting.DirectFormatters(formatted.Type).Any(formatter => !purity.IsReadonly(formatter)))
+            if(purity.Formatting.DirectFormatters(flowGraphs.Clones, formatted.Type).Any(formatter => !purity.IsReadonly(formatter)))
             {
                 yield return new HandlingUse(HandlingKind.Changed, held, formatted.Node, formatted.Node, formatted, "call 'ToString'");
             }
@@ -136,7 +137,7 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
 
     private IEnumerable<HandlingUse> Stores(object node)
     {
-        foreach(var (target, value) in StoresAt(node))
+        foreach(var (target, value) in SourceWrite.Stores(node))
         {
             if(Written(target) is { } written)
             {
@@ -162,17 +163,6 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
         }
     }
 
-    private static IEnumerable<(Expression Target, Expression Value)> StoresAt(object node)
-    {
-        return node switch
-        {
-            AssignmentExpression assignment => Deconstructions.Stores(assignment),
-            SwapExpression or ReplaceExpression => Exchanges.Stores(node),
-            CompoundAssignmentExpression compound => [(compound.Target, compound)],
-            _ => [],
-        };
-    }
-
     private HandlingUse? Written(Expression target)
     {
         var location = Operands.Unwrapped(target);
@@ -182,12 +172,12 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
             return null;
         }
 
-        var setter = location switch
+        var slot = AccessorSlot.Of(location);
+        var setter = slot.Owner switch
         {
             _ when StorageLocations.ReturnedReference(location) is not null => null,
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => ReadonlyInference.Declared(property.Setter, property.Modifiers),
-            ExtensionPropertyAccessExpression { Property: var property } => ReadonlyInference.Declared(property.Setter, property.Modifiers),
-            IndexExpression { Indexer: { } indexer } => ReadonlyInference.Declared(indexer.Setter, indexer.Modifiers),
+            Property property => ReadonlyInference.Declared(slot.Setter, property.Modifiers),
+            Indexer indexer => ReadonlyInference.Declared(slot.Setter, indexer.Modifiers),
             _ => default(MemberModifiers?),
         };
 
@@ -198,13 +188,8 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
 
     private IEnumerable<HandlingUse> References(object node)
     {
-        var referenced = node switch
-        {
-            LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } referent } => referent,
-            RefRebindStatement { Local.IsReadonly: false } rebind => rebind.Source,
-            ReturnStatement { IsRef: true, Value: { } value, TargetType: not null } => value,
-            _ => null,
-        };
+        var referenced = node is ReturnStatement { TargetType: not null } || SourceBinding.Of(node) is { BindsReference: true, Local.IsReadonly: false }
+            ? SourceBinding.Exposure(node) : null;
 
         return referenced is not null && Written(referenced) is { } written ? [written] : [];
     }

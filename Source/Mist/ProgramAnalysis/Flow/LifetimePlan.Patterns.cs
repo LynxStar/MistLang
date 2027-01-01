@@ -11,6 +11,8 @@ internal sealed record PatternHandoff(MovingPatternSite Site, object Holder, boo
 
 internal sealed record RelevantPatternLifetime(MovingPatternSite Site) : PatternLifetime(Site);
 
+internal sealed record PatternReleases(ILookup<object, PatternHandoff> ByHolder, IEnumerable<ExitValue> Alternatives);
+
 internal sealed partial class LifetimePlan
 {
     private readonly Dictionary<object, List<PatternLifetime>> bound = new(ReferenceEqualityComparer.Instance);
@@ -28,6 +30,7 @@ internal sealed partial class LifetimePlan
 
     internal void HoldSwitch(SwitchExpression choice)
     {
+        RequireWritable();
         _ = heldSwitches.Add(choice);
     }
 
@@ -38,6 +41,7 @@ internal sealed partial class LifetimePlan
 
     internal void HoldLeaves(SwitchExpression choice, IReadOnlyList<Expression> leaves)
     {
+        RequireWritable();
         if(leaves.Count > 0)
         {
             heldLeaves[choice] = leaves;
@@ -51,6 +55,7 @@ internal sealed partial class LifetimePlan
 
     internal void LendLeaves(SwitchExpression choice, IReadOnlyList<Expression> leaves)
     {
+        RequireWritable();
         lentLeaves[choice] = leaves;
     }
 
@@ -61,12 +66,49 @@ internal sealed partial class LifetimePlan
 
     internal void HoldSwitchFieldOwner(SwitchExpression choice, Expression owner)
     {
+        RequireWritable();
         heldFieldOwners[choice] = owner;
     }
 
     public IEnumerable<PatternHandoff> Handoffs => bound.Values.SelectMany(sites => sites).OfType<PatternHandoff>();
 
     public IEnumerable<RelevantPatternLifetime> ReleasedCallResults => bound.Values.SelectMany(sites => sites).OfType<RelevantPatternLifetime>();
+
+    public PatternReleases MatchedReleases(IReadOnlyList<SwitchExpression> choices, IEnumerable<Expression> tested, IReadOnlySet<object> scope)
+    {
+        var moves = Handoffs.Where(move => scope.Contains(move.Site.Test)).ToList();
+        var byHolder = moves.ToLookup(move => move.Holder, ReferenceEqualityComparer.Instance);
+        var unmatched = choices.Where(choice => HoldsScrutinee(choice) && !byHolder.Contains(choice.Scrutinee)).Select(choice => choice.Scrutinee);
+        var temporaries = choices.SelectMany(HeldLeaves).Concat(unmatched).Concat(tested);
+        return new(byHolder, temporaries.Select(value => ExitValue.Temporary("matched temporary", value))
+            .Concat(moves.SelectMany(Alternatives)).Concat(ReleasedResults(scope)));
+    }
+
+    private IEnumerable<ExitValue> ReleasedResults(IReadOnlySet<object> scope)
+    {
+        foreach(var site in ReleasedCallResults.Select(lifetime => lifetime.Site))
+        {
+            if(scope.Contains(site.Test) && ReleaseOf(site.Binding) != LifetimeRelease.None)
+            {
+                yield return new(site.Binding, site.Binding.Name, site.Binding.Type, site.Pattern.Node, Awaitable: true);
+            }
+        }
+    }
+
+    // Each test has its own diagnostic site even when a failed guard returns the same temporary to another arm.
+    private IEnumerable<ExitValue> Alternatives(PatternHandoff move)
+    {
+        var site = move.Site;
+        if(ReleaseOf(site.Binding) != LifetimeRelease.None)
+        {
+            yield return new(site.Binding, site.Binding.Name, site.Binding.Type, site.Pattern.Node);
+        }
+
+        if(move.Temporary && ReleaseOf(move.Holder) != LifetimeRelease.None)
+        {
+            yield return new(move.Holder, "matched temporary", site.Scrutinee.Type, site.Pattern.Node);
+        }
+    }
 
     public IReadOnlyList<PatternLifetime> Bound(object scope)
     {
@@ -101,6 +143,7 @@ internal sealed partial class LifetimePlan
 
     internal void Bind(PatternLifetime lifetime)
     {
+        RequireWritable();
         var site = lifetime.Site;
         bindings.Add(site.Test, lifetime);
         bindings.Add(site.Pattern, lifetime);

@@ -1,10 +1,10 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -17,11 +17,13 @@ namespace Mist.ProgramAnalysis;
 /// remain unseen callers. Uncalled members have no boundary to refuse.
 /// Lambdas are judged where written and method values where named: function values carry no
 /// context clause. Open keys stop at their declaration because callers determine their types.
-/// Instance initializers and default entries are excluded: <see cref="PurityAnalyzer"/>
+/// Instance initializers and default entries are excluded: <see cref="Rules.PurityAnalyzer"/>
 /// refuses their reachable ambient reads, so this graph would duplicate those findings.
 /// </summary>
 internal sealed partial class ContextCalls
 {
+    private readonly FlowGraphs flowGraphs;
+
     private readonly Dictionary<object, List<ContextSite>> callers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<object>> answered = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> unseen = new(ReferenceEqualityComparer.Instance);
@@ -29,9 +31,10 @@ internal sealed partial class ContextCalls
     private readonly List<ContextSite> sites = [];
     private readonly LocalTiers tiers;
 
-    public ContextCalls(AnalysisScope program, TypeInterner interner, LocalTiers? tiers = null)
+    public ContextCalls(FlowGraphs flowGraphs, AnalysisScope program, TypeInterner interner, LocalTiers? tiers = null)
     {
-        this.tiers = tiers ?? LocalTiers.Current;
+        this.flowGraphs = flowGraphs;
+        this.tiers = tiers ?? flowGraphs.Tiers;
 
         foreach(var root in program.Bodies)
         {
@@ -53,12 +56,13 @@ internal sealed partial class ContextCalls
                     new Frame(constructor, HeldBy(constructor), type));
             }
 
-            foreach(var (abstractType, slot, answer, _) in Answers(type, interner))
+            var fills = flowGraphs.FillsOf(type, interner);
+            foreach(var (abstractType, slot, answer, _) in fills.Methods())
             {
                 Answer(abstractType, slot, answer.Member);
             }
 
-            foreach(var (abstractType, slot, answering) in AccessorAnswers(type, interner))
+            foreach(var (abstractType, slot, answering) in fills.Accessors())
             {
                 Answer(abstractType, slot, answering);
             }
@@ -66,28 +70,6 @@ internal sealed partial class ContextCalls
     }
 
     public IReadOnlyList<ContextSite> Sites => sites;
-
-    public static bool Owes(object node)
-    {
-        return node switch
-        {
-            InvocationExpression call => call.ContextTypes.Count > 0,
-            NewExpression allocation => allocation.ContextTypes.Count > 0,
-            FunctionReferenceExpression reference => reference.ContextTypes.Count > 0,
-            ForEachStatement loop => loop.GetEnumerator is { ContextBindingsList.Count: > 0 }
-                || loop.MoveNext is { ContextBindingsList.Count: > 0 }
-                || ClrCallbacks.DisposeOf(loop) is { ContextBindingsList.Count: > 0 },
-            ObjectInitializerAssignment { Add.ContextBindingsList.Count: > 0 } => true,
-            ConcreteType type => Chains(type).Any(chain => chain.Keys.Count > 0),
-            _ => false,
-        };
-    }
-
-    public static bool OwesADrop(AnalysisScope program)
-    {
-        return program.Types.OfType<ConcreteType>().SelectMany(type => type.MethodsList)
-            .Any(method => method is { Name: "Drop" or "Dispose", ParametersList.Count: 0, Modifiers.IsStatic: false, ContextBindingsList.Count: > 0 });
-    }
 
     public ContextSite? Unmet(ContextSite site, IMistType key)
     {

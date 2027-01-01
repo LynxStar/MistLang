@@ -1,0 +1,12 @@
+namespace StackOnly;
+
+public ref struct Cursor
+{
+    public int Position;
+}
+
+public readonly ref struct FrozenCursor
+{
+    public int Position;
+    public FrozenCursor(int position) { Position = position; }
+}

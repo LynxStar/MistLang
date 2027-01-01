@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -26,8 +27,11 @@ internal sealed class OriginSurvey
     private readonly Dictionary<LocalVariable, LambdaExpression> heldLambdas = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Method, LocalFunctionStatement> functions = new(ReferenceEqualityComparer.Instance);
 
-    public OriginSurvey(object root, bool isClosure)
+    private readonly ThisEscapes escapes;
+
+    public OriginSurvey(ThisEscapes escapes, object root, bool isClosure)
     {
+        this.escapes = escapes;
         var (parameters, inside) = (isClosure, root) switch
         {
             (true, LambdaExpression lambda) => (lambda.Parameters, Captures.Inside(lambda)),
@@ -88,7 +92,7 @@ internal sealed class OriginSurvey
 
                     break;
 
-                case RefRebindStatement { Local: { } rebound } rebind:
+                case RefRebindStatement when SourceBinding.Of(node) is { Local: var rebound } rebind:
                     if(refTargets.TryGetValue(rebound, out var referents))
                     {
                         referents.Add(rebind.Source);
@@ -101,33 +105,20 @@ internal sealed class OriginSurvey
                     values[binding] = [ambient.Value];
                     break;
 
-                case AssignmentExpression assignment:
-                    foreach(var (target, value) in Deconstructions.Pairs(assignment))
+                case AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression:
+                    foreach(var write in SourceWrite.Leaves(node))
                     {
-                        Assign(target, value);
+                        Assign(write.Target, write.Value);
                     }
 
-                    if(assignment.Target is TupleLiteralExpression written)
+                    if(SourceWrite.Assignment(node)?.Target is TupleLiteralExpression written)
                     {
                         targets.UnionWith(BodyWalker.DescendantsAndSelf(written));
                     }
 
-                    break;
-
-                case CompoundAssignmentExpression compound:
-                    Assign(compound.Target, compound);
-
-                    if(compound.Operator is { Modifiers.IsIntrinsic: false } compoundOperator)
+                    if(node is CompoundAssignmentExpression compound && AppliedOperator.Dispatch(compound) is { } appliedCompound)
                     {
-                        MarkHanded([compound.Target, compound.Value], compoundOperator.ParametersList);
-                    }
-
-                    break;
-
-                case SwapExpression or ReplaceExpression:
-                    foreach(var (target, value) in Exchanges.Stores(node))
-                    {
-                        Assign(target, value);
+                        MarkHanded(appliedCompound.Operands, appliedCompound.Method.ParametersList);
                     }
 
                     break;
@@ -140,7 +131,7 @@ internal sealed class OriginSurvey
                         MarkStructAssigned(Operands.ReceiverOf(invocation));
                     }
 
-                    if(invocation.Method is { Modifiers.IsStatic: false } called && Operands.ReceiverOf(invocation) is { } receiver && ThisEscapes.Leaks(called))
+                    if(invocation.Method is { Modifiers.IsStatic: false } called && Operands.ReceiverOf(invocation) is { } receiver && escapes.Leaks(called))
                     {
                         MarkEscaped(receiver);
                     }
@@ -156,7 +147,7 @@ internal sealed class OriginSurvey
                     break;
 
                 case IndexExpression { Indexer: { } indexer } index:
-                    MarkHanded([index.Index], indexer.ParametersList);
+                    MarkHanded(index.Arguments, indexer.ParametersList);
 
                     if(Leaks(indexer.Getter, indexer.Setter))
                     {
@@ -165,20 +156,12 @@ internal sealed class OriginSurvey
 
                     break;
 
-                case BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binaryOperator } binary:
-                    MarkHanded([binary.Left, binary.Right], binaryOperator.ParametersList);
+                case BinaryExpression or UnaryExpression when AppliedOperator.Dispatch(node) is { } applied:
+                    MarkHanded(applied.Operands, applied.Method.ParametersList);
                     break;
 
-                case UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unaryOperator } unary:
-                    MarkHanded([unary.Operand], unaryOperator.ParametersList);
-                    break;
-
-                case ImplicitConversionExpression { Operator: { } implicitOperator } conversion when Retains(implicitOperator):
-                    MarkHanded([conversion.Operand], implicitOperator.ParametersList);
-                    break;
-
-                case CastExpression { Operator: { } castOperator } cast when Retains(castOperator):
-                    MarkHanded([cast.Operand], castOperator.ParametersList);
+                case ImplicitConversionExpression or CastExpression when AppliedOperator.Of(node) is { Method: CastOperator conversion } applied && Retains(conversion):
+                    MarkHanded(applied.Operands, conversion.ParametersList);
                     break;
 
                 case NewExpression allocation:
@@ -270,33 +253,31 @@ internal sealed class OriginSurvey
 
     private static IEnumerable<LocalVariable> Sources(Expression value)
     {
-        return Stripped(value) switch
+        return Operands.Selected(value).SelectMany(source => source switch
         {
             LocalReferenceExpression reference => [reference.Local],
             MethodGroupExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Origins.Shares(local.Type)),
             FunctionReferenceExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Origins.Shares(local.Type)),
-            SwitchExpression chosen => chosen.Arms.SelectMany(arm => Sources(arm.Result)),
-            CoalesceExpression coalesce => Sources(coalesce.Left).Concat(Sources(coalesce.Right)),
             AssignmentExpression assignment => Sources(assignment.Value),
             _ => [],
-        };
+        });
     }
 
-    private static bool Leaks(ExtensionPropertyAccessExpression access)
+    private bool Leaks(ExtensionPropertyAccessExpression access)
     {
         return access.Block?.Receiver is not { } receiver
-            || new[] { access.Property.Getter, access.Property.Setter }.Any(accessor => accessor is { IsAuto: false } && ThisEscapes.LeaksReceiver(accessor, receiver));
+            || new[] { access.Property.Getter, access.Property.Setter }.Any(accessor => accessor is { IsAuto: false } && escapes.LeaksReceiver(accessor, receiver));
     }
 
-    private static bool Leaks(PropertyAccessor? getter, PropertyAccessor? setter)
+    private bool Leaks(PropertyAccessor? getter, PropertyAccessor? setter)
     {
-        return (getter is { IsAuto: false } && ThisEscapes.Leaks(getter)) || (setter is { IsAuto: false } && ThisEscapes.Leaks(setter));
+        return (getter is { IsAuto: false } && escapes.Leaks(getter)) || (setter is { IsAuto: false } && escapes.Leaks(setter));
     }
 
-    private static bool Retains(CastOperator conversion)
+    private bool Retains(CastOperator conversion)
     {
         return conversion.ClonesThrough is { } through
-            ? ThisEscapes.Leaks(through)
+            ? escapes.Leaks(through)
             : !(conversion.CopiesClone || conversion.CopiesDerivedClone || conversion.Modifiers.IsIntrinsic);
     }
 
@@ -378,16 +359,11 @@ internal sealed class OriginSurvey
 
     private void MarkByRef(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
     {
-        if(parameters is null)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            return;
-        }
-
-        for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
-        {
-            if(parameters[i].Modifier.IsRef)
+            if(input.Modifier.IsRef)
             {
-                MarkAliased(arguments[i]);
+                MarkAliased(input.Source);
             }
         }
     }
@@ -410,11 +386,11 @@ internal sealed class OriginSurvey
 
     private void MarkHanded(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
     {
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in ArgumentInput.Bind(arguments, parameters))
         {
-            if(parameters is null || i >= parameters.Count || !(parameters[i].Modifier.Ownership is OwnershipKind.Owned || IsLease(parameters[i].Modifier)))
+            if(!input.RetainsOrLeases)
             {
-                MarkEscaped(arguments[i]);
+                MarkEscaped(input.Source);
             }
         }
     }
@@ -432,11 +408,6 @@ internal sealed class OriginSurvey
         escaped.UnionWith(Sources(value));
     }
 
-    private static bool IsLease(ParameterModifier modifier)
-    {
-        return modifier.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen || modifier is { IsReadonly: true, IsRef: true };
-    }
-
     private void MarkCaptured(IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside)
     {
         var names = Captures.OwnNames(parameters, inside);
@@ -448,17 +419,6 @@ internal sealed class OriginSurvey
                 _ = escaped.Add(reference.Local);
             }
         }
-    }
-
-    private static Expression Stripped(Expression expression)
-    {
-        return expression switch
-        {
-            ImplicitConversionExpression { Operator: null } conversion => Stripped(conversion.Operand),
-            CastExpression { Operator: null } cast => Stripped(cast.Operand),
-            AsExpression converted => Stripped(converted.Operand),
-            _ => expression,
-        };
     }
 
     private void MarkStructAssigned(Expression? receiver)
@@ -486,24 +446,12 @@ internal sealed class OriginSurvey
 
     private static LocalVariable? Root(Expression place, Func<IMistType, bool> isHeldByValue)
     {
-        return place switch
-        {
-            LocalReferenceExpression reference when isHeldByValue(reference.Local.Type) => reference.Local,
-            MemberAccessExpression { Member: FieldResult } access when isHeldByValue(access.Receiver.Type) => Root(access.Receiver, isHeldByValue),
-            IndexExpression { Indexer: null } index when isHeldByValue(index.Receiver.Type) => Root(index.Receiver, isHeldByValue),
-            _ => null,
-        };
+        return SourcePlace.Of(place).ValueRoot(isHeldByValue);
     }
 
     private static Expression? ReceiverOf(Expression target)
     {
-        return target switch
-        {
-            MemberAccessExpression access => access.Receiver,
-            IndexExpression index => index.Receiver,
-            ExtensionPropertyAccessExpression extension => extension.Receiver,
-            _ => null,
-        };
+        return target is InvocationExpression ? null : SourcePlace.Of(target).Receiver;
     }
 }
 

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -80,6 +81,35 @@ public sealed class ClosingSiteLookupTests
     private void Record(Method method, InvocationExpression call, TypeSubstitution closing)
     {
         slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordMethod(method, [.. method.TypeParametersList.Select(parameter => closing.Bindings[parameter])], closing, call.Node);
+    }
+
+    [Fact]
+    public void AProofForALentArrayElementKeepsTheBorrowedType()
+    {
+        var page = HandBuiltModel.OwnedClass("Page");
+        var element = slots.Refinements.Built.Interner.GetOrCreateQualifiedType(page, OwnershipKind.Borrowed);
+        var lender = HandBuiltRefinements.Local(page);
+        var literal = new ArrayLiteralExpression(HandBuiltModel.Node(), element, [lender], slots.Closed(slots.Array, element, slots.Literal(1)));
+
+        var sites = Sites(HandBuiltRefinements.Evaluate(literal));
+
+        Assert.Same(element, sites.TargetOf(lender)?.Type);
+    }
+
+    [Fact]
+    public void ACoalescingArgumentMeetsTheInferredClosingWithoutAnotherProofAgainstTheOpenParameter()
+    {
+        var take = Generic("Take", "Size");
+        var open = slots.Closed(ring, take.TypeParametersList[0]);
+        take.ParametersList.Add(new Parameter("value", open));
+        var closed = slots.Closed(ring, slots.Literal(4));
+        var maybe = HandBuiltRefinements.Local(slots.Refinements.Built.Interner.GetOrCreateUnionType([closed, Void]), "maybe");
+        var fallback = HandBuiltRefinements.Local(closed);
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), maybe, fallback, open);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), take), [argument], Void, take, [closed]);
+
+        Assert.Same(open, Sites(HandBuiltRefinements.Evaluate(argument)).TargetOf(fallback)?.Type);
+        Assert.Null(Sites(HandBuiltRefinements.Evaluate(call)).TargetOf(fallback));
     }
 
     public static TheoryData<string> StatingReceivers { get; } = ["method name", "member access"];

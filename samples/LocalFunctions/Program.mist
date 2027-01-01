@@ -144,6 +144,37 @@ public class Program
         }
 
         Console.WriteLine($"Half(8)={Half(8)}");
+
+        ContextCapture("local");
+    }
+
+    static int AddOffset(int n) with int offset
+    {
+        return n + offset;
+    }
+
+    static void ContextCapture<T>(T label)
+    {
+        with 3;
+        var n = 5;
+
+        T Echo()
+        {
+            return label;
+        }
+
+        int Read()
+        {
+            return AddOffset(n);
+        }
+
+        Console.WriteLine($"{Echo()} initial={Read()}");
+        with(10)
+        {
+            n = 6;
+            Console.WriteLine($"{Echo()} shadowed={Read()}");
+        }
+        Console.WriteLine($"{Echo()} restored={Read()}");
     }
 
     public static void Main(string[] args)

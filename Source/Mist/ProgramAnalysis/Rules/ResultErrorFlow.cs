@@ -1,27 +1,24 @@
 using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVariable>>
+internal sealed class ResultErrorFlow(FlowContent content) : IFlowLattice<ImmutableHashSet<object>>
 {
-    private static readonly ConditionalWeakTable<ReplaceExpression, LocalVariable> Yields = [];
+    private static readonly ImmutableHashSet<object> Empty = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
 
     public static void Judge(object root, AnalysisContext context, IReadOnlyDictionary<ResultIdentityExpression, ResultCase> proven)
     {
-        Judge(context.GraphOf(root), context, proven, ImmutableHashSet<LocalVariable>.Empty);
+        var graph = context.GraphOf(root);
+        new ResultErrorFlow(new FlowContent(context.Model.Clones, graph)).Judge(graph, context, proven, Empty);
     }
 
-    private static void Judge(FlowGraph graph, AnalysisContext context, IReadOnlyDictionary<ResultIdentityExpression, ResultCase> proven, ImmutableHashSet<LocalVariable> entry)
+    private void Judge(FlowGraph graph, AnalysisContext context, IReadOnlyDictionary<ResultIdentityExpression, ResultCase> proven, ImmutableHashSet<object> entry)
     {
-        var hoisted = graph.Nested.Where(pair => pair.Key is LocalFunctionStatement).ToDictionary(ReferenceEqualityComparer.Instance);
-        FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(graph, new ResultErrorFlow(), entry).Replay((state, step) =>
+        FlowSolution<ImmutableHashSet<object>>.Check(graph, this, entry).Replay((state, step) =>
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: ResultIdentityExpression identity }
                 && (proven.TryGetValue(identity, out var selected) ? selected == ResultCase.Failure : IsError(identity.Operand, state)))
@@ -31,73 +28,61 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
 
             if(step.Kind == FlowStepKind.Evaluate && graph.Nested.TryGetValue(step.Node, out var nested))
             {
-                _ = hoisted.Remove(step.Node);
                 Judge(nested, context, proven, state);
             }
         });
-
-        foreach(var unreached in hoisted.Values)
-        {
-            Judge(unreached, context, proven, ImmutableHashSet<LocalVariable>.Empty);
-        }
     }
 
-    public ImmutableHashSet<LocalVariable> Join(ImmutableHashSet<LocalVariable> left, ImmutableHashSet<LocalVariable> right)
+    public ImmutableHashSet<object> Join(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
     {
         return left.Union(right);
     }
 
-    public bool Same(ImmutableHashSet<LocalVariable> left, ImmutableHashSet<LocalVariable> right)
+    public bool Same(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
     {
         return left.SetEquals(right);
     }
 
-    public ImmutableHashSet<LocalVariable> Transfer(ImmutableHashSet<LocalVariable> state, FlowStep step)
+    public ImmutableHashSet<object> Transfer(ImmutableHashSet<object> state, FlowStep step)
     {
-        return step switch
+        var write = content.WriteAt(step);
+        if(write.Variable is { } variable)
         {
-            { Kind: FlowStepKind.Bind, Variable: { IsKnownResultError: true } variable } => state.Add(variable),
-            { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Local: var local, Initializer: { } value } } => Set(state, local, IsError(value, state)),
-            { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { Target: LocalReferenceExpression { Local: var local }, Value: var value } } => Set(state, local, IsError(value, state)),
-            { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression { Local: var local } } } => state.Remove(local),
-            { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression } => Exchanged(state, step.Node),
-            _ => state,
-        };
+            if(write.Matched && variable.IsKnownResultError)
+            {
+                return state.Add(variable);
+            }
+
+            return write.Initializer is { } value ? Set(state, variable, IsError(value, state)) : state;
+        }
+
+        var next = write.ReturnedOld is { } returned ? Set(state, returned.Site, IsError(returned.Value, state)) : state;
+        foreach(var store in write.Stores)
+        {
+            if(store.Target is LocalReferenceExpression target)
+            {
+                next = Set(next, target.Local, IsError(store.Value, state));
+            }
+        }
+
+        return next;
     }
 
-    private static ImmutableHashSet<LocalVariable> Exchanged(ImmutableHashSet<LocalVariable> state, object exchange)
+    private static ImmutableHashSet<object> Set(ImmutableHashSet<object> state, object key, bool error)
     {
-        var yielded = exchange is ReplaceExpression replace ? Set(state, Yielded(replace), IsError(replace.Slot, state)) : state;
-        return Exchanges.Stores(exchange)
-            .Where(store => store.Target is LocalReferenceExpression)
-            .Aggregate(yielded, (exchanged, store) => Set(exchanged, ((LocalReferenceExpression)store.Target).Local, IsError(store.Value, state)));
+        return error ? state.Add(key) : state.Remove(key);
     }
 
-    /// <summary>
-    /// A replace yields its slot's old value, which the replace's own store has already overwritten by the time
-    /// anything reads the result, so the result is tracked as a stand-in local of its own.
-    /// </summary>
-    private static LocalVariable Yielded(ReplaceExpression replace)
-    {
-        return Yields.GetValue(replace, replaced => new LocalVariable("<replaced>", replaced.Type));
-    }
-
-    private static ImmutableHashSet<LocalVariable> Set(ImmutableHashSet<LocalVariable> state, LocalVariable local, bool error)
-    {
-        return error ? state.Add(local) : state.Remove(local);
-    }
-
-    private static bool IsError(Expression expression, ImmutableHashSet<LocalVariable> state)
+    private static bool IsError(Expression expression, ImmutableHashSet<object> state)
     {
         return expression switch
         {
             LocalReferenceExpression reference => state.Contains(reference.Local),
-            ReplaceExpression replace => state.Contains(Yielded(replace)),
             ResultIdentityExpression identity => IsError(identity.Operand, state),
             ImplicitConversionExpression conversion => IsError(conversion.Operand, state),
             CastExpression cast => IsError(cast.Operand, state),
             AsExpression converted => IsError(converted.Operand, state),
-            _ => false,
+            _ => state.Contains(expression),
         };
     }
 }

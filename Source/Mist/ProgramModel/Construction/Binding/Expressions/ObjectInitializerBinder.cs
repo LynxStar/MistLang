@@ -71,9 +71,7 @@ internal static class ObjectInitializerBinder
     }
 
     /// <summary>
-    /// A COLLECTION element names no member and stands for a call to <c>Add</c>. The overload is resolved
-    /// HERE even though emission writes the element back as C# initializer syntax for Roslyn to resolve
-    /// again, so an element matching no Add is refused by the model rather than in the generated file.
+    /// A COLLECTION element names no member and stands for a call to <c>Add</c>.
     /// </summary>
     private static void AddElement(
         PropertyAssignmentNode assignment,
@@ -105,8 +103,8 @@ internal static class ObjectInitializerBinder
             return;
         }
 
-        var choice = OverloadResolution.Select(
-            group.Methods, [value], constructed, null, context.ProgramModel.TypeInterner, [false], group.Paths);
+        var choice = ctx.Enums.Choose([value], context, () => OverloadResolution.Select(
+            group.Methods, [value], constructed, null, context.ProgramModel.TypeInterner, [false], group.Paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen);
 
         if(choice.Selected is null)
         {
@@ -124,7 +122,7 @@ internal static class ObjectInitializerBinder
         var parameterTypes = choice.Selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
 
         bound.Add(new ObjectInitializerAssignment(
-            assignment, memberName: null, ImplicitConversions.AtParameters([value], choice.Selected, parameterTypes, interner, (ctx.Scope, context))[0], targetType: null, choice.Selected)
+            assignment, memberName: null, ImplicitConversions.AtParameters([value], choice.Form, interner, (ctx.Scope, context))[0], targetType: null, choice.Selected, form: choice.Form)
         {
             AddParameterTypes = parameterTypes,
         });
@@ -169,12 +167,12 @@ internal static class ObjectInitializerBinder
     {
         if(MemberResolution.IsStaticStorage(found))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotInstance, node, null, DiagnosticSnapshot.Type(type, type.Name), new NameValue(memberName));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotInstance, node, null, DiagnosticSnapshot.Type(type), new NameValue(memberName));
             return true;
         }
         else if(found is MethodGroupResult or TypeResult or EnumMemberResult)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotAssignable, node, null, DiagnosticSnapshot.Type(type, type.Name), new NameValue(memberName));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotAssignable, node, null, DiagnosticSnapshot.Type(type), new NameValue(memberName));
             return true;
         }
 

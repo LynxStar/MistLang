@@ -1,82 +1,52 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public interface IReader
-{
-    string Read()
-    {
-        var s = (string)MistContext.Peek<string>();
-        return s;
-    }
-}
-
-public class Reader : IReader
-{
-    public Reader()
-    {
-    }
-
-    public static Reader __CreateDefault()
-    {
-        return new Reader();
-    }
-
-    public string Read()
-    {
-        var s = (string)MistContext.Peek<string>();
-        return s;
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
+        int installed = 7;
+        int t1 = MistContext.slot0.Value;
+        MistContext.slot0.Value = installed;
+        try
         {
-            var __e1 = 7;
-            MistContext.Push<int>(__e1);
+            string installed_1 = "context";
+            string t2 = MistContext.slot1.Value;
+            MistContext.slot1.Value = installed_1;
             try
             {
-                {
-                    var __e2 = "context";
-                    MistContext.Push<string>(__e2);
-                    try
-                    {
-                        System.Console.WriteLine(StringExtensions_methodentry_0.Describe("x"));
-                        Reader reader = new Reader();
-                        IReader view = reader;
-                        System.Console.WriteLine(view.Read());
-                        System.Console.WriteLine(reader.Read());
-                    }
-                    finally
-                    {
-                        MistContext.Pop<string>();
-                    }
-                }
+                Console.WriteLine(StringExtensions_methodentry_0.Describe("x"));
+                Reader reader = new Reader();
+                IReader view = ((IReader)reader);
+                Console.WriteLine(view.Read());
+                Console.WriteLine(reader.Read());
             }
             finally
             {
-                MistContext.Pop<int>();
+                MistContext.slot1.Value = t2;
             }
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        finally
+        {
+            MistContext.slot0.Value = t1;
+        }
     }
 }
 
-public static class StringExtensions_methodentry_0
+#nullable enable annotations
+namespace Snippet;
+public interface IReader
 {
-    public static string Describe(this string self)
+    public string Read();
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Reader : IReader
+{
+    public string Read()
     {
-        var n = (int)MistContext.Peek<int>();
-        return System.FormattableString.Invariant($"{self}:{n}");
+        string s = MistContext.slot1.Value;
+        return s;
     }
 }

@@ -1,75 +1,51 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class FixedArray<TValue, TSize>
-    where TSize : IConstIntegral
-{
-    public static int Size => ((int)TSize.Value);
-
-    public int GetSize()
-    {
-        return ((int)TSize.Value);
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"FixedArray<Size={((int)TSize.Value)}>");
-    }
-
-    public FixedArray()
-    {
-    }
-
-    public static FixedArray<TValue, TSize> __CreateDefault()
-    {
-        return new FixedArray<TValue, TSize>();
-    }
-}
-
-public class Matrix<TRows, TCols>
-    where TRows : IConstIntegral
-    where TCols : IConstIntegral
-{
-    public static int Rows => ((int)TRows.Value);
-    public static int Cols => ((int)TCols.Value);
-
-    public int GetRows()
-    {
-        return ((int)TRows.Value);
-    }
-
-    public int GetCols()
-    {
-        return ((int)TCols.Value);
-    }
-
-    public Matrix()
-    {
-    }
-
-    public static Matrix<TRows, TCols> __CreateDefault()
-    {
-        return new Matrix<TRows, TCols>();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        FixedArray<int, Const_5> arr = new FixedArray<int, Const_5>();
-        System.Console.WriteLine(arr.Describe());
-        Matrix<Const_3, Const_4> mat = new Matrix<Const_3, Const_4>();
-        System.Console.WriteLine(System.FormattableString.Invariant($"Matrix<{mat.GetRows()}x{mat.GetCols()}>"));
+        FixedArray_Of_Int32_And_Runtime_Int32 arr = new FixedArray_Of_Int32_And_Runtime_Int32(5);
+        Console.WriteLine(arr.Describe());
+        Matrix_Of_Runtime_Int32_And_Runtime_Int32 mat = new Matrix_Of_Runtime_Int32_And_Runtime_Int32(3, 4);
+        string t5 = MistText.Format(mat.GetRows());
+        string t8 = MistText.Format(mat.GetCols());
+        Console.WriteLine((((("Matrix<" + t5) + "x") + t8) + ">"));
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class FixedArray_Of_Int32_And_Runtime_Int32
+{
+    internal int __value_Snippet_FixedArray____Size;
+    public string Describe()
     {
+        return (("FixedArray<Size=" + MistText.Format(this.__value_Snippet_FixedArray____Size)) + ">");
     }
-
-    public static Program __CreateDefault()
+    public FixedArray_Of_Int32_And_Runtime_Int32(int Size)
     {
-        return new Program();
+        this.__value_Snippet_FixedArray____Size = Size;
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+public class Matrix_Of_Runtime_Int32_And_Runtime_Int32
+{
+    internal int __value_Snippet_Matrix____Rows;
+    internal int __value_Snippet_Matrix____Cols;
+    public int GetRows()
+    {
+        return this.__value_Snippet_Matrix____Rows;
+    }
+    public int GetCols()
+    {
+        return this.__value_Snippet_Matrix____Cols;
+    }
+    public Matrix_Of_Runtime_Int32_And_Runtime_Int32(int Rows, int Cols)
+    {
+        this.__value_Snippet_Matrix____Rows = Rows;
+        this.__value_Snippet_Matrix____Cols = Cols;
     }
 }

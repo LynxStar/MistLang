@@ -27,10 +27,9 @@ internal sealed class NewtypeSourceDeclarations
         };
     }
 
-    public void Discover(Action discover)
+    public static NewtypeSourceDeclarations ForDiscovery(BuilderContext context)
     {
-        // A construction interned during discovery can still name a placeholder that this pass replaces.
-        context.ProgramModel.Discarding(() => context.Diagnostics.Withhold(discover), isolateTypes: true).Discard();
+        return BindingAttempt.Probe(context, trial => new NewtypeSourceDeclarations(trial), isolateTypes: true);
     }
 
     public IMistType Find(TypeReferenceNode reference, Scope scope)
@@ -51,9 +50,7 @@ internal sealed class NewtypeSourceDeclarations
             return concrete.BaseType;
         }
 
-        MistType? found = null;
-        Discover(() => found = BaseOf(concrete));
-        return found;
+        return ForDiscovery(context).BaseOf(concrete);
     }
 
     private MistType? BaseOf(MistType type)
@@ -103,7 +100,7 @@ internal sealed class NewtypeSourceDeclarations
         }
 
         var found = written.Enclosing is { } enclosing
-            ? resolver.ResolveNestedGeneric(written.Name, enclosing.OuterArgs, enclosing.Nested, written.TypeArgs, scope, written)
+            ? resolver.ResolveNestedGeneric(written.Name, enclosing.OuterArgs, enclosing.Nested, written.TypeArgs, scope, written, written.Continuation)
             : resolver.ResolveNamed(written.Name, written.TypeArgs, scope, written);
         var definition = Definition(found);
         if(definition is Newtype)

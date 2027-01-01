@@ -1,87 +1,87 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippets;
-
-public class AffineToken
-{
-    private int Id;
-
-    public AffineToken(int id)
-    {
-        this.Id = default(int);
-        this.Id = id;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine(System.FormattableString.Invariant($"AffineToken({this.Id}).Drop()"));
-    }
-}
-
-public class Counter
-{
-    private int Value;
-
-    public Counter(int v)
-    {
-        this.Value = default(int);
-        this.Value = v;
-    }
-}
-
-public class AffineContainer
-{
-    private AffineToken Inner;
-    private Counter Uses;
-    private int Id;
-
-    public AffineContainer(int id)
-    {
-        this.Id = default(int);
-        this.Inner = new AffineToken(id);
-        this.Uses = new Counter(0);
-        this.Id = id;
-    }
-
-    public void Drop()
-    {
-        try
-        {
-            System.Console.WriteLine("AffineContainer.Drop()");
-        }
-        finally
-        {
-            this.Inner.Drop();
-        }
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
         {
-            var __e1 = new AffineContainer(1);
-            MistContext.Push<AffineContainer>(__e1);
+            AffineContainer installed = new AffineContainer(1);
             try
             {
-                System.Console.WriteLine("Inside with block — container will be dropped");
+                AffineContainer t1 = MistContext.slot0.Value;
+                MistContext.slot0.Value = installed;
+                try
+                {
+                    Console.WriteLine("Inside with block — container will be dropped");
+                }
+                finally
+                {
+                    MistContext.slot0.Value = t1;
+                }
             }
             finally
             {
-                MistContext.Pop<AffineContainer>();
-                __e1.Drop();
+                installed.Drop();
             }
         }
-        System.Console.WriteLine("Done");
+        Console.WriteLine("Done");
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class AffineToken
+{
+    private int Id;
+    public AffineToken(int id)
     {
+        this.Id = id;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine((("AffineToken(" + MistText.Format(this.Id)) + ").Drop()"));
+    }
+}
+
+#nullable enable annotations
+namespace Snippets;
+public class Counter
+{
+    private int Value;
+    public Counter(int v)
+    {
+        this.Value = v;
+    }
+}
+
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class AffineContainer
+{
+    private AffineToken Inner;
+    private Counter Uses;
+    private int Id;
+    public AffineContainer(int id)
+    {
+        AffineToken t2 = new AffineToken(id);
+        this.Inner = t2;
+        Counter t3 = new Counter(0);
+        this.Uses = t3;
+        this.Id = id;
+    }
+    public void Drop()
+    {
+        try
+        {
+            Console.WriteLine("AffineContainer.Drop()");
+        }
+        finally
+        {
+            AffineToken t1 = this.Inner;
+            t1.Drop();
+        }
     }
 }

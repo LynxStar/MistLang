@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -121,6 +122,6 @@ public sealed class DerivedClonePurityTests
 
     private PurityInference Inference(MistType[] types)
     {
-        return new PurityInference(new AnalysisScope(types, [], [], []), f.Model.Interner, new CloneDerivation(types));
+        return new PurityInference(new FlowGraphs(), new AnalysisScope(types, [], [], []), f.Model.Interner, new CloneDerivation(types));
     }
 }

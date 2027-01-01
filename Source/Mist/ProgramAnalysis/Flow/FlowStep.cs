@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -27,7 +28,23 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal readonly record struct FlowStep(
     FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false,
-    SwitchExpression? SelectionTarget = null, bool RejectedGuard = false, Expression? BindingSource = null, IReadOnlyList<int>? BindingElements = null);
+    SwitchExpression? SelectionTarget = null, bool RejectedGuard = false, Expression? BindingSource = null, IReadOnlyList<int>? BindingElements = null)
+{
+    public IEnumerable<ValueHandoff> Transfers(BodyHandoffs body)
+    {
+        return body.Entering(this);
+    }
+
+    public bool RunsConstructor(FlowContent body)
+    {
+        return Kind is FlowStepKind.Run or FlowStepKind.Evaluate && Content(body).Runs.Any(run => run.Kind == RunKind.Construct);
+    }
+
+    public StepContent Content(FlowContent body)
+    {
+        return body.At(this);
+    }
+}
 
 internal enum FlowStepKind
 {

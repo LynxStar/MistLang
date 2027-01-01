@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
@@ -86,16 +87,8 @@ public sealed class CloneDiagnosticCauseTests
         var source = new ClassType("Source", "Probe", new Scope(null), null, null);
         var clone = Clone(source);
         var bag = new DiagnosticBag();
-        var originalNode = new TrueLiteralExpressionPrimaryNode
-        {
-            Span = new Storm.Runtime.SourceSpan(0, 1),
-            Origin = new ParsedOrigin(new SourceText("source.mist", "x")),
-        };
-        var reboundNode = sameNode ? originalNode : new TrueLiteralExpressionPrimaryNode
-        {
-            Span = originalNode.Span,
-            Origin = originalNode.Origin,
-        };
+        var originalNode = ParsedSyntax.Postfix("true").Target;
+        var reboundNode = sameNode ? originalNode : ParsedSyntax.Postfix("true").Target;
         bag.ReportAtNodeTyped(ProgramAnalysisDiagnostics.NotDefaultable, originalNode, null, DiagnosticSnapshot.Type(source));
         var original = Assert.Single(bag.Admitted);
 

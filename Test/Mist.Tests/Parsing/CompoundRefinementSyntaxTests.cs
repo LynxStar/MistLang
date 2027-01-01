@@ -1,9 +1,6 @@
-using Mist.Common.Diagnostics;
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.Parsing;
-using MistLexer = Mist.Lexing.MistLexer;
-using MistParser = Mist.Parsing.MistParser;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -17,9 +14,9 @@ public sealed class CompoundRefinementSyntaxTests
     [InlineData("type Either = int and > 0 | string;", "int and > 0 | string", 1)]
     public void ALeadingAndRefinementParsesAsTheCompoundPredicateAndPrintsBack(string source, string written, int operands)
     {
-        var first = Compound(Parse(source));
-        var printed = MistPrettyPrinter.Print(Parse(source), source);
-        var second = Compound(Parse(printed));
+        var first = Compound(ParsedSyntax.ParseFileOrFail(source, "probe.mist"));
+        var printed = MistPrettyPrinter.Print(ParsedSyntax.ParseFileOrFail(source, "probe.mist"), source);
+        var second = Compound(ParsedSyntax.ParseFileOrFail(printed, "probe.mist"));
 
         Assert.Contains($"= {written};", printed, StringComparison.Ordinal);
         Assert.Equal(operands, 1 + first.UnaryPatterns.Length);
@@ -29,7 +26,7 @@ public sealed class CompoundRefinementSyntaxTests
     [Fact]
     public void ARefinementWithoutTheLeadingAndStaysTheSimplePredicate()
     {
-        var root = Parse("type Small = int > 0 and < 10;");
+        var root = ParsedSyntax.ParseFileOrFail("type Small = int > 0 and < 10;", "probe.mist");
 
         Assert.Empty(Descendants(root).OfType<CompoundRefinementPredicateRefinementPredicateNode>());
         _ = Assert.Single(Descendants(root).OfType<SimpleRefinementPredicateRefinementPredicateNode>());
@@ -48,16 +45,6 @@ public sealed class CompoundRefinementSyntaxTests
     private static string Shape(Storm.Runtime.SyntaxNode node)
     {
         return $"{node.GetType().Name}({string.Join(",", node.Children().Where(child => child is not null).Select(Shape))})";
-    }
-
-    private static Storm.Runtime.SyntaxNode Parse(string source)
-    {
-        var diagnostics = new DiagnosticBag();
-        var result = new MistParser().Parse(new MistLexer().Lex(new SourceText("probe.mist", source), diagnostics), diagnostics);
-
-        Assert.DoesNotContain(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-
-        return Assert.IsAssignableFrom<Storm.Runtime.SyntaxNode>(result.Root);
     }
 
     private static IEnumerable<Storm.Runtime.SyntaxNode> Descendants(Storm.Runtime.SyntaxNode node)

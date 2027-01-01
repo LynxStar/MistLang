@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -32,12 +33,8 @@ internal static class RangeProof
 
     public static FactState AfterEvaluation(FactState state, Expression expression, FactReading reader)
     {
-        if(expression is InvocationExpression
-            {
-                Method: { Name: "GetOffsetAndLength", Modifiers.IsIntrinsic: true, DeclaringType.FullyQualifiedName: "Standard.Range" },
-                Receiver: MemberAccessExpression { IsConditional: false, Receiver: var range },
-                Arguments: [var length],
-            } && ValueOf(reader.Evaluated(ref state, range)) is { } value)
+        if(expression.Sequence is SequenceOperation.Validation(var range, var length)
+            && ValueOf(reader.Evaluated(ref state, range)) is { } value)
         {
             var measured = Normalize(state, reader.Evaluated(ref state, length));
             return state with { Bindings = state.Bindings.Set(new Validation(value, measured), value) };

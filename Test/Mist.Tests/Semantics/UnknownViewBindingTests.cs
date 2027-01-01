@@ -5,7 +5,6 @@
 // hands the summaries a tree it has already built.
 
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -29,7 +28,7 @@ public sealed class UnknownViewBindingTests
     [Fact]
     public void AWriterIsHiddenAndNamedWithItsParameterAndReceiver()
     {
-        var bound = f.Bind("sealedBox", MethodCall("Set", Reference("one")));
+        var bound = f.Bind("sealedBox.Set(one)");
 
         var diagnostic = Assert.Single(f.Errors());
         Assert.Equal(Hidden, diagnostic.Number.Value);
@@ -42,7 +41,7 @@ public sealed class UnknownViewBindingTests
     [Fact]
     public void AReaderOverloadIsSelectedWhereTheWriterIsHidden()
     {
-        var bound = f.Bind("widened", MethodCall("Set", Reference("text")));
+        var bound = f.Bind("widened.Set(text)");
 
         Assert.Empty(f.Errors());
         var call = Assert.IsType<InvocationExpression>(bound);
@@ -52,8 +51,8 @@ public sealed class UnknownViewBindingTests
     [Fact]
     public void AReaderAndAConcreteReceiverAreUntouched()
     {
-        var size = Assert.IsType<InvocationExpression>(f.Bind("widened", MethodCall("Size")));
-        var concrete = Assert.IsType<InvocationExpression>(f.Bind("ints", MethodCall("Set", Reference("one"))));
+        var size = Assert.IsType<InvocationExpression>(f.Bind("widened.Size()"));
+        var concrete = Assert.IsType<InvocationExpression>(f.Bind("ints.Set(one)"));
 
         Assert.Empty(f.Errors());
         Assert.Same(f.Int32, size.Type);
@@ -63,9 +62,9 @@ public sealed class UnknownViewBindingTests
     [Fact]
     public void AFieldReadsAsUnknownAndCannotBeAssigned()
     {
-        var read = f.Bind("widened", Access("Value"));
-        var written = f.Assign("widened", Access("Value"), Reference("one"));
-        var count = f.Assign("widened", Access("Count"), Reference("one"));
+        var read = f.Bind("widened.Value");
+        var written = f.Assign("widened.Value = one");
+        var count = f.Assign("widened.Count = one");
 
         _ = Assert.IsType<UnknownType>(Assert.IsType<MemberAccessExpression>(read).Type);
         _ = Assert.IsType<AssignmentExpression>(count);
@@ -77,12 +76,12 @@ public sealed class UnknownViewBindingTests
     [Fact]
     public void APropertyAndAnIndexerAreJudgedPerDirection()
     {
-        _ = f.Bind("widened", Access("Item"));
-        _ = f.Bind("widened", IndexWith(Reference("one")));
+        _ = f.Bind("widened.Item");
+        _ = f.Bind("widened[one]");
         Assert.Empty(f.Errors());
 
-        _ = f.Assign("widened", Access("Item"), Reference("one"));
-        _ = f.Assign("widened", IndexWith(Reference("one")), Reference("one"));
+        _ = f.Assign("widened.Item = one");
+        _ = f.Assign("widened[one] = one");
 
         Assert.Equal(
             ["'Item' cannot be assigned on 'Box<unknown>'", "'this[]' cannot be assigned on 'Box<unknown>'"],
@@ -92,8 +91,8 @@ public sealed class UnknownViewBindingTests
     [Fact]
     public void OnlyTheParameterBoundToUnknownHidesMembers()
     {
-        var first = f.Bind("pair", MethodCall("SetFirst", Reference("one")));
-        _ = f.Bind("pair", MethodCall("SetSecond", Reference("text")));
+        var first = f.Bind("pair.SetFirst(one)");
+        _ = f.Bind("pair.SetSecond(text)");
 
         _ = Assert.IsType<InvocationExpression>(first);
         var diagnostic = Assert.Single(f.Errors());
@@ -104,8 +103,8 @@ public sealed class UnknownViewBindingTests
     [Fact]
     public void AnInheritedWriterIsHiddenThroughTheBaseClauseAndANestedArgumentCounts()
     {
-        _ = f.Bind("derived", MethodCall("Keep", Reference("one")));
-        _ = f.Bind("nested", MethodCall("Set", Reference("one")));
+        _ = f.Bind("derived.Keep(one)");
+        _ = f.Bind("nested.Set(one)");
 
         Assert.Equal(
             ["'Keep' cannot be called on 'Derived<unknown>'", "'Set' cannot be called on 'Sealed<Box<unknown>>'"],
@@ -118,39 +117,12 @@ public sealed class UnknownViewBindingTests
     {
         f.DeclareForward();
 
-        _ = f.Bind("widened", MethodCall("Forward", Reference("one")));
-        var echo = f.Bind("widened", MethodCall("Echo", Reference("one")));
+        _ = f.Bind("widened.Forward(one)");
+        var echo = f.Bind("widened.Echo(one)");
 
         var diagnostic = Assert.Single(f.Errors());
         Assert.Contains("'Forward' cannot be called on 'Box<unknown>'", diagnostic.Message, StringComparison.Ordinal);
         _ = Assert.IsType<InvocationExpression>(echo);
-    }
-
-    private static ExpressionNode Reference(string local)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(local));
-    }
-
-    private static MethodCallSuffixPostfixSuffixNode MethodCall(string name, params ExpressionNode[] arguments)
-    {
-        var suffix = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        suffix.Name = BindingFragments.Token(name);
-        suffix.Arguments = BindingFragments.Arguments(arguments);
-        return suffix;
-    }
-
-    private static MemberAccessSuffixPostfixSuffixNode Access(string name)
-    {
-        var suffix = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        suffix.Name = BindingFragments.Token(name);
-        return suffix;
-    }
-
-    private static IndexSuffixPostfixSuffixNode IndexWith(ExpressionNode index)
-    {
-        var suffix = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
-        suffix.Index = index;
-        return suffix;
     }
 
     private sealed class Fixture
@@ -214,17 +186,14 @@ public sealed class UnknownViewBindingTests
             return Fragments.Diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error);
         }
 
-        public Expression Bind(string local, PostfixSuffixNode suffix)
+        public Expression Bind(string text)
         {
-            return Fragments.Bind(BindingFragments.Identifier(local), suffix);
+            return PostfixBinder.BindPostfix(ParsedSyntax.Postfix(text), Fragments.Binding, Fragments.Builder);
         }
 
-        public Expression Assign(string local, PostfixSuffixNode suffix, ExpressionNode value)
+        public Expression Assign(string text)
         {
-            var assignment = BindingFragments.Expression(BindingFragments.Identifier(local), suffix).AsAssignmentOrNull()!;
-            assignment.Group0 = new AssignmentNodeGroup0 { Operator = BindingFragments.Token("="), Value = value };
-
-            return ExpressionBinder.BindExpression(new AssignmentFormExpressionNode { Assignment = assignment }, Fragments.Binding, Fragments.Builder);
+            return ExpressionBinder.BindExpression(ParsedSyntax.Expression(text), Fragments.Binding, Fragments.Builder);
         }
 
         /// <summary>

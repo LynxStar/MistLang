@@ -1,31 +1,32 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static int SumAll(params int[] xs)
     {
         int total = 0;
-        foreach (int x in xs)
         {
-            total = total + x;
+            int[] t1 = xs;
+            int t2 = t1.Length;
+            int index = 0;
+            while ((index < t2))
+            {
+                int x = t1[index];
+                total = (total + x);
+                index = (index + 1);
+            }
         }
         return total;
     }
-
     public static void Main(string[] cmdArgs)
     {
-        int sum = SumAll(1, 2, 3, 4);
-        System.Console.WriteLine(System.FormattableString.Invariant($"sum={sum}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        int[] t1 = new int[4];
+        t1[0] = 1;
+        t1[1] = 2;
+        t1[2] = 3;
+        t1[3] = 4;
+        int sum = Program.SumAll(t1);
+        Console.WriteLine(("sum=" + MistText.Format(sum)));
     }
 }

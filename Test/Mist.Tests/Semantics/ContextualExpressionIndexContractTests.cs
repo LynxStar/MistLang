@@ -31,8 +31,8 @@ public sealed class ContextualExpressionIndexContractTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0354", diagnostic.Number.Value);
         Assert.Contains("'int'", diagnostic.Message);
-        Assert.Equal("hand-built.mist", diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 46), new LinePosition(1, 47)), diagnostic.Position());
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 1), new LinePosition(1, 4)), diagnostic.Position());
     }
 
     [Fact]
@@ -43,11 +43,8 @@ public sealed class ContextualExpressionIndexContractTests
         _ = BindingFragments.Member(printer, "Take", f.Built.Type("Void"), f.Built.Type("Int32"));
         _ = BindingFragments.Member(printer, "Take", f.Built.Type("Void"), f.Built.Type("String"));
         _ = f.Local("printer", printer);
-        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-        call.Name = BindingFragments.Token("Take");
-        call.Arguments = BindingFragments.Arguments(BindingFragments.Expression(Integer("5"), Index()));
 
-        var bound = Assert.IsType<ErrorExpression>(f.Bind(BindingFragments.Identifier("printer"), call));
+        var bound = Assert.IsType<ErrorExpression>(f.BindPostfix("printer.Take(5[0])", f.Binding));
 
         Assert.True(bound.IsReported);
         Assert.Equal("MIST0354", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -64,7 +61,7 @@ public sealed class ContextualExpressionIndexContractTests
             ? (Expression)new ErrorExpression(HandBuiltModel.Node())
             : HandBuiltModel.Literal(f.Built.Type("Int32"), 5L);
         _ = f.Local("broken", ErrorType.Instance, failed: true);
-        var node = Index(failed == "index" ? BindingFragments.Expression(BindingFragments.Identifier("broken")) : null);
+        var node = Index(failed == "index" ? "broken" : "0");
 
         var bound = Assert.IsType<ErrorExpression>(IndexBinder.Bind(node, receiver, f.Binding, f.Builder));
 
@@ -110,7 +107,7 @@ public sealed class ContextualExpressionIndexContractTests
         _ = f.Local("position", f.Built.Type("Int16"));
 
         var bound = Assert.IsType<IndexExpression>(IndexBinder.Bind(
-            Index(BindingFragments.Expression(BindingFragments.Identifier("position"))), receiver, f.Binding, f.Builder));
+            Index("position"), receiver, f.Binding, f.Builder));
 
         Assert.Same(integer, bound.Type);
         Assert.Same(shape == "user" ? indexer : null, bound.Indexer);
@@ -145,7 +142,7 @@ public sealed class ContextualExpressionIndexContractTests
         using(f.Binding.PushTargetType(text))
         {
             bound = IndexBinder.Bind(
-                Index(BindingFragments.Expression(BindingFragments.At<DefaultLiteralExpressionPrimaryNode>())),
+                Index("default"),
                 HandBuiltModel.Literal(widget), f.Binding, f.Builder);
         }
 
@@ -177,9 +174,9 @@ public sealed class ContextualExpressionIndexContractTests
         f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), f.Function("Step", integer, integer), f.Diagnostics);
         var written = form switch
         {
-            "lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) },
-            "method name" => BindingFragments.Expression(BindingFragments.Identifier("Step")),
-            _ => BindingFragments.Expression(BindingFragments.At<DefaultLiteralExpressionPrimaryNode>()),
+            "lambda" => "x => x",
+            "method name" => "Step",
+            _ => "default",
         };
 
         Expression bound;
@@ -221,19 +218,21 @@ public sealed class ContextualExpressionIndexContractTests
         var taking = new Indexer(integer, [new Parameter("wanted", wanted)], DeclarationFragments.Public) { DeclaringType = widget };
         widget.IndexersList.Add(new Indexer(text, [new Parameter("other", other)], DeclarationFragments.Public) { DeclaringType = widget });
         widget.IndexersList.Add(taking);
-        var lambda = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
-        var written = form switch
+        var indexSyntax = form switch
         {
-            "lambda" => lambda,
-            "parenthesized lambda" => BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode { Inner = lambda }),
-            "empty array" => BindingFragments.Expression(BindingFragments.At<ArrayLiteralExpressionPrimaryNode>()),
-            _ => BindingFragments.Expression(BindingFragments.At<TargetTypedNewExpressionNoArgsPrimaryNode>()),
+            "lambda" => Index("x => x"),
+            "parenthesized lambda" => Index("(x => x)"),
+            "empty array" => Index("[]"),
+            _ => new IndexSuffixPostfixSuffixNode
+            {
+                Index = BindingFragments.Expression(BindingFragments.At<TargetTypedNewExpressionNoArgsPrimaryNode>()),
+            },
         };
 
         Expression bound;
         using(f.Binding.PushTargetType(targeted ? integer : null))
         {
-            bound = IndexBinder.Bind(Index(written), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+            bound = IndexBinder.Bind(indexSyntax, HandBuiltModel.Literal(widget), f.Binding, f.Builder);
         }
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -253,10 +252,8 @@ public sealed class ContextualExpressionIndexContractTests
         var widget = HandBuiltModel.Class("Widget");
         widget.IndexersList.Add(new Indexer(text, [new Parameter("key", key)], DeclarationFragments.Public) { DeclaringType = widget });
         widget.IndexersList.Add(new Indexer(text, [new Parameter("other", HandBuiltModel.Class("Other"))], DeclarationFragments.Public) { DeclaringType = widget });
-        var written = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>();
-        written.Arguments = BindingFragments.Arguments(BindingFragments.Expression(Integer("5")));
 
-        var bound = IndexBinder.Bind(Index(BindingFragments.Expression(written)), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+        var bound = IndexBinder.Bind(Index("new(5)"), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
 
         _ = Assert.IsType<ErrorExpression>(bound);
         Assert.Equal("MIST0378", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
@@ -275,17 +272,17 @@ public sealed class ContextualExpressionIndexContractTests
         widget.IndexersList.Add(new Indexer(text, [new Parameter("position", integer)], DeclarationFragments.Public) { DeclaringType = widget });
         widget.IndexersList.Add(new Indexer(text, [new Parameter("key", text)], DeclarationFragments.Public) { DeclaringType = widget });
         f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), f.Function("Step", integer, integer), f.Diagnostics);
-        PrimaryNode written = form switch
+        var written = form switch
         {
-            "default" => BindingFragments.At<DefaultLiteralExpressionPrimaryNode>(),
-            "method name" => BindingFragments.Identifier("Step"),
-            _ => BindingFragments.Identifier("missing"),
+            "default" => "default",
+            "method name" => "Step",
+            _ => "missing",
         };
 
         Expression bound;
         using(f.Binding.PushTargetType(form == "unknown name" ? text : null))
         {
-            bound = IndexBinder.Bind(Index(BindingFragments.Expression(written)), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+            bound = IndexBinder.Bind(Index(written), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
         }
 
         _ = Assert.IsType<ErrorExpression>(bound);
@@ -302,25 +299,7 @@ public sealed class ContextualExpressionIndexContractTests
         widget.IndexersList.Add(taking);
         widget.IndexersList.Add(new Indexer(text, [new Parameter("key", text)], DeclarationFragments.Public) { DeclaringType = widget });
         _ = f.Local("n", f.Built.Type("Int64"));
-        var written = (AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier("n"));
-        var relational = (RelationalComparisonRelationalNode)written.Assignment.Target.Left.Left.Left.Left;
-        written.Assignment.Target.Left.Left.Left.Left = new IsExpressionRelationalNode
-        {
-            Left = relational.Left,
-            Pattern = new PatternNode
-            {
-                OrPattern = new OrPatternNode
-                {
-                    Left = new AndPatternNode
-                    {
-                        Left = new DirectPatternUnaryPatternNode
-                        {
-                            Primary = new TypePatternPrimaryPatternNode { Type = BindingFragments.TypeName("Int64"), Name = BindingFragments.Token("seen") },
-                        },
-                    },
-                },
-            },
-        };
+        const string written = "n is Int64 seen";
 
         Expression bound;
         using(f.Binding.PushTargetType(text))
@@ -346,12 +325,12 @@ public sealed class ContextualExpressionIndexContractTests
         text.IndexersList.Add(new Indexer(integer, [new Parameter("position", integer)], DeclarationFragments.Public with { IsIntrinsic = true }) { DeclaringType = text });
         _ = f.Local("n", integer);
         _ = f.Local("picked", f.Built.Type(arm == "default" ? "Int32" : arm));
-        PrimaryNode result = arm == "default" ? BindingFragments.At<DefaultLiteralExpressionPrimaryNode>() : BindingFragments.Identifier("picked");
+        var result = arm == "default" ? "default" : "picked";
 
         Expression bound;
         using(f.Binding.PushTargetType(text))
         {
-            bound = IndexBinder.Bind(Index(Switch(result)), HandBuiltModel.Literal(text), f.Binding, f.Builder);
+            bound = IndexBinder.Bind(Index($"n switch {{ _ => {result} }}"), HandBuiltModel.Literal(text), f.Binding, f.Builder);
         }
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -408,18 +387,14 @@ public sealed class ContextualExpressionIndexContractTests
         }
 
         _ = f.Local("n", integer);
-        PrimaryNode leaf = form.EndsWith("text", StringComparison.Ordinal)
-            ? new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"a+\"") }
-            : Integer("1");
+        var leaf = form.EndsWith("text", StringComparison.Ordinal) ? "\"a+\"" : "1";
         var value = form switch
         {
-            "lambda" or "typed lambda" => new LambdaFormExpressionNode
-            {
-                Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x")), form == "lambda" ? null : "Int32"),
-            },
-            "array of 1" => BindingFragments.Expression(Array(leaf)),
-            "text" => BindingFragments.Expression(leaf),
-            _ => Switch(leaf),
+            "lambda" => "x => x",
+            "typed lambda" => "(Int32 x) => x",
+            "array of 1" => "[1]",
+            "text" => leaf,
+            _ => $"n switch {{ _ => {leaf} }}",
         };
 
         Expression bound;
@@ -452,10 +427,10 @@ public sealed class ContextualExpressionIndexContractTests
         var widget = HandBuiltModel.Class("Widget");
         widget.IndexersList.Add(new Indexer(pattern, [new Parameter("key", UnknownType.Instance)], DeclarationFragments.Public) { DeclaringType = widget });
         _ = f.Local("widget", widget);
-        var written = BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"a+\"") });
+        var written = "\"a+\"";
         for(var level = 1; level < depth; level++)
         {
-            written = BindingFragments.Expression(BindingFragments.Identifier("widget"), Index(written));
+            written = $"widget[{written}]";
         }
 
         Expression bound;
@@ -473,45 +448,8 @@ public sealed class ContextualExpressionIndexContractTests
 
         Assert.Same(pattern, innermost.Type);
     }
-
-    private static ArrayLiteralExpressionPrimaryNode Array(PrimaryNode element)
+    private static IndexSuffixPostfixSuffixNode Index(string value = "0")
     {
-        var literal = BindingFragments.At<ArrayLiteralExpressionPrimaryNode>();
-        literal.Elements = new ArrayElementListNode { First = BindingFragments.Expression(element), Expressions = [] };
-        return literal;
-    }
-
-    private static ExpressionNode Switch(PrimaryNode result)
-    {
-        var selection = BindingFragments.At<SwitchExpressionSuffixPostfixSuffixNode>();
-        selection.Arms = new SwitchArmListNode
-        {
-            SwitchArm = new SwitchArmNode
-            {
-                Pattern = new PatternNode
-                {
-                    OrPattern = new OrPatternNode
-                    {
-                        Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = new DiscardPatternPrimaryPatternNode() } },
-                    },
-                },
-                Result = BindingFragments.Expression(result),
-            },
-        };
-        return BindingFragments.Expression(BindingFragments.Identifier("n"), selection);
-    }
-
-    private static IndexSuffixPostfixSuffixNode Index(ExpressionNode? value = null)
-    {
-        var node = BindingFragments.At<IndexSuffixPostfixSuffixNode>(45);
-        node.Index = value ?? BindingFragments.Expression(Integer("0"));
-        return node;
-    }
-
-    private static IntegerLiteralExpressionPrimaryNode Integer(string value)
-    {
-        var node = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        node.IntegerLiteral = BindingFragments.Token(value);
-        return node;
+        return Assert.IsType<IndexSuffixPostfixSuffixNode>(ParsedSyntax.Parse($"[{value}]", MistParser.WithPositions.ParsePostfixSuffix));
     }
 }

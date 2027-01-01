@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -30,8 +30,8 @@ internal static partial class UsesTable
         if(StoragePlace(source, view) is { } place)
         {
             var field = BodyView.IsReceiver(place.Root) && place.Path is [Field { Modifiers.IsReadonly: false }];
-            if(field && taker is AssignmentExpression { IsCoalescing: false } assignment && ReferenceEquals(result, assignment.Value)
-                && !ResultIsUsed(assignment, view) && StoragePlace(assignment.Target, view) == place)
+            if(field && SourceWrite.Assignment(taker) is { Coalescing: false } assignment && ReferenceEquals(result, assignment.Value)
+                && !ResultIsUsed(assignment.Site, view) && StoragePlace(assignment.Target, view) == place)
             {
                 return [new Call { Uses = Takes.Location(Operand(source, view), UseAction.Borrow, source, view) }];
             }
@@ -42,8 +42,7 @@ internal static partial class UsesTable
                 return [new Call
                 {
                     Uses = [new Use(place, view.HolderOf(place), UseAction.Borrow, node)],
-                    ForwardLoan = (place, new Place(binding), node),
-                    RequiresRestore = true,
+                    Storage = new GrowArray(place, new Place(binding), node),
                 }];
             }
         }
@@ -53,7 +52,7 @@ internal static partial class UsesTable
 
     private static bool RetainedField(Expression target)
     {
-        return target is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+        return SourcePlace.Of(target).Field is not null
             && BorrowedElements.In(target.Type);
     }
 }

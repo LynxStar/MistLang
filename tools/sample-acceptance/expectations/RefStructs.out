@@ -32,4 +32,9 @@ sliced[2]=40
 val=100
 val=200
 val=300
+Numeric choice: int=1, long=2, interpolated=2
+cursor next=10, twice=18, current=9
+window first=5, array=5, base length=2
+window item=5
+window item=8
 === RefStructs Done ===

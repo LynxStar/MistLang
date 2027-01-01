@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -288,8 +289,9 @@ public sealed class UnknownViewDecisionTests
     [Fact]
     public void AnAssignmentWritesThroughTheLastAccessOfABarePostfixTarget()
     {
-        var access = Access("Value");
-        var target = BindingFragments.Expression(BindingFragments.Identifier("box"), Access("inner"), access).AsAssignmentOrNull()!.Target;
+        var expression = ParsedSyntax.Expression("box.inner.Value");
+        var target = expression.AsAssignmentOrNull()!.Target;
+        var access = Postfix(expression).Suffix[^1];
         var bare = BindingFragments.Identifier("local");
         var bareTarget = BindingFragments.Expression(bare).AsAssignmentOrNull()!.Target;
 
@@ -300,9 +302,7 @@ public sealed class UnknownViewDecisionTests
     [Fact]
     public void AnOperatorChainIsNotAStorageTarget()
     {
-        var sum = BindingFragments.Expression(BindingFragments.Identifier("a"), Access("Value")).AsAssignmentOrNull()!.Target;
-        var additive = Additive(sum);
-        additive.Group0 = [new AdditiveNodeGroup0 { Operator = BindingFragments.Token("+"), Right = Additive(BindingFragments.Expression(BindingFragments.Identifier("b")).AsAssignmentOrNull()!.Target).Left }];
+        var sum = ParsedSyntax.Expression("a.Value + b").AsAssignmentOrNull()!.Target;
 
         Assert.Null(AssignmentTargets.AccessNodeOf(sum));
     }
@@ -310,23 +310,16 @@ public sealed class UnknownViewDecisionTests
     [Fact]
     public void AParenthesizedTargetWritesThroughItsInnerAccess()
     {
-        var access = Access("Value");
-        var parenthesized = BindingFragments.At<ParenthesizedExpressionPrimaryNode>();
-        parenthesized.Inner = BindingFragments.Expression(BindingFragments.Identifier("box"), access);
-        var target = BindingFragments.Expression(parenthesized).AsAssignmentOrNull()!.Target;
+        var expression = ParsedSyntax.Expression("(box.Value)");
+        var target = expression.AsAssignmentOrNull()!.Target;
+        var parenthesized = Assert.IsType<ParenthesizedExpressionPrimaryNode>(Postfix(expression).Target);
+        var access = Assert.Single(Postfix(parenthesized.Inner).Suffix);
 
         Assert.Same(access, AssignmentTargets.AccessNodeOf(target));
     }
 
-    private static MemberAccessSuffixPostfixSuffixNode Access(string name)
+    private static PostfixNode Postfix(ExpressionNode expression)
     {
-        var access = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
-        access.Name = BindingFragments.Token(name);
-        return access;
-    }
-
-    private static AdditiveNode Additive(VoidCoalescingNode target)
-    {
-        return ((RelationalComparisonRelationalNode)target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
+        return Assert.IsType<PostfixExpressionUnaryNode>(MistAstGenerator.ExtractUnary(expression)).Primary;
     }
 }

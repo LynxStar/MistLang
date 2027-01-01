@@ -1,27 +1,23 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Buffer<TSize>
-    where TSize : IConstIntegral
+public class Program
 {
-    public static int Size => ((int)TSize.Value);
-
-    public int At(int index)
+    public static void Main(string[] args)
     {
-        return index;
-    }
-
-    public Buffer()
-    {
-    }
-
-    public static Buffer<TSize> __CreateDefault()
-    {
-        return new Buffer<TSize>();
+        Buffer_Of_Runtime_Int32 t1 = new Buffer_Of_Runtime_Int32(4);
+        int t2 = ((int)3);
+        Console.WriteLine(MistText.Format(((object)t1.At(t2))));
+        Tally t5 = new Tally();
+        int t6 = ((int)2);
+        Console.WriteLine(MistText.Format(((object)TallyExtensions_adhocsymbolicbounds_0.Pick(t5, t6))));
+        int t9 = ((int)2);
+        Console.WriteLine(MistText.Format(((object)Ranges.Width(t9, 5))));
     }
 }
 
+#nullable enable annotations
+namespace Snippet;
 public class Tally
 {
     public int Count
@@ -31,57 +27,29 @@ public class Tally
             return 3;
         }
     }
-
-    public Tally()
-    {
-    }
-
-    public static Tally __CreateDefault()
-    {
-        return new Tally();
-    }
 }
 
+#nullable enable annotations
+namespace Snippet;
 public class Ranges
 {
     public static int Width(int lo, int hi)
     {
-        return hi - lo;
-    }
-
-    public Ranges()
-    {
-    }
-
-    public static Ranges __CreateDefault()
-    {
-        return new Ranges();
+        return (hi - lo);
     }
 }
 
-public class Program
+#nullable enable annotations
+namespace Snippet;
+public class Buffer_Of_Runtime_Int32
 {
-    public static void Main(string[] args)
+    internal int __value_Snippet_Buffer___Size;
+    public int At(int index)
     {
-        System.Console.WriteLine(new Buffer<Const_4>().At(3).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine(TallyExtensions_adhocsymbolicbounds_0.Pick(new Tally(), 2).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        System.Console.WriteLine(Ranges.Width(2, 5).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return index;
     }
-
-    public Program()
+    public Buffer_Of_Runtime_Int32(int Size)
     {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
-    }
-}
-
-public static class TallyExtensions_adhocsymbolicbounds_0
-{
-    public static int Pick(this Tally self, int n)
-    {
-        return n;
+        this.__value_Snippet_Buffer___Size = Size;
     }
 }

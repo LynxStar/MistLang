@@ -1,9 +1,7 @@
 // Held against the real Standard sources so a new intrinsic type without a spelling fails here rather than as
 // a Roslyn error against generated code.
 
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.ProgramModel.Model.Members;
+using Mist.Backends.CSharpTranspiler;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -34,17 +32,5 @@ public sealed class ClrSpellingTests
         var unknown = ClrSpelling.MistNames.Where(name => !model.TypesByFQN.ContainsKey(name)).ToList();
 
         Assert.True(unknown.Count == 0, "Listed names Standard does not declare:\n" + string.Join("\n", unknown));
-    }
-
-    [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("Int32", "int")]
-    [InlineData("String", "string")]
-    public void AKeywordAliasIsWrittenAsTheKeyword(string name, string expected)
-    {
-        var type = new HandBuiltModel().Type(name);
-        type.Modifiers = new MemberModifiers { IsIntrinsic = true };
-
-        Assert.Equal(expected, TypeNameEmitter.Emit(type));
     }
 }

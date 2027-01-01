@@ -69,6 +69,17 @@ internal sealed class CloneFragments
         return Method(owner, "Clone", owner, HandBuiltModel.Block(body));
     }
 
+    public static CastOperator CopyConversion(ConcreteType owner, MistType source, MistType target, bool isImplicit)
+    {
+        var copy = new CastOperator(target, new Parameter("value", source), isImplicit, Public with { IsStatic = true })
+        {
+            DeclaringType = owner,
+            CopiesClone = true,
+        };
+        owner.CastOperatorsList.Add(copy);
+        return copy;
+    }
+
     public static NewExpression New(ConcreteType type)
     {
         return new NewExpression(HandBuiltModel.Node(), type, [], type.ConstructorsList[0], [], []);

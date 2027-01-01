@@ -16,25 +16,18 @@ public sealed class ReturnContractBindingTests
     [Fact]
     public void AValuedTopLevelReturnAnswersToTheExitCode()
     {
-        var returned = Bound(Method(topLevel: true, Returning(Seven())));
+        var returned = Bound(Method(topLevel: true, "return 7;"));
 
         Assert.True(returned.IsExitCode);
         Assert.Same(fragment.Built.Type("Int32"), returned.TargetType);
     }
 
-    [Fact]
-    public void ABareTopLevelReturnIsNoExitCode()
+    [Theory]
+    [InlineData(true, "return;")]
+    [InlineData(false, "return 7;")]
+    public void AReturnWithoutAnExitCodeValueUsesTheVoidTarget(bool topLevel, string statement)
     {
-        var returned = Bound(Method(topLevel: true, Returning(null)));
-
-        Assert.False(returned.IsExitCode);
-        Assert.Same(fragment.Built.Type("Void"), returned.TargetType);
-    }
-
-    [Fact]
-    public void AValuedReturnInAVoidMethodAnswersToVoid()
-    {
-        var returned = Bound(Method(topLevel: false, Returning(Seven())));
+        var returned = Bound(Method(topLevel: topLevel, statement));
 
         Assert.False(returned.IsExitCode);
         Assert.Same(fragment.Built.Type("Void"), returned.TargetType);
@@ -48,7 +41,7 @@ public sealed class ReturnContractBindingTests
         {
             DeclaringType = owner,
             Scope = fragment.Scope,
-            Body = Block(Returning(Seven())),
+            Body = Block("return 7;"),
         };
 
         Assert.Same(fragment.Built.Type("Void"), Bound(constructor).TargetType);
@@ -58,7 +51,7 @@ public sealed class ReturnContractBindingTests
     public void ASetterBodyReturnsVoid()
     {
         var integer = fragment.Built.Type("Int32");
-        var setter = new PropertyAccessor { Body = Block(Returning(Seven())) };
+        var setter = new PropertyAccessor { Body = Block("return 7;") };
 
         BodyBinder.BindAccessors(null, setter, new(integer), [], false, new Property("Count", integer, DeclarationFragments.Public), fragment.Types, fragment.Builder);
 
@@ -68,9 +61,7 @@ public sealed class ReturnContractBindingTests
     [Fact]
     public void AReturnInALambdaAmongTheTopLevelStatementsAnswersToTheLambda()
     {
-        var lambda = BindingFragments.At<BlockLambdaLambdaExpressionNode>();
-        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
-        lambda.Body = new BlockNode { Statements = [Returning(Seven())] };
+        var lambda = ParsedSyntax.Parse("() => { return 7; }", MistParser.WithPositions.ParseLambdaExpression);
         var context = new BindingContext(fragment.Scope, fragment.Built.Type("Void"))
         {
             ExitCodeType = fragment.Built.Type("Int32"),
@@ -82,7 +73,7 @@ public sealed class ReturnContractBindingTests
         Assert.Same(fragment.Built.Type("Int32"), context.ExitCodeType);
     }
 
-    private Method Method(bool topLevel, StatementNode statement)
+    private Method Method(bool topLevel, string statement)
     {
         return new Method("Main", fragment.Built.Type("Void"), [], DeclarationFragments.Public)
         {
@@ -99,20 +90,8 @@ public sealed class ReturnContractBindingTests
         return Assert.IsType<ReturnStatement>(Assert.Single(method.Body!.Statements));
     }
 
-    private static Block Block(StatementNode statement)
+    private static Block Block(string statement)
     {
-        return new Block(new BlockNode { Statements = [statement] });
-    }
-
-    private static ReturnStatementStatementNode Returning(ExpressionNode? value)
-    {
-        return new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = value } };
-    }
-
-    private static ExpressionNode Seven()
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token("7");
-        return BindingFragments.Expression(literal);
+        return new Block(ParsedSyntax.Block($"{{ {statement} }}"));
     }
 }

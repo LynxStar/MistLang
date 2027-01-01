@@ -15,36 +15,34 @@ namespace Mist.Tests.Helpers;
 
 internal sealed partial class PuritySpecFragments
 {
-    private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
-    private static readonly MemberModifiers Readonly = Public with { IsReadonly = true };
-    private static readonly MemberModifiers Pure = Readonly with { IsPure = true };
-    private static readonly MemberModifiers PureStatic = Pure with { IsStatic = true };
+    public static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
+    public static readonly MemberModifiers Readonly = Public with { IsReadonly = true };
+    public static readonly MemberModifiers Pure = Readonly with { IsPure = true };
+    public static readonly MemberModifiers PureStatic = Pure with { IsStatic = true };
     private static readonly MemberModifiers Local = Public with { IsLocal = true };
-    private static readonly MemberModifiers LocalReadonly = Local with { IsReadonly = true };
-    private static readonly MemberModifiers Static = Public with { IsStatic = true };
+    public static readonly MemberModifiers LocalReadonly = Local with { IsReadonly = true };
+    public static readonly MemberModifiers Static = Public with { IsStatic = true };
 
     private readonly HandBuiltModel model = new();
-    private readonly ClassType integer;
+
+    public ClassType Integer { get; }
     private readonly ClassType boolean;
     private readonly ClassType unit;
-    private readonly ClassType host = HandBuiltModel.Class("Host");
+
+    public ClassType Host { get; } = HandBuiltModel.Class("Host");
     private readonly ClassType globals = HandBuiltModel.Class("Globals");
-    private readonly Field counter;
-    private readonly Field limit;
+
+    public Field Counter { get; }
+
+    public Field Limit { get; }
 
     public PuritySpecFragments()
     {
-        integer = Primitive("Int32");
+        Integer = Primitive("Int32");
         boolean = Primitive("Boolean");
         unit = Primitive("Void");
-        counter = Field(globals, "Counter", integer, isStatic: true);
-        limit = Field(globals, "Limit", integer, isStatic: true, isReadonly: true);
-    }
-
-    public IReadOnlyList<Diagnostic> Analyze(string name)
-    {
-        return Inference(name) ?? Contracts(name) ?? Functions(name) ?? Defaults(name) ?? Getters(name) ?? Returns(name)
-            ?? throw new ArgumentOutOfRangeException(nameof(name));
+        Counter = Field(globals, "Counter", Integer, isStatic: true);
+        Limit = Field(globals, "Limit", Integer, isStatic: true, isReadonly: true);
     }
 
     private ClassType Primitive(string name)
@@ -54,9 +52,9 @@ internal sealed partial class PuritySpecFragments
         return type;
     }
 
-    private ConstructedType ArrayOfInt()
+    public ConstructedType ArrayOfInt()
     {
-        return model.Interner.GetOrCreateConstructedType(model.Type("Array<,>"), [integer, model.Interner.GetOrCreateUnknownValue(integer)]);
+        return model.Interner.GetOrCreateConstructedType(model.Type("Array<,>"), [Integer, model.Interner.GetOrCreateUnknownValue(Integer)]);
     }
 
     private FunctionType Function(bool pure, IMistType returns, params IMistType[] parameters)
@@ -64,19 +62,19 @@ internal sealed partial class PuritySpecFragments
         return model.Interner.GetOrCreateFunctionType(parameters, returns, pure);
     }
 
-    private IReadOnlyList<Diagnostic> Judge(IProgramAnalyzer analyzer, Method member, params MistType[] types)
+    public IReadOnlyList<Diagnostic> Judge(IProgramAnalyzer analyzer, Method member, params MistType[] types)
     {
         return model.Analyze(analyzer, member.Body, types, member.DeclaringType, member);
     }
 
-    private LiteralExpression Number(long value)
+    public LiteralExpression Number(long value)
     {
-        return Literal(integer, value);
+        return Literal(Integer, value);
     }
 
-    private BinaryExpression Arithmetic(Expression left, BinaryOperatorKind kind, Expression right)
+    public BinaryExpression Arithmetic(Expression left, BinaryOperatorKind kind, Expression right)
     {
-        return new BinaryExpression(Node(), left, kind, right, integer);
+        return new BinaryExpression(Node(), left, kind, right, Integer);
     }
 
     private BinaryExpression Compare(Expression left, BinaryOperatorKind kind, Expression right)
@@ -117,7 +115,7 @@ internal sealed partial class PuritySpecFragments
         return property;
     }
 
-    private static Method Method(MemberType owner, string name, IMistType returns, MemberModifiers modifiers, Block? body, params LocalVariable[] inputs)
+    public static Method Method(MemberType owner, string name, IMistType returns, MemberModifiers modifiers, Block? body, params LocalVariable[] inputs)
     {
         var method = new Method(name, returns, [.. inputs.Select(input => input.Parameter!)], modifiers) { DeclaringType = owner, Body = body };
         owner.MethodsList.Add(method);
@@ -145,7 +143,7 @@ internal sealed partial class PuritySpecFragments
         return new LocalVariable(name, type) { Ownership = ownership, IsReadonly = isReadonly };
     }
 
-    private static SyntaxNode Node(int offset = 0)
+    public static SyntaxNode Node(int offset = 0)
     {
         return HandBuiltModel.Node(offset);
     }
@@ -155,12 +153,12 @@ internal sealed partial class PuritySpecFragments
         return HandBuiltModel.Literal(type, value);
     }
 
-    private static LocalReferenceExpression Ref(LocalVariable local, int offset = 0)
+    public static LocalReferenceExpression Ref(LocalVariable local, int offset = 0)
     {
         return new LocalReferenceExpression(Node(offset), local);
     }
 
-    private static FieldReferenceExpression Own(Field field, int offset = 0)
+    public static FieldReferenceExpression Own(Field field, int offset = 0)
     {
         return new FieldReferenceExpression(Node(offset), field);
     }
@@ -175,7 +173,7 @@ internal sealed partial class PuritySpecFragments
         return new MemberAccessExpression(Node(offset), receiver, property.Name, property.Type, member: new PropertyResult(property, receiver.Type, []));
     }
 
-    private static MemberAccessExpression StaticRead(Field field, int offset = 0)
+    public static MemberAccessExpression StaticRead(Field field, int offset = 0)
     {
         var owner = field.DeclaringType!;
         return new MemberAccessExpression(Node(offset), new TypeReferenceExpression(Node(), owner), field.Name, field.Type, member: new FieldResult(field, owner, []));
@@ -186,7 +184,7 @@ internal sealed partial class PuritySpecFragments
         return new AssignmentExpression(Node(), target, value, target.Type);
     }
 
-    private static ExpressionStatement Set(Expression target, Expression value)
+    public static ExpressionStatement Set(Expression target, Expression value)
     {
         return new ExpressionStatement(Assign(target, value));
     }
@@ -196,12 +194,12 @@ internal sealed partial class PuritySpecFragments
         return new LocalDeclarationStatement(local, initializer);
     }
 
-    private static ReturnStatement Return(Expression value)
+    public static ReturnStatement Return(Expression value)
     {
         return new ReturnStatement(value, value.Type);
     }
 
-    private static Block Returning(Expression value)
+    public static Block Returning(Expression value)
     {
         return HandBuiltModel.Block(Return(value));
     }
@@ -216,7 +214,7 @@ internal sealed partial class PuritySpecFragments
         return new NewExpression(Node(offset), type, arguments, constructor, [], constructor?.ParametersList.Select(parameter => parameter.Type).ToList());
     }
 
-    private static InvocationExpression Call(Method method, Expression? receiver = null, int offset = 0, params Expression[] arguments)
+    public static InvocationExpression Call(Method method, Expression? receiver = null, int offset = 0, params Expression[] arguments)
     {
         Expression callee = receiver is null
             ? new MethodReferenceExpression(Node(), method)

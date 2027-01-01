@@ -28,6 +28,16 @@ public class Shelf<T>
     }
 }
 
+public struct Cell<N:int>
+{
+    public int Size() { return N; }
+}
+
+public struct Grid<T, N:int>
+{
+    public T Value;
+}
+
 public class Program
 {
     public static string Describe(Type described)
@@ -42,6 +52,13 @@ public class Program
         return named.Name + "/" + inferred.Name + "/" + Describe(T);
     }
 
+    private static void Display(int size)
+    {
+        var cell = new Cell<size>();
+        var grid = new Grid<int, size>();
+        Console.WriteLine($"[size {cell.Size()}] {cell} {grid}");
+    }
+
     public static void RunDemo()
     {
         Console.WriteLine("=== Type Values Sample ===");
@@ -52,6 +69,8 @@ public class Program
         Console.WriteLine($"[parameter] {Named<int>()} {Named<Gadget>()}");
         Console.WriteLine($"[class parameter] {new Shelf<bool>().Holds()}");
         Console.WriteLine($"[receiver] {Gadget.Make().Size}");
+        Display(3);
+        Display(8);
     }
 
     public static void Main(string[] args)

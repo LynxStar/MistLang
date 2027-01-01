@@ -7,6 +7,7 @@ using Mist.Generated;
 
 namespace Mist.Tests.Lexing;
 
+[Trait("Tier", "2")]
 public class BinaryLiteralTokenPropertyTests
 {
     private static readonly Mist.Lexing.MistLexer Lexer = new();

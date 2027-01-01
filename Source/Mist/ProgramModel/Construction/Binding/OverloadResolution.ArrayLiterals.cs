@@ -11,8 +11,8 @@ internal static partial class OverloadResolution
         T candidate, TypeSubstitution substitution, IReadOnlyList<Expression> arguments, TypeInterner interner, bool retypesArrays)
         where T : class, IOverload
     {
-        return CallForm.Of(
-            ValuePack.Expand(candidate.ParametersList, substitution, interner), arguments,
+        return CallForm.Close(
+            candidate.ParametersList, substitution, arguments, interner,
             (argument, collection) => TakesElements(argument, collection, interner, retypesArrays)
                 || (retypesArrays && ErasesLength(argument.Type, collection, interner)));
     }

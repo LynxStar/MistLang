@@ -16,20 +16,14 @@ public sealed class LoadingDetailsTests
             CompilerDriver.LoadingDetails(Empty, builtCSharpProjects: 0, externalAssemblies: 0));
     }
 
-    [Fact]
-    public void ACompilationWithExternalReferences_StatesTheProjectsBuiltAndTheAssembliesReferenced()
+    [Theory]
+    [InlineData(1, 2, "1 C# projects built", "2 external assemblies")]
+    [InlineData(0, 1, "0 C# projects built", "1 external assemblies")]
+    public void ExternalReferencesIncludeBothCounts(int builtCSharpProjects, int externalAssemblies, string projects, string assemblies)
     {
-        var details = CompilerDriver.LoadingDetails(Empty, builtCSharpProjects: 1, externalAssemblies: 2);
+        var details = CompilerDriver.LoadingDetails(Empty, builtCSharpProjects, externalAssemblies);
 
-        Assert.Equal(["1 C# projects built", "2 external assemblies"], details.Skip(3));
-    }
-
-    [Fact]
-    public void AnAssemblyReferenceAlone_StillStatesThatNoProjectWasBuilt()
-    {
-        var details = CompilerDriver.LoadingDetails(Empty, builtCSharpProjects: 0, externalAssemblies: 1);
-
-        Assert.Equal(["0 C# projects built", "1 external assemblies"], details.Skip(3));
+        Assert.Equal([projects, assemblies], details.Skip(3));
     }
 
     [Fact]

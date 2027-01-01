@@ -1,55 +1,31 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-public class Pair
-{
-    public int X;
-    public int Y;
-
-    public Pair()
-    {
-        this.X = default(int);
-        this.Y = default(int);
-    }
-
-    public static Pair __CreateDefault()
-    {
-        return new Pair();
-    }
-}
-
-public class Factory
-{
-    public static T Create<T>(System.Func<T> __default_T)
-    {
-        return __default_T();
-    }
-
-    public Factory()
-    {
-    }
-
-    public static Factory __CreateDefault()
-    {
-        return new Factory();
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        Pair p = Factory.Create<Pair>(() => Pair.__CreateDefault());
-        System.Console.WriteLine(System.FormattableString.Invariant($"X={p.X} Y={p.Y}"));
+        Pair p = Factory.Create();
+        string t2 = MistText.Format(p.X);
+        string t4 = MistText.Format(p.Y);
+        Console.WriteLine(((("X=" + t2) + " Y=") + t4));
     }
+}
 
-    public Program()
-    {
-    }
+#nullable enable annotations
+namespace Snippet;
+public class Pair
+{
+    public int X;
+    public int Y;
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public class Factory
+{
+    public static Pair Create()
     {
-        return new Program();
+        return new Pair();
     }
 }

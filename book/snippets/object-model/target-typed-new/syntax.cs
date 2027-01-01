@@ -1,40 +1,30 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-internal class Point
-{
-    public int X;
-    public int Y;
-
-    public Point(int x, int y)
-    {
-        this.X = default(int);
-        this.Y = default(int);
-        this.X = x;
-        this.Y = y;
-    }
-
-    public string Describe()
-    {
-        return System.FormattableString.Invariant($"Point({this.X}, {this.Y})");
-    }
-}
-
 internal class Program
 {
     public static void Main(string[] args)
     {
         Point p = new Point(3, 4);
-        System.Console.WriteLine(p.Describe());
+        Console.WriteLine(p.Describe());
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+internal class Point
+{
+    public int X;
+    public int Y;
+    public Point(int x, int y)
     {
+        this.X = x;
+        this.Y = y;
     }
-
-    public static Program __CreateDefault()
+    public string Describe()
     {
-        return new Program();
+        string t2 = MistText.Format(this.X);
+        string t4 = MistText.Format(this.Y);
+        return (((("Point(" + t2) + ", ") + t4) + ")");
     }
 }

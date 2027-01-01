@@ -31,30 +31,19 @@ public sealed class TypeParameterConstructionClosingTests
         var binding = new BindingContext(new BodyScope(scope), returnType: null);
         binding.Scope.DeclareLocal(new LocalVariable("value", integer), HandBuiltModel.Node(), f.Diagnostics);
 
-        PrimaryNode primary;
-        if(kind == "default")
+        var syntax = ParsedSyntax.Postfix(kind switch
         {
-            var fallback = BindingFragments.At<DefaultExpressionPrimaryNode>();
-            fallback.Type = BindingFragments.TypeName("T");
-            primary = fallback;
-        }
-        else if(kind == "target-default")
-        {
-            primary = BindingFragments.At<DefaultLiteralExpressionPrimaryNode>();
-        }
-        else
-        {
-            var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-            creation.Type = BindingFragments.Name("T");
-            creation.Arguments = kind == "parameterless" ? null : BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("value")));
-            primary = creation;
-        }
+            "default" => "default(T)",
+            "target-default" => "default",
+            "parameterless" => "new T()",
+            _ => "new T(value)",
+        });
 
         using(binding.PushTargetType(parameter))
         {
-            var result = PostfixBinder.BindPostfix(new PostfixNode { Target = primary }, binding, f.Builder);
+            var result = PostfixBinder.BindPostfix(syntax, binding, f.Builder);
             Assert.Same(parameter, result.Type);
-            Assert.Same(primary, result.Node);
+            Assert.Same(syntax.Target, result.Node);
             if(kind is "default" or "target-default")
             {
                 _ = Assert.IsType<DefaultExpression>(result);
@@ -73,10 +62,8 @@ public sealed class TypeParameterConstructionClosingTests
         var parameter = new TypeParameter("T", 0, f.Scope, null);
         parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
         _ = f.Local("value", parameter);
-        var expression = (AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier("value"));
-        var take = BindingFragments.At<InferredTakeDeclarationTakeDeclarationStatementNode>();
-        take.Name = BindingFragments.Token("taken");
-        take.Source = expression.Assignment.Target;
+        var take = Assert.IsType<InferredTakeDeclarationTakeDeclarationStatementNode>(
+            ParsedSyntax.Parse("var taken := value;", MistParser.WithPositions.ParseTakeDeclarationStatement));
 
         var statement = ExchangeBinder.BindDeclaration(take, f.Binding, f.Builder);
 

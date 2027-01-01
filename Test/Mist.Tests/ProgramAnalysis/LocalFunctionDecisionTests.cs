@@ -1,175 +1,210 @@
-// Tier 3 (Component): binding and admission rules from specs/local-functions/design.md,
-// including calls before declaration, recursion, captures and definite assignment. A write inside a
-// function does not assign the caller's local, as a lambda write does not (Requirement 5.4); the
-// read after that call is the finding pinned here.
-
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
-using Mist.ProgramModel;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltRefinements;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-public sealed class LocalFunctionDecisionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class LocalFunctionDecisionTests
 {
-    private static readonly string[] Ids =
-    [
-        "MIST0221", "MIST0220",
-        "MIST0212", "MIST0269",
-    ];
-
-    public LocalFunctionDecisionTests()
-        : base("MistLocalFunction_")
+    [Theory]
+    [InlineData(Accessibility.Public)]
+    public void AStaticLocalFunctionCanReadItsDeclaredParameter(Accessibility accessibility)
     {
-    }
-
-    protected override string Fixtures { get; } = """
-        public class Counter
+        var h = new HandBuiltRefinements();
+        var input = new Parameter("x", h.Int);
+        var local = new LocalVariable("x", h.Int) { Parameter = input };
+        var product = h.Binary(Read(local), BinaryOperatorKind.Multiply, Read(local), h.Int);
+        var method = new Method("Sq", h.Int, [input], new MemberModifiers { IsStatic = true, Accessibility = accessibility })
         {
-            public int count = 1;
+            Body = HandBuiltModel.Block(new ReturnStatement(product, h.Int)),
+        };
+        var declaration = new LocalFunctionStatement(method, [local]);
+        var node = HandBuiltModel.Node();
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, method), [h.Literal(2)], h.Int, method, [h.Int]);
+        var body = HandBuiltModel.Block(declaration, Give(Local(h.Int, "r"), call));
 
-            public int Read()
-            {
-                int Peek()
-                {
-                    return count + this.count;
-                }
-
-                return Peek();
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        var flag = true;
-        """;
-
-    [Fact]
-    public void ACallBindsToTheFunctionAsAMethodWithNoDeclaringType()
-    {
-        var body = BodyIn("int Twice(int x) { return x * 2; } var r = Twice(2);");
-        var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
-        var call = Assert.IsType<InvocationExpression>(DeclarationIn("int Twice(int x) { return x * 2; } var r = Twice(2);", "").Initializer);
-
-        Assert.Equal("Twice", function.Function.Name);
-        Assert.Null(function.Function.DeclaringType);
-        _ = Assert.Single(function.Parameters);
-        Assert.Equal("Twice", Assert.IsType<MethodReferenceExpression>(call.Receiver).Method.Name);
-        Assert.NotNull(call.Method);
-        Assert.Equal(function.Function.ParametersList[0].Type.Name, Assert.Single(call.ParameterTypes!).Name);
+        Assert.Empty(h.Built.Analyze(new PositionAnalyzer(), body));
     }
 
     [Fact]
-    public void AnAsyncFunctionReturnsATaskAndASyncContextAwaitsItImplicitly()
+    public void ANonStaticLocalFunctionCanReadItsEnclosingParameter()
     {
-        var statement = "async int Fetch() { return 1; } var t = Fetch();";
-        var body = BodyIn(statement);
-        var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
+        var h = new HandBuiltRefinements();
+        var node = HandBuiltModel.Node();
+        var x = new Parameter("x", h.Int);
+        var outerLocal = new LocalVariable("x", h.Int) { Parameter = x };
+        var y = new Parameter("y", h.Int);
+        var innerLocal = new LocalVariable("y", h.Int) { Parameter = y };
+        var result = h.Binary(Read(innerLocal), BinaryOperatorKind.Add, Read(outerLocal), h.Int);
+        var inner = new Method("Inner", h.Int, [y], default)
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(result, h.Int)),
+        };
+        var innerCall = new InvocationExpression(node, new MethodReferenceExpression(node, inner), [h.Literal(1)], h.Int, inner, [h.Int]);
+        var outer = new Method("Outer", h.Int, [x], default)
+        {
+            Body = HandBuiltModel.Block(new LocalFunctionStatement(inner, [innerLocal]), new ReturnStatement(innerCall, h.Int)),
+        };
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, outer), [h.Literal(1)], h.Int, outer, [h.Int]);
+        var root = HandBuiltModel.Block(new LocalFunctionStatement(outer, [outerLocal]), Give(Local(h.Int, "r"), call));
 
-        Assert.NotNull(TaskResult.Of(function.Function.ReturnType));
-        Assert.True(InitializerOf<InvocationExpression>(statement).IsImplicit);
+        Assert.Empty(h.Built.Analyze(new PositionAnalyzer(), root));
     }
 
     [Fact]
-    public void AnAsyncContextHoldsTheTaskItCalls()
+    public void ALocalFunctionInALambdaCanBeCalledWithTheLambdaParameter()
     {
-        var body = BodyIn("async int Fetch() { return 1; } async int Sum() { var t = Fetch(); return await t; } var s = Sum();");
-        var sum = body.Statements.OfType<LocalFunctionStatement>().Single(function => function.Function.Name == "Sum");
-        var held = sum.Body.Statements.OfType<LocalDeclarationStatement>().Single();
+        var h = new HandBuiltRefinements();
+        var node = HandBuiltModel.Node();
+        var v = new LocalVariable("v", h.Int);
+        var w = new Parameter("w", h.Int);
+        var local = new LocalVariable("w", h.Int) { Parameter = w };
+        var product = h.Binary(Read(local), BinaryOperatorKind.Multiply, h.Literal(3), h.Int);
+        var function = new Method("L", h.Int, [w], default)
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(product, h.Int)),
+        };
+        var innerCall = new InvocationExpression(node, new MethodReferenceExpression(node, function), [Read(v)], h.Int, function, [h.Int]);
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(function, [local]), new ReturnStatement(innerCall, h.Int));
+        var type = h.Built.Interner.GetOrCreateFunctionType([h.Int], h.Int);
+        var g = Local(type, "g");
+        var lambda = new LambdaExpression(node, [v], null, body, false, type) { IsTargetTyped = true };
+        var call = new InvocationExpression(node, Read(g.Local), [h.Literal(1)], h.Int, null, [h.Int]);
+        var root = HandBuiltModel.Block(Give(g, lambda), Give(Local(h.Int, "r"), call));
 
-        _ = Assert.IsType<InvocationExpression>(held.Initializer);
-        Assert.True(TaskResult.IsTask(held.Local.Type));
-    }
-
-    [Fact]
-    public void TheNameConvertsToAFunctionValue()
-    {
-        var reference = InitializerOf<FunctionReferenceExpression>("int Twice(int x) { return x * 2; } func<int, int> f = Twice;");
-
-        Assert.Equal("Twice", reference.Method.Name);
-        Assert.Null(reference.Receiver);
-    }
-
-    [Fact]
-    public void AParameterWhereIsTheParametersType()
-    {
-        var body = BodyIn("int Half(int x) where x > 0 { return x / 2; } var h = Half(8);");
-        var function = Assert.Single(body.Statements.OfType<LocalFunctionStatement>());
-
-        _ = Assert.IsType<RefinedType>(function.Function.ParametersList[0].Type);
+        Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), root));
     }
 
     [Theory]
-    [InlineData("var r = Twice(2); int Twice(int x) { return x * 2; } var s = r;")]
-    [InlineData("int Fact(int n) { if(n <= 1) { return 1; } return n * Fact(n - 1); } var r = Fact(3);")]
-    [InlineData("bool IsEven(int n) { if(n == 0) { return true; } return IsOdd(n - 1); } bool IsOdd(int n) { if(n == 0) { return false; } return IsEven(n - 1); } var r = IsEven(2);")]
-    [InlineData("var seed = 1; int Grow() { return seed + 1; } var r = Grow();")]
-    [InlineData("var count = 0; void Bump() { count = count + 1; } Bump(); var r = count;")]
-    [InlineData("public static int Sq(int x) { return x * x; } var r = Sq(2);")]
-    [InlineData("private int Sq(int x) { return x * x; } var r = Sq(2);")]
-    [InlineData("static int Sq(int x) { return x * x; } var r = Sq(2);")]
-    [InlineData("int x; void Show() { var y = x; } x = 1; Show();")]
-    [InlineData("int x; x = 1; Show(); void Show() { var y = x; }")]
-    [InlineData("int x; void Set() { x = 1; } Set(); x = 2; var r = x;")]
-    [InlineData("int x; void Show() { var y = x; } if(flag) { x = 1; } else { x = 2; } Show();")]
-    [InlineData("int x; int Peek() { return x; } x = 1; func<int> f = Peek; var r = f();")]
-    [InlineData("int Outer(int x) { int Inner(int y) { return y + x; } return Inner(1); } var r = Outer(1);")]
-    [InlineData("func<int, int> g = v => { int L(int w) { return w * 3; } return L(v); }; var r = g(1);")]
-    [InlineData("int Twice(int x) { func<int, int> d = y => y * x; return d(2); } var r = Twice(3);")]
-    [InlineData("var n = 1; { int n(int q) { return q; } var r = n(2); } var s = n;")]
-    [InlineData("async int Fetch() { return 1; } int Doubled() { var v = Fetch(); return v * 2; } var r = Doubled();")]
-    [InlineData("var r = new Counter().Read();")]
-    [InlineData("with var w = 1; int Twice(int x) { return x * w; } var r = Twice(2);")]
-    public void AShapeTheSpecAdmits_IsAdmitted(string statement)
+    [InlineData("assigned before call")]
+    [InlineData("assigned before call and declaration")]
+    [InlineData("written inside and then outside")]
+    [InlineData("assigned on both arms")]
+    [InlineData("turned into a function value after assignment")]
+    public void AReachableFunctionReadsOnlyAlreadyAssignedCaptures(string form)
     {
-        AssertAdmitted(statement);
+        Assert.Empty(Findings(form));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInitializedCaptureCanBeReadOrReassigned(bool writes)
+    {
+        var h = new HandBuiltRefinements();
+        var captured = Local(h.Int, writes ? "count" : "seed");
+        var incremented = h.Binary(Read(captured.Local), BinaryOperatorKind.Add, h.Literal(1), h.Int);
+        var returnType = writes ? h.Built.Type("Void") : h.Int;
+        var function = new Method(writes ? "Bump" : "Grow", returnType, [], default)
+        {
+            Body = HandBuiltModel.Block(writes ? Evaluate(Assign(Read(captured.Local), incremented)) : new ReturnStatement(incremented, h.Int)),
+        };
+        var site = HandBuiltModel.Node(40);
+        var call = new InvocationExpression(site, new MethodReferenceExpression(site, function), [], returnType, function, []);
+        var initialized = Give(captured, h.Literal(writes ? 0 : 1));
+        var declaration = new LocalFunctionStatement(function, []);
+        var root = writes
+            ? HandBuiltModel.Block(initialized, declaration, Evaluate(call), Need(Read(captured.Local), h.Int))
+            : HandBuiltModel.Block(initialized, declaration, Need(call, h.Int));
+
+        Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), root));
     }
 
     [Fact]
-    public void AnAssignmentInsideTheFunctionDoesNotCountAtTheCall()
+    public void AFunctionInAWithTailReadsItsIntroducedBinding()
     {
-        var finding = Assert.Single(Analyse("int x; void Set() { x = 1; } Set(); var r = x;"));
+        var h = new HandBuiltRefinements();
+        var binding = Local(h.Int, "w");
+        var input = new Parameter("x", h.Int);
+        var local = new LocalVariable("x", h.Int) { Parameter = input };
+        var returned = h.Binary(Read(local), BinaryOperatorKind.Multiply, Read(binding.Local), h.Int);
+        var function = new Method("Twice", h.Int, [input], default)
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(returned, h.Int)),
+        };
+        var site = HandBuiltModel.Node();
+        var call = new InvocationExpression(site,
+            new MethodReferenceExpression(site, function), [h.Literal(2)], h.Int, function, [h.Int]);
+        var tail = HandBuiltModel.Block(new LocalFunctionStatement(function, [local]), Need(call, h.Int));
+        var with = new WithBlockStatement(h.Literal(1), tail, binding.Local);
 
-        Assert.Equal("MIST0220", finding.Number.Value);
+        Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), HandBuiltModel.Block(with)));
     }
 
-    [Fact]
-    public void AFunctionAfterAWithDeclarationBelongsToItsTail()
+    [Theory]
+    [InlineData("written only inside", "MIST0220")]
+    [InlineData("two calls before assignment", "MIST0221")]
+    public void AnUnassignedCaptureIsRefusedAtTheFirstCall(string form, string expectedDiagnostic)
     {
-        var body = BodyIn("var before = 0; with var w = 1; int Twice(int x) { return x * w; } var r = Twice(2);");
-        var tail = Assert.IsType<WithBlockStatement>(body.Statements.Last());
+        var finding = Assert.Single(Findings(form));
 
-        Assert.DoesNotContain(body.Statements, statement => statement is LocalFunctionStatement);
-        _ = Assert.Single(tail.Body.Statements.OfType<LocalFunctionStatement>());
+        Assert.Equal(expectedDiagnostic, finding.Number.Value);
+        Assert.Equal(41, finding.Position().Start.Column);
     }
 
-    [Fact]
-    public void AnUnassignedCaptureIsReportedOncePerPath()
+    private static IReadOnlyList<Diagnostic> Findings(string form)
     {
-        _ = Assert.Single(Analyse("int x; void Show() { var y = x; } Show(); Show(); x = 1;"));
-    }
+        var h = new HandBuiltRefinements();
+        var x = Local(h.Int, "x");
+        var voidType = h.Built.Type("Void");
+        var writing = form.StartsWith("written", StringComparison.Ordinal);
+        var passedAsValue = form == "turned into a function value after assignment";
+        var returned = passedAsValue ? h.Int : voidType;
+        var function = new Method(writing ? "Set" : passedAsValue ? "Peek" : "Show", returned, [], default)
+        {
+            Body = HandBuiltModel.Block(writing ? set(1) : passedAsValue
+                ? new ReturnStatement(Read(x.Local, 60), h.Int) : Need(Read(x.Local, 60), h.Int)),
+        };
+        var declared = new LocalFunctionStatement(function, []);
+        var statements = new List<Statement> { new LocalDeclarationStatement(x.Local, null) };
+        var atCall = HandBuiltModel.Node(40);
+        var call = Evaluate(new InvocationExpression(atCall, new MethodReferenceExpression(atCall, function), [], returned, function, []));
+        switch(form)
+        {
+            case "assigned before call":
+                statements.AddRange([declared, set(1), call]);
+                break;
+            case "assigned before call and declaration":
+                statements.AddRange([set(1), call, declared]);
+                break;
+            case "written inside and then outside":
+                statements.AddRange([declared, call, set(2), Need(Read(x.Local), h.Int)]);
+                break;
+            case "assigned on both arms":
+                var flag = Local(h.Bool, "flag");
+                statements.Insert(0, Give(flag, h.Literal(true)));
+                statements.AddRange([declared, new IfStatement(Read(flag.Local), HandBuiltModel.Block(set(1)), HandBuiltModel.Block(set(2))), call]);
+                break;
+            case "turned into a function value after assignment":
+                var type = h.Built.Interner.GetOrCreateFunctionType([], returned);
+                var held = Local(type, "f");
+                statements.AddRange([declared, set(1), Give(held, new FunctionReferenceExpression(atCall, null, function, type)),
+                    Need(new InvocationExpression(atCall, held, [], returned, null, []), returned)]);
+                break;
+            case "written only inside":
+                statements.AddRange([declared, call, Need(Read(x.Local, 40), h.Int)]);
+                break;
+            case "two calls before assignment":
+                var second = HandBuiltModel.Node(50);
+                statements.AddRange([declared, call, Evaluate(new InvocationExpression(second, new MethodReferenceExpression(second, function),
+                    [], returned, function, [])), set(1)]);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(form));
+        }
 
-    private void AssertAdmitted(string statement)
-    {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out var diagnostics);
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        return h.Built.Analyze(new DefiniteAssignmentAnalyzer(), HandBuiltModel.Block([.. statements]));
 
-        var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
-
-        Assert.Empty(findings.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-    }
-
-    private List<Diagnostic> Analyse(string statement)
-    {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
-        var findings = new DiagnosticBag();
-
-        ProgramAnalysisRunner.Run(model, findings);
-
-        return [.. findings.ToImmutableArray().Where(d => Ids.Contains(d.Number.Value))];
+        ExpressionStatement set(int value)
+        {
+            return Evaluate(Assign(Read(x.Local), h.Literal(value)));
+        }
     }
 }

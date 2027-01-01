@@ -35,8 +35,8 @@ public sealed class ContextualExpressionStorageContractTests
         Assert.True(f.Scope.Locals["kept"].IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(diagnosticId, diagnostic.Number.Value);
-        Assert.Equal("hand-built.mist", diagnostic.Location.Path);
-        Assert.Equal(new LinePositionSpan(new LinePosition(1, 46), new LinePosition(1, 47)), diagnostic.Position());
+        Assert.Equal("fragment.mist", diagnostic.Location.Path);
+        Assert.Equal(new LinePositionSpan(new LinePosition(1, 3), new LinePosition(1, name.Length + 13)), diagnostic.Position());
     }
 
     [Fact]
@@ -74,22 +74,8 @@ public sealed class ContextualExpressionStorageContractTests
 
     private static PropertyPattern Bind(BindingFragments f, MistType owner, string name)
     {
-        var capture = BindingFragments.At<VarPatternPrimaryPatternNode>();
-        capture.Name = BindingFragments.Token("kept");
-        var subpattern = BindingFragments.At<PropertySubpatternNode>(45);
-        subpattern.Name = BindingFragments.Token(name);
-        subpattern.Pattern = Pattern(capture);
-        var property = BindingFragments.At<PropertyPatternPrimaryPatternNode>();
-        property.Subpatterns = new PropertySubpatternListNode { PropertySubpattern = subpattern };
-        return Assert.IsType<PropertyPattern>(PatternBinder.Bind(Pattern(property), owner, f.Binding, f.Builder));
-    }
-
-    private static PatternNode Pattern(PrimaryPatternNode primary)
-    {
-        return new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
-        };
+        var syntax = ParsedSyntax.Parse($"{{ {name}: var kept }}", MistParser.WithPositions.ParsePattern);
+        return Assert.IsType<PropertyPattern>(PatternBinder.Bind(syntax, owner, f.Binding, f.Builder));
     }
 
     private static ClassType Widget(BindingFragments f)

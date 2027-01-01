@@ -1,36 +1,5 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippets;
-
-public class Logger
-{
-    private string Name;
-    private bool Flushed;
-
-    public Logger(string name)
-    {
-        this.Name = "";
-        this.Flushed = default(bool);
-        this.Name = name;
-        this.Flushed = false;
-    }
-
-    public void Drop()
-    {
-        if (this.Flushed)
-        {
-            return;
-        }
-        this.Flushed = true;
-        System.Console.WriteLine($"Logger({this.Name}) flushed");
-    }
-
-    public void Log(string msg)
-    {
-        System.Console.WriteLine($"[{this.Name}] {msg}");
-    }
-}
-
 public class Program
 {
     public static void Main()
@@ -54,13 +23,33 @@ public class Program
             logger.Drop();
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class Logger
+{
+    private string Name;
+    private bool Flushed;
+    public Logger(string name)
     {
+        this.Name = name;
+        this.Flushed = false;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        if (this.Flushed)
+        {
+            return;
+        }
+        this.Flushed = true;
+        Console.WriteLine((("Logger(" + this.Name) + ") flushed"));
+    }
+    public void Log(string msg)
+    {
+        string t1 = this.Name;
+        string t2 = msg;
+        Console.WriteLine(((("[" + t1) + "] ") + t2));
     }
 }

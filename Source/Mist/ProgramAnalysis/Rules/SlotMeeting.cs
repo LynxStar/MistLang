@@ -1,4 +1,4 @@
-using Mist.ProgramAnalysis.Facts;
+using System.Collections.Immutable;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -23,13 +23,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool Alike = false, Expression? Receiver = null)
 {
-    private static readonly HashSet<SlotCapture> NoValues = new(ReferenceEqualityComparer.Instance);
+    private static readonly ImmutableHashSet<SlotCapture> NoValues = ImmutableHashSet.Create<SlotCapture>(ReferenceEqualityComparer.Instance);
 
-    private static readonly Dictionary<SlotCapture, TypeParameter> NoneOwned = new(ReferenceEqualityComparer.Instance);
-
-    private static readonly Dictionary<Expression, FactState> NoneEvaluated = new(ReferenceEqualityComparer.Instance);
-
-    private static readonly HashSet<Expression> NoneRefused = new(ReferenceEqualityComparer.Instance);
+    private static readonly ImmutableDictionary<SlotCapture, TypeParameter> NoneOwned = ImmutableDictionary.Create<SlotCapture, TypeParameter>(ReferenceEqualityComparer.Instance);
 
     public static readonly SlotMeeting Fit = new([]);
 
@@ -49,13 +45,11 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
     public IReadOnlyDictionary<SlotCapture, TypeParameter> Reached { get; init; } = NoneOwned;
 
-    public IReadOnlyDictionary<Expression, FactState> Evaluated { get; init; } = NoneEvaluated;
-
-    public IReadOnlySet<Expression> Refused { get; init; } = NoneRefused;
+    public ProofReplay Replay { get; init; } = ProofReplay.Empty;
 
     public SyntaxNode? TargetSite { get; init; }
 
-    public IReadOnlyDictionary<SyntaxNode, List<TypeArgumentClosing>>? WrittenRefusals { get; init; }
+    public ImmutableDictionary<SyntaxNode, ImmutableList<TypeArgumentClosing>>? WrittenRefusals { get; init; }
 
     public Func<Expression, FactState?>? Continuing { get; init; }
 
@@ -66,7 +60,7 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
             return continueFrom(operand);
         }
 
-        if(!Evaluated.TryGetValue(operand, out var earlier))
+        if(Replay.Snapshot(operand) is not { } earlier)
         {
             return state;
         }
@@ -91,10 +85,7 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
         if(current is { Constant.IsZero: true, Variables: [var owner] } && current.Multipliers[0].IsOne)
         {
-            foreach(var holder in state.Bindings.Order.OfType<MemberHolder>().Where(holder => ReferenceEquals(holder.Receiver, owner) && holder.Member is TypeParameter or AbstractSlot))
-            {
-                bindings = bindings.Set(holder, state.Bindings.Get(holder)!);
-            }
+            bindings = SlotRoute.CopySlots(state.Bindings, owner, bindings, owner);
         }
 
         return earlier with

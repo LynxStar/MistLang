@@ -1,80 +1,53 @@
-// Tier 3 (Component): what type-argument inference learns from an argument whose OWN type is not a
-// construction of the parameter's definition but whose base chain reaches one. `First<T>(Holder<T>)`
-// called with an IntHolder answers int only because IntHolder conforms to Holder<int>, and a generic
-// conformer answers through its receiver's arguments. Asserted on the model, since emission lets
-// Roslyn infer again.
-
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CallFragments;
 
 namespace Mist.Tests.Semantics;
 
-public sealed class InferenceThroughBasesTests : ProgramModelProbe
+public sealed class InferenceThroughBasesTests
 {
-    private const string NotInferredId = "MIST0391";
-
-    public InferenceThroughBasesTests()
-        : base("MistInferenceThroughBases_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public abstract Holder<T>
-        {
-            T Item();
-        }
-
-        public class IntHolder : Holder<int>
-        {
-            public int Item()
-            {
-                return 5;
-            }
-        }
-
-        public class Wrapper<T> : Holder<T>
-        {
-            private T held;
-
-            public Wrapper(T held)
-            {
-                this.held = held;
-            }
-
-            public T Item()
-            {
-                return held;
-            }
-        }
-
-        public class Api
-        {
-            public static T First<T>(Holder<T> holder)
-            {
-                return holder.Item();
-            }
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
     [Theory]
-    [InlineData("var first = Api.First(new IntHolder());", "int")]
-    [InlineData("var word = Api.First(new Wrapper<string>(\"w\"));", "string")]
-    public void AnArgumentConformingToAConstructionOfTheParameterInfersThroughIt(string statement, string expected)
+    [Trait("Tier", "2")]
+    [InlineData("Api.First(new IntHolder())", "int")]
+    [InlineData("Api.First(new Wrapper<string>(\"w\"))", "string")]
+    public void AnArgumentConformingToAConstructionOfTheParameterInfersThroughIt(string text, string expected)
     {
-        var call = InitializerOf<InvocationExpression>(statement);
+        var f = new CallFragments();
+        var (holder, method) = Setup(f);
+        var fixedConformer = f.Class("IntHolder");
+        fixedConformer.BaseAbstractTypes.Add(new ConstructedType(holder, [f.Int]));
+        var genericConformer = f.Class("Wrapper<>");
+        var element = Parameter(genericConformer, "T");
+        genericConformer.BaseAbstractTypes.Add(new ConstructedType(holder, [element]));
+        _ = Constructor(genericConformer, element);
 
-        Assert.Equal("First", call.Method?.Name);
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix(text));
+
+        Assert.Same(method, call.Method);
         Assert.Equal(expected, TypeDisplay.Mist(call.Type));
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AnArgumentReachingNoConstructionStillReportsTheInferenceFailure()
     {
-        var diagnostics = BuildRun("var none = Api.First(3);");
+        var f = new CallFragments();
+        _ = Setup(f);
 
-        _ = Assert.Single(Errors(diagnostics, NotInferredId));
+        _ = f.BindPostfix("Api.First(3)");
+
+        _ = Assert.Single(f.Errors("MIST0391"));
+    }
+
+    private static (AbstractType Holder, Method Method) Setup(CallFragments f)
+    {
+        var holder = new AbstractType("Holder<>", "Probe", new Scope(null), null, null);
+        _ = Parameter(holder, "T");
+        var api = f.Class("Api");
+        var first = Generic(api, "First", true, ["T"], p => p[0], p => [new ConstructedType(holder, [p[0]])]);
+        return (holder, first);
     }
 }

@@ -91,15 +91,17 @@ public sealed class ProjectDependencyUnionTests
         Assert.Equal(["Microsoft.AspNetCore.App"], composed.FrameworkReferences.Select(f => f.Name));
     }
 
-    [Fact]
-    public void OnePackageDeclaredTwiceAtOneVersion_IsDeclaredOnce()
+    [Theory]
+    [InlineData("13.0.3", "newtonsoft.json", "Newtonsoft.Json 13.0.3")]
+    [InlineData("not-a-version", "Newtonsoft.Json", "Newtonsoft.Json not-a-version")]
+    public void DuplicatePackageDeclarationsKeepTheRootsVersion(string rootVersion, string referencedName, string expected)
     {
-        var root = Root(packages: [new NuGetPackageReference("Newtonsoft.Json", "13.0.3")]);
-        var referenced = Referenced("Lib", packages: [new NuGetPackageReference("newtonsoft.json", "13.0.3")]);
+        var root = Root(packages: [new NuGetPackageReference("Newtonsoft.Json", rootVersion)]);
+        var referenced = Referenced("Lib", packages: [new NuGetPackageReference(referencedName, "13.0.3")]);
 
         var composed = ProjectDependencyUnion.Apply(root, [referenced]);
 
-        Assert.Equal(["Newtonsoft.Json 13.0.3"], Describe(composed.Packages));
+        Assert.Equal([expected], Describe(composed.Packages));
     }
 
     [Theory]
@@ -136,17 +138,6 @@ public sealed class ProjectDependencyUnionTests
         Assert.Equal(
             ["Root.Package 1.0.0", "newtonsoft.json 13.0.3", "First.Package 2.0.0", "Second.Package 3.0.0"],
             Describe(composed.Packages));
-    }
-
-    [Fact]
-    public void AVersionThatDoesNotParse_LeavesTheEarlierDeclarationForResolutionToReport()
-    {
-        var root = Root(packages: [new NuGetPackageReference("Newtonsoft.Json", "not-a-version")]);
-        var referenced = Referenced("Lib", packages: [new NuGetPackageReference("Newtonsoft.Json", "13.0.3")]);
-
-        var composed = ProjectDependencyUnion.Apply(root, [referenced]);
-
-        Assert.Equal(["Newtonsoft.Json not-a-version"], Describe(composed.Packages));
     }
 
     [Fact]

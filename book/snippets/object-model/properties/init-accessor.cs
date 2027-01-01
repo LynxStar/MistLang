@@ -1,29 +1,37 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public class Record
 {
-    public Record(string name, int year)
-    {
-        this.Name = "";
-        this.__Year_field = default(int);
-        this.Name = name;
-        this.Year = year;
-    }
-
-    public string Name { get; init; }
-
-    private int __Year_field;
+    internal string __storage_Name;
+    internal int __storage_Year;
     public int Year
     {
-        get => __Year_field;
+        get
+        {
+            return this.__storage_Year;
+        }
         init
         {
-            if (value > 0)
+            if ((value > 0))
             {
-                __Year_field = value;
+                this.__storage_Year = value;
             }
+        }
+    }
+    public Record(string name, int year)
+    {
+        this.__storage_Name = name;
+        this.Year = year;
+    }
+    public string Name
+    {
+        get
+        {
+            return this.__storage_Name;
+        }
+        init
+        {
+            this.__storage_Name = value;
         }
     }
 }

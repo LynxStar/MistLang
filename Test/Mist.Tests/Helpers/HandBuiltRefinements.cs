@@ -80,6 +80,27 @@ internal sealed class HandBuiltRefinements
             : new StackallocExpression(HandBuiltModel.Node(), Int, Literal(size), type);
     }
 
+    public static (ClassType Array, TypeParameter Length, RefinedType Bounds) IndexedArray(HandBuiltModel built)
+    {
+        var array = built.Type("Array<,>");
+        array.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true };
+        var integer = built.Type("Int32");
+        var domain = RefinePattern(integer, new ComparisonPattern(HandBuiltModel.Node(), integer,
+            ComparisonKind.GreaterThanOrEqual, HandBuiltModel.Literal(integer, 0)), "ZeroOrPositiveInt");
+        var element = new TypeParameter("TValue", 0, array.Scope, array);
+        var length = new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true, Domain = domain };
+        array.TypeParametersList.AddRange([element, length]);
+        var bounds = RefinePattern(domain, new ComparisonPattern(HandBuiltModel.Node(), domain, ComparisonKind.LessThan,
+            new TypeReferenceExpression(HandBuiltModel.Node(), length)), "ArrayBounds");
+        array.IndexersList.Add(new Indexer(element, [new Parameter("index", bounds)], DeclarationFragments.Public with { IsIntrinsic = true })
+        {
+            DeclaringType = array,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        });
+        return (array, length, bounds);
+    }
+
     public static LocalReferenceExpression Local(IMistType type, string name = "value", int offset = 0)
     {
         return Read(new LocalVariable(name, type), offset);

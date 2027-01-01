@@ -1,38 +1,18 @@
 // Feature: type-unions
 // **Validates: Requirements 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 3.5**
 
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class UnionTypeRefParsingTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0,
-            $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-
-        return Assert.IsType<CompilationUnitNode>(result.Root);
-    }
-
     private static TypeReferenceNode GetVariableTypeRef(string typeAnnotation)
     {
         var source = $"class T {{ public void M() {{ {typeAnnotation} x = default; }} }}";
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
 
         var typeDecl = Assert.IsType<BodyTypeTypeDeclarationNode>(cu.GetTypes()[0]);
         var methodMember = Assert.IsType<MethodMemberMemberDeclarationNode>(
@@ -52,15 +32,18 @@ public class UnionTypeRefParsingTests
         return constituents;
     }
 
-    [Fact]
-    public void IntOrString_ProducesUnionTypeRefWithTwoConstituents()
+    [Theory]
+    [InlineData("int | string", 2)]
+    [InlineData("int | string | bool", 3)]
+    [InlineData("int[] | string", 2)]
+    public void UnionTypeRef_ProducesExpectedConstituentCount(string type, int expectedCount)
     {
-        var typeRef = GetVariableTypeRef("int | string");
+        var typeRef = GetVariableTypeRef(type);
 
         Assert.NotEmpty(typeRef.SingleTypeRefs);
         var constituents = GetAllConstituents(typeRef);
 
-        Assert.Equal(2, constituents.Count);
+        Assert.Equal(expectedCount, constituents.Count);
     }
 
     [Fact]
@@ -88,17 +71,6 @@ public class UnionTypeRefParsingTests
     }
 
     [Fact]
-    public void IntOrStringOrBool_ProducesUnionTypeRefWithThreeConstituents()
-    {
-        var typeRef = GetVariableTypeRef("int | string | bool");
-
-        Assert.NotEmpty(typeRef.SingleTypeRefs);
-        var constituents = GetAllConstituents(typeRef);
-
-        Assert.Equal(3, constituents.Count);
-    }
-
-    [Fact]
     public void IntOrStringOrBool_ConstituentsAreInSourceOrder()
     {
         var typeRef = GetVariableTypeRef("int | string | bool");
@@ -117,17 +89,6 @@ public class UnionTypeRefParsingTests
     }
 
     // ─── Test: int[] | string → array rank binds tighter than | ─────────
-
-    [Fact]
-    public void IntArrayOrString_ProducesUnionTypeRefWithTwoConstituents()
-    {
-        var typeRef = GetVariableTypeRef("int[] | string");
-
-        Assert.NotEmpty(typeRef.SingleTypeRefs);
-        var constituents = GetAllConstituents(typeRef);
-
-        Assert.Equal(2, constituents.Count);
-    }
 
     [Fact]
     public void IntArrayOrString_FirstConstituentIsIntArray()

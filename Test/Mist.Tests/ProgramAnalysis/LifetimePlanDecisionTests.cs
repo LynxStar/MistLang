@@ -25,7 +25,7 @@ public sealed class LifetimePlanDecisionTests
         var selection = new SwitchExpression(node, f.Condition(),
             [Arm(first, f.Condition()), Arm(second, f.Condition()), Arm(third, null)], f.Token);
         var later = f.Call(f.Risky);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(
             Declare(token, f.New(1)), Declare(other, f.New(2)), Run(f.Call(f.Pair, selection, later))));
 
         var marks = plan.MarksAfter(later, atArgument: true);
@@ -47,9 +47,9 @@ public sealed class LifetimePlanDecisionTests
     public void ALoopStepsDiscardedTaskReplaceEndsWhereItStands()
     {
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("pending", f.Task)), Fresh(f.Task), f.Task);
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var plan = new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
-        plan.DiscardAt(new ForStatement(null, f.Condition(), replace, HandBuiltModel.Block()));
+        plan.DiscardAt(new FlowGraphs(), new ForStatement(null, f.Condition(), replace, HandBuiltModel.Block()));
 
         Assert.True(plan.EndsAtStatement(replace));
     }

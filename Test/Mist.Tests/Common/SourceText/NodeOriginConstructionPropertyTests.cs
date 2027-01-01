@@ -5,6 +5,7 @@ using Mist.Common.Source;
 
 namespace Mist.Tests.Common.SourceText;
 
+[Trait("Tier", "1")]
 public class NodeOriginConstructionPropertyTests
 {
     private static Gen<Mist.Common.Source.SourceText> GenSourceText()

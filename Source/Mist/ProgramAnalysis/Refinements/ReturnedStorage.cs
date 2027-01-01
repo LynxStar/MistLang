@@ -1,7 +1,8 @@
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -9,7 +10,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
 /// What a reference a call returns may name besides what the call is handed by reference, which
-/// <see cref="BodyHolders.Places"/> names. The callee's returned storage is read as the caller's: its <c>this</c>, and
+/// <see cref="WriteEffects.Referents"/> names. The callee's returned storage is read as the caller's: its <c>this</c>, and
 /// an extension receiver it never reassigns, is the call's receiver, a parameter it never reassigns is the argument, and
 /// a struct field lies inside its holder, so a returned ref names that storage through every nested call. Each method's
 /// returns are read once in terms of its own receiver and parameters, the least fixpoint over its <c>return ref</c>
@@ -98,9 +99,9 @@ internal static class ReturnedStorage
             {
                 ThisField(var field, var nested) => Receiver(call) is (true, var root) ? Member(field, root, nested, within) : [new FieldOf(field)],
                 ReceiverField(var field, var nested) => Receiver(call) is (true, { } root) ? Member(field, root, nested, within) : [new FieldOf(field)],
-                ParameterField(var parameter, var field, var nested) => Argument(call, method, parameter) is { } argument
+                ParameterField(var parameter, var field, var nested) => ArgumentInput.For(call.Arguments, method, parameter) is { } argument
                     ? Member(field, argument, nested, within) : [new FieldOf(field)],
-                ByRef(var parameter, var place) => Argument(call, method, parameter) is not { } argument ? [new StorageOf(place, true)]
+                ByRef(var parameter, var place) => ArgumentInput.For(call.Arguments, method, parameter) is not { } argument ? [new StorageOf(place, true)]
                     : within is null ? [new Reached(caller.Reach(argument))] : Named(argument, within),
                 AnyReturned => [new StorageOf(call, true)],
                 _ => [returned],
@@ -109,14 +110,13 @@ internal static class ReturnedStorage
 
         private List<Returned> Named(Expression place, Method within)
         {
-            return place switch
+            return SourcePlace.Of(place) switch
             {
-                FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => Member(field, null, false, within),
-                FieldReferenceExpression field => [new FieldOf(field.Field)],
-                MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => Member(field, receiver, false, within),
-                LocalReferenceExpression { Local.Parameter: { Modifier.IsRef: true } parameter } => [new ByRef(parameter, place)],
-                IndexExpression { Indexer: null } element => [new StorageOf(element, false)],
-                InvocationExpression nested when BodyHolders.ReturnsRef(nested) => Of(nested, within),
+                { Field: { Modifiers.IsStatic: true } field, Receiver: null } => [new FieldOf(field)],
+                { Field: { } field, Receiver: var receiver } => Member(field, receiver, false, within),
+                { Local.Parameter: { Modifier.IsRef: true } parameter } => [new ByRef(parameter, place)],
+                { Index.Indexer: null } => [new StorageOf(place, false)],
+                { RefCall: true } => Of(place, within),
                 _ => [new StorageOf(place, true)],
             };
         }
@@ -125,7 +125,7 @@ internal static class ReturnedStorage
         {
             while(Hop(receiver) is { Modifiers: { IsRef: false, IsStatic: false } } hop && Requirement.Unrefined(hop.Type) is StructType)
             {
-                (receiver, nested) = (receiver is MemberAccessExpression access ? access.Receiver : null, true);
+                (receiver, nested) = (SourcePlace.Of(receiver).Receiver, true);
             }
 
             if(within is null)
@@ -139,8 +139,8 @@ internal static class ReturnedStorage
                 receiver switch
                 {
                     null or ThisExpression when block is null => new ThisField(field, nested),
-                    LocalReferenceExpression { Local: var local } when ReferenceEquals(local, block?.Receiver) && Held(within, local) => new ReceiverField(field, nested),
-                    LocalReferenceExpression { Local.Parameter: { } parameter } when Held(within, parameter) => new ParameterField(parameter, field, nested),
+                    LocalReferenceExpression { Local: var local } when ReferenceEquals(local, block?.Receiver) && Held(within, local, caller.Graphs) => new ReceiverField(field, nested),
+                    LocalReferenceExpression { Local.Parameter: { } parameter } when Held(within, parameter, caller.Graphs) => new ParameterField(parameter, field, nested),
                     _ => new FieldOf(field),
                 },
             ];
@@ -154,27 +154,16 @@ internal static class ReturnedStorage
 
     private static Field? Hop(Expression? receiver)
     {
-        return receiver switch
-        {
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => field,
-            FieldReferenceExpression { Field: var field } => field,
-            _ => null,
-        };
+        return SourcePlace.Of(receiver).Field;
     }
 
     private static (bool Known, Expression? Root) Receiver(InvocationExpression call)
     {
-        return call.Receiver switch
-        {
-            MemberAccessExpression access => (true, access.Receiver),
-            FunctionReferenceExpression function => (true, function.Receiver),
-            MethodGroupExpression group => (true, group.Receiver),
-            MethodReferenceExpression => (true, null),
-            _ => (false, null),
-        };
+        return call.Receiver is MemberAccessExpression or FunctionReferenceExpression or MethodGroupExpression or MethodReferenceExpression
+            ? (true, SourcePlace.Of(call).Receiver) : (false, null);
     }
 
-    private static bool Held(Method method, Parameter parameter)
+    private static bool Held(Method method, Parameter parameter, FlowGraphs? graphs)
     {
         var structure = Requirement.Unrefined(parameter.Type) is StructType;
         if(structure || parameter.Modifier.IsRef)
@@ -182,29 +171,22 @@ internal static class ReturnedStorage
             return structure && parameter.Modifier.IsRef;
         }
 
-        return Unassigned(method, expression => expression is LocalReferenceExpression { Local.Parameter: var named } && ReferenceEquals(named, parameter));
+        return Unassigned(method, graphs, expression => SourcePlace.Of(expression).Local?.Parameter is { } named && ReferenceEquals(named, parameter));
     }
 
-    private static bool Held(Method method, LocalVariable receiver)
+    private static bool Held(Method method, LocalVariable receiver, FlowGraphs? graphs)
     {
         return !method.Modifiers.IsStatic && Requirement.Unrefined(receiver.Type) is not StructType
-            && Unassigned(method, expression => expression is LocalReferenceExpression { Local: var named } && ReferenceEquals(named, receiver));
+            && Unassigned(method, graphs, expression => SourcePlace.Of(expression).Local is { } named && ReferenceEquals(named, receiver));
     }
 
-    private static bool Unassigned(Method method, Func<Expression?, bool> names)
+    private static bool Unassigned(Method method, FlowGraphs? graphs, Func<Expression?, bool> names)
     {
         var nodes = BodyWalker.DescendantsAndSelf(method.Body!).ToList();
-        return !(nodes.OfType<AssignmentExpression>().SelectMany(Deconstructions.Pairs).Any(pair => names(pair.Target))
-            || nodes.OfType<CompoundAssignmentExpression>().Any(compound => names(compound.Target))
-            || nodes.SelectMany(Exchanges.Written).Any(names)
-            || nodes.OfType<Expression>().SelectMany(BodyHolders.Handed).Any(names)
-            || nodes.OfType<LocalDeclarationStatement>().Any(declaration => declaration.Local.IsRef && names(declaration.Initializer)));
-    }
-
-    private static Expression? Argument(InvocationExpression call, Method method, Parameter parameter)
-    {
-        var index = method.ParametersList.IndexOf(parameter);
-        return index >= 0 && index < call.Arguments.Count ? call.Arguments[index] : null;
+        return !nodes.SelectMany(WriteEffects.Redirected).Any(names)
+            && !nodes.Any(node => SourceBinding.Of(node) is { Kind: WriteKind.RefBind } binding && names(binding.Source))
+            && !(nodes.Any(node => SourceBinding.Of(node) is { Kind: WriteKind.RefRebind } binding && names(binding.Source))
+                && PlaceBindings.MayWriteThrough(graphs ?? new FlowGraphs(), method.Body!, names, WriteEffects.Redirected));
     }
 
     private abstract record Returned;

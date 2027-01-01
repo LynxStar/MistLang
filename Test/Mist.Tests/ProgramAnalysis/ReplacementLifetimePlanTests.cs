@@ -18,6 +18,106 @@ public sealed class ReplacementLifetimePlanTests
 {
     private readonly LifetimeFragments f = new();
 
+    [Fact]
+    public void StoringTheSetterInputTransfersItsDutyAndReplacesTheBackingValue()
+    {
+        var token = HandBuiltModel.Class("Token");
+        token.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var storage = Backing(f.Optional(token));
+        var read = Ref(storage.Value);
+        var assignment = Write(storage.Property, read);
+        var body = HandBuiltModel.Block(Run(assignment));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.True(plan.Replaces(assignment, out var owner));
+        Assert.Null(owner);
+        Assert.Equal(ConstructionFact.Constructed, plan.ConstructionBefore(assignment));
+        Assert.True(plan.Follows(storage.Input));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(storage.Input));
+        var transfer = Assert.Single(plan.MarksAfter(read));
+        Assert.Same(storage.Input, transfer.Owner);
+        Assert.False(transfer.Owned);
+    }
+
+    [Fact]
+    public void ACopyReplacesStorageWithoutTransferringTheSetterInput()
+    {
+        var storage = Backing(f.Shared);
+        var read = Ref(storage.Value);
+        var copy = new CloneExpression(HandBuiltModel.Node(), read);
+        var assignment = Write(storage.Property, copy);
+        var body = HandBuiltModel.Block(Run(assignment));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.True(plan.Replaces(assignment, out _));
+        Assert.False(plan.Follows(storage.Input));
+        Assert.Empty(plan.MarksAfter(read));
+        Assert.Empty(plan.MarksAfter(copy));
+    }
+
+    [Fact]
+    public void OnlyTheBranchStoringTheInputHandsItOn()
+    {
+        var storage = Backing(f.Token);
+        var direct = Write(storage.Property, Ref(storage.Value));
+        var other = Write(storage.Property, Ref(f.Local("value")));
+        var body = HandBuiltModel.Block(f.If(HandBuiltModel.Block(Run(direct)), HandBuiltModel.Block(Run(other))));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.True(plan.Replaces(direct, out _));
+        Assert.True(plan.Replaces(other, out _));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(storage.Input));
+        Assert.Same(storage.Input, Assert.Single(plan.MarksAfter(direct.Value)).Owner);
+        Assert.Empty(plan.MarksAfter(other.Value));
+    }
+
+    [Fact]
+    public void CoalescingAndAnotherPropertyLeaveTheSetterDutyAlone()
+    {
+        var storage = Backing(f.Optional(f.Shared));
+        var skipped = Write(storage.Property, Ref(storage.Value), coalescing: true);
+        var other = Write(new Property(storage.Property.Name, storage.ClosedType, default), Ref(storage.Value));
+        var body = HandBuiltModel.Block(Run(skipped), Run(other));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.False(plan.Replaces(skipped, out _));
+        Assert.False(plan.Replaces(other, out _));
+        Assert.False(plan.Follows(storage.Input));
+        Assert.Empty(plan.MarksAfter(skipped.Value));
+        Assert.Empty(plan.MarksAfter(other.Value));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheClosedTypeDecidesTheDutyEvenForAnUnreachedWrite(bool relevant)
+    {
+        var storage = Backing(f.Open()) with { ClosedType = relevant ? f.Shared : f.Int32 };
+        var assignment = Write(storage.Property, Ref(storage.Value));
+        var body = HandBuiltModel.Block(new ReturnStatement(null, f.Void), Run(assignment));
+
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, f.Function("Set", body, storage.Input), backing: storage);
+
+        Assert.Equal(relevant, plan.Replaces(assignment, out _));
+        Assert.Equal(relevant, plan.Follows(storage.Input));
+        Assert.Equal(relevant, plan.MarksAfter(assignment.Value).Any(mark => mark.Owner == storage.Input));
+    }
+
+    private static BackingStorage Backing(IMistType type)
+    {
+        return new(new Property("Item", type, default), new LocalVariable("value", type), new Parameter("value", type), type);
+    }
+
+    private static AssignmentExpression Write(Property property, Expression value, bool coalescing = false)
+    {
+        var field = new BackingFieldReferenceExpression(HandBuiltModel.Node(), property);
+        return new AssignmentExpression(HandBuiltModel.Node(), field, value, property.Type, coalescing);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -27,7 +127,7 @@ public sealed class ReplacementLifetimePlanTests
         var local = f.Local("slot", type);
         var assignment = Assign(local, f.New(2, type));
         var declaration = Declare(local, f.New(1, type));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(declaration, Run(assignment)));
 
         Assert.True(plan.Replaces(assignment, out var owner));
         Assert.Same(local, owner);
@@ -42,7 +142,7 @@ public sealed class ReplacementLifetimePlanTests
         var type = f.Inheriting(isStruct);
         var local = f.Local("slot", type);
         var assignment = Assign(local, Made(type));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, Made(type)), Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(local, Made(type)), Run(assignment)));
 
         Assert.True(plan.Replaces(assignment, out var owner));
         Assert.Same(local, owner);
@@ -58,7 +158,7 @@ public sealed class ReplacementLifetimePlanTests
         var local = f.Local("slot", type);
         var assignment = Assign(local, Made(type));
         var taken = Run(f.Call(new Method("Take", f.Void, [new Parameter("t", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }, Ref(local)));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(
             Declare(local, Made(type)), everyPath ? taken : f.If(HandBuiltModel.Block(taken)), Run(assignment)));
 
         Assert.Equal(!everyPath, plan.Replaces(assignment, out _));
@@ -79,7 +179,7 @@ public sealed class ReplacementLifetimePlanTests
             statements.Add(Run(Assign(slot, Made(type))));
         }
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block([.. statements]));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block([.. statements]));
 
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(source));
     }
@@ -105,7 +205,7 @@ public sealed class ReplacementLifetimePlanTests
             constructor.ChainArgumentsList.Add(Ref(parameter));
         }
 
-        var plan = LocalLifetimes.Plan(constructor.Body, constructor);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), constructor.Body, constructor);
 
         Assert.Equal(!chained, plan.Replaces(assignment, out _));
     }
@@ -130,7 +230,7 @@ public sealed class ReplacementLifetimePlanTests
         }
 
         statements.Add(Run(assignment));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block([.. statements]));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block([.. statements]));
 
         Assert.False(plan.Replaces(assignment, out _));
     }
@@ -140,7 +240,7 @@ public sealed class ReplacementLifetimePlanTests
     {
         var local = f.Local("slot");
         var assignment = Assign(local, f.New(2));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(
             Declare(local, f.New(1)), f.If(HandBuiltModel.Block(Run(Drop(local)))), Run(assignment)));
 
         Assert.True(plan.Replaces(assignment, out var owner));
@@ -158,7 +258,7 @@ public sealed class ReplacementLifetimePlanTests
         var body = HandBuiltModel.Block(Run(first), Run(next));
         var method = constructor ? new Constructor("Holder", f.Holder, [], default) { Body = body }
             : new Method("Update", f.Void, [], default) { Body = body };
-        var plan = LocalLifetimes.Plan(body, method, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, method, f.Holder);
 
         Assert.Equal(!constructor, plan.Replaces(first, out _));
         Assert.True(plan.Replaces(next, out _));
@@ -173,7 +273,7 @@ public sealed class ReplacementLifetimePlanTests
         var next = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field), f.New(2, f.Shared), f.Shared);
         var body = HandBuiltModel.Block(Run(first), Run(next));
         var constructor = new Constructor("Holder", f.Holder, [], new MemberModifiers { IsStatic = true }) { Body = body };
-        var plan = LocalLifetimes.Plan(body, constructor, f.Holder);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), body, constructor, f.Holder);
 
         Assert.False(plan.Replaces(first, out _));
         Assert.True(plan.Replaces(next, out _));
@@ -209,7 +309,7 @@ public sealed class ReplacementLifetimePlanTests
         var node = HandBuiltModel.Node();
         var assignment = Assign(local, new DefaultExpression(node, type));
         var declaration = Declare(local, initialized ? new DefaultExpression(node, type) : null);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, f.If(HandBuiltModel.Block()), Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(declaration, f.If(HandBuiltModel.Block()), Run(assignment)));
 
         Assert.Equal(initialized ? ConstructionFact.Constructed : ConstructionFact.Empty, plan.ConstructionBefore(assignment));
         Assert.Equal(initialized, plan.Replaces(assignment, out _));
@@ -223,7 +323,7 @@ public sealed class ReplacementLifetimePlanTests
         var node = HandBuiltModel.Node();
         var branch = Run(Assign(local, new DefaultExpression(node, type)));
         var assignment = Assign(local, new DefaultExpression(node, type));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, null), f.If(HandBuiltModel.Block(branch)), Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(local, null), f.If(HandBuiltModel.Block(branch)), Run(assignment)));
 
         Assert.Equal(ConstructionFact.PathDependent, plan.ConstructionBefore(assignment));
         Assert.True(plan.Replaces(assignment, out _));
@@ -247,7 +347,7 @@ public sealed class ReplacementLifetimePlanTests
         var assignment = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field),
             Ref(f.Local("next", type)), type);
 
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Run(assignment)));
 
         Assert.Equal(relevant, plan.Replaces(assignment, out var owner));
         Assert.Null(owner);
@@ -279,7 +379,7 @@ public sealed class ReplacementLifetimePlanTests
         var b = f.Local("b", a.Type, ownership);
         var taken = new ReplaceExpression(HandBuiltModel.Node(), Ref(b), new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, b.Type), b.Type, isTake: true);
         var assignment = Assign(a, taken);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(a, f.New(1, type)), Declare(b, f.New(2, type)), Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(a, f.New(1, type)), Declare(b, f.New(2, type)), Run(assignment)));
 
         Assert.True(plan.Replaces(assignment, out var owner));
         Assert.Same(a, owner);
@@ -294,7 +394,7 @@ public sealed class ReplacementLifetimePlanTests
         var type = affine ? f.Once : f.Plain;
         var a = f.Local("a", type);
         var assignment = Assign(a, f.New(2, type));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(a, f.New(1, type)), Run(assignment)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(a, f.New(1, type)), Run(assignment)));
 
         Assert.False(plan.Replaces(assignment, out _));
     }
@@ -303,7 +403,7 @@ public sealed class ReplacementLifetimePlanTests
     public void ARelevantReturnKeepsTheLocalRelease()
     {
         var local = f.Local("shared", f.Shared);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, f.New(1, f.Shared)), Return(Ref(local))));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Declare(local, f.New(1, f.Shared)), Return(Ref(local))));
 
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(local));
     }
@@ -321,7 +421,7 @@ public sealed class ReplacementLifetimePlanTests
         var branch = new IfStatement(test, HandBuiltModel.Block(), null);
         var root = switched ? HandBuiltModel.Block(Return(new SwitchExpression(HandBuiltModel.Node(), source, [arm], f.Int32))) : HandBuiltModel.Block(branch);
 
-        var plan = LocalLifetimes.Plan(root);
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), root);
 
         var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(switched ? arm : branch)));
         Assert.True(handoff.Temporary);
@@ -334,7 +434,7 @@ public sealed class ReplacementLifetimePlanTests
         var source = f.New(1);
         var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, null), null, HandBuiltModel.Literal(f.Int32, 0));
         var choice = new SwitchExpression(HandBuiltModel.Node(), source, [arm], f.Int32);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+        var plan = LocalLifetimes.Plan(new FlowGraphs(), HandBuiltModel.Block(Return(choice)));
 
         Assert.True(plan.HoldsScrutinee(choice));
         Assert.Empty(plan.Bound(arm));
@@ -347,7 +447,7 @@ public sealed class ReplacementLifetimePlanTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), source, new TypeTestPattern(HandBuiltModel.Node(), f.Int32, f.Local("other", f.Int32)), f.Boolean);
         var branch = new IfStatement(test, HandBuiltModel.Block(), null);
 
-        Assert.Same(source, Assert.Single(LentValues.Once(branch)));
+        Assert.Same(source, Assert.Single(LentValues.Once(new FlowGraphs(), branch)));
     }
 
     private (StructType Type, Field Field) StaticStruct(bool initialized)
@@ -377,7 +477,7 @@ public sealed class ReplacementLifetimePlanTests
     private LifetimePlan PlanOf(Block body, bool constructor)
     {
         return constructor
-            ? LocalLifetimes.Plan(body, new Constructor("Holder", f.Holder, [], new MemberModifiers { IsStatic = true }) { Body = body }, f.Holder)
-            : LocalLifetimes.Plan(body);
+            ? LocalLifetimes.Plan(new FlowGraphs(), body, new Constructor("Holder", f.Holder, [], new MemberModifiers { IsStatic = true }) { Body = body }, f.Holder)
+            : LocalLifetimes.Plan(new FlowGraphs(), body);
     }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -16,7 +17,7 @@ internal sealed partial class RefinementAnalyzer
 {
     private sealed partial class Proving
     {
-        private readonly FactReading factReading = new(lifted);
+        private readonly FactReading factReading = new(lifted, context.Graphs.FactValues);
 
         private Knowledge Known(FactState state, Expression value)
         {
@@ -35,7 +36,7 @@ internal sealed partial class RefinementAnalyzer
                 }
                 else
                 {
-                    result = FactReading.Fresh(ref state, value.Type, RefinementFindings.Display(value), value.Node);
+                    result = factReading.Fresh(ref state, value.Type, RefinementFindings.Display(value), value.Node);
                     state = state with { Bag = state.Bag.Add(new Fact(new Term(result).Subtract(term), Relation.Equal)) };
                 }
 
@@ -59,13 +60,10 @@ internal sealed partial class RefinementAnalyzer
             return new Knowledge(real ? typed : flow.Values.And(typed), flow.Bounds) { Real = RealKnowledge.Of(state, value) };
         }
 
-        private Expression CompoundValue(ref FactState state, CompoundAssignmentExpression compound)
+        private FactState CompoundValue(FactState state, CompoundAssignmentExpression compound, SourceWrite write, BinaryExpression result)
         {
-            var result = (BinaryExpression)CompoundAssignments.LongForm(compound).Value;
-            var old = state.CompoundInputs.GetValueOrDefault(compound) ?? factReading.Read(ref state, compound.Target);
-            var term = FactReading.Operation(ref state, result, old, factReading.Evaluated(ref state, compound.Value));
-            state = state with { Results = state.Results.SetItem(result, term).SetItem(compound.Target, old) };
-            return result;
+            var (old, term) = factReading.Compound(ref state, compound, write, result);
+            return state with { Results = state.Results.SetItem(result, term).SetItem(write.Target, old) };
         }
 
         private Proof? Proves(FactState state, Expression expression, Requirement required, Reading reading, Expression? measured, IMistType? target = null)
@@ -105,7 +103,7 @@ internal sealed partial class RefinementAnalyzer
         {
             if(measured is not null)
             {
-                yield return $"{RefinementFindings.Display(measured)}.Length";
+                yield return $"{RefinementFindings.Receiver(measured)}.Length";
             }
 
             yield return RefinementFindings.Display(expression);
@@ -162,7 +160,7 @@ internal sealed partial class RefinementAnalyzer
                     var holder = new MemberHolder(receiver, FactReading.LengthMember(measured.Type));
                     if(state.Bindings.Get(holder) is not { } length)
                     {
-                        var value = FactReading.Fresh(ref state, expression.Type, $"{RefinementFindings.Display(measured)}.Length", measured.Node);
+                        var value = factReading.Fresh(ref state, expression.Type, $"{RefinementFindings.Receiver(measured)}.Length", measured.Node);
                         state = state with
                         {
                             Bindings = state.Bindings.Set(holder, value),
@@ -193,7 +191,7 @@ internal sealed partial class RefinementAnalyzer
 
             if(IntegralTypes.Range(expression.Type) is not null && reading.Of(bound, this) is { } values && !values.IsEverything)
             {
-                var value = FactReading.Fresh(ref state, expression.Type, bound.Name, expression.Node);
+                var value = factReading.Fresh(ref state, expression.Type, bound.Name, expression.Node);
                 state = state with { Bag = FactReading.AddValues(state.Bag, value, values) };
                 return new Term(value);
             }
@@ -251,14 +249,15 @@ internal sealed partial class RefinementAnalyzer
                 value => details.GetValueOrDefault(value)?.Matches ?? [], matchLimit) ? new Proven() : null;
         }
 
-        private Proof? ProveRefinement(FactState state, Expression expression, IMistType target, Reading reading, Expression? measured)
+        private Proof? ProveRefinement(FactState state, Expression expression, RefinementCandidate candidate, Reading reading, Expression? measured)
         {
+            var target = candidate.Type;
             if(ProvesStampedRefinement(state, expression, target))
             {
                 return new Proven();
             }
 
-            var contract = RealRequirement.KindOf(expression.Type) is null ? Requirement.OfType(target) : Requirement.OfReal(target);
+            var contract = RealRequirement.KindOf(expression.Type) is null ? candidate.Required : Requirement.OfReal(target);
             return contract is not null ? Proves(state, expression, contract, reading, measured, target) : ProvesMatch(state, expression, target);
         }
 
@@ -333,20 +332,14 @@ internal sealed partial class RefinementAnalyzer
                     return None;
                 }
 
-                var parameters = callee.ParametersList;
-
-                return new Reading(callee.DeclaringBlock?.Receiver, flattened ? null : named =>
+                Expression? sibling(Parameter named)
                 {
-                    var index = parameters.FindIndex(parameter => ReferenceEquals(parameter, named));
+                    return ArgumentInput.Sibling(arguments, callee, named);
+                }
 
-                    return index >= 0 && index < arguments.Count && parameters[index].Modifier.Direction != ByRefDirection.Out
-                        ? proving.Known(state, arguments[index]).Values
-                        : null;
-                }, flattened ? null : named =>
-                {
-                    var index = parameters.FindIndex(parameter => ReferenceEquals(parameter, named));
-                    return index >= 0 && index < arguments.Count && parameters[index].Modifier.Direction != ByRefDirection.Out ? arguments[index] : null;
-                }, instance, currentInstance: callee is not Constructor);
+                return new Reading(callee.DeclaringBlock?.Receiver,
+                    flattened ? null : named => sibling(named) is { } value ? proving.Known(state, value).Values : null,
+                    flattened ? null : sibling, instance, currentInstance: callee is not Constructor);
             }
 
             public Admitted? Of(SymbolicBound bound, Proving proving)

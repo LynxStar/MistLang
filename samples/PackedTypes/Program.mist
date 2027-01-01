@@ -33,6 +33,17 @@ public packed(2) struct Header
 }
 
 public type SignedLevel = int >= -4 and <= 3;
+
+public type Delta = int >= -3 and <= 3;
+
+public packed(2) struct Reading
+{
+    public bool Fresh;
+    public Delta Change;
+    public byte Count;
+    _ : 4;
+}
+
 public type Version = int >= 0 and < 16;
 public enum Kind { default Data, Ack, Nack, Ping, Pong }
 public enum TextMode : string { Low = "low", default Normal = "normal", High = "high" }
@@ -370,5 +381,20 @@ public class Program
             Console.WriteLine($"Duplicate numbers: {identity.First} {identity.Second} {identityNumber} {returned.First} {returned.Second}");
         }
         EnumDemo.Run();
+        SignedReading();
+    }
+
+    private static void SignedReading()
+    {
+        Reading reading = new() { Fresh = true, Change = -2, Count = 165 };
+        var bits = (ushort)reading;
+        if ((Reading)bits is Reading decoded)
+        {
+            Console.WriteLine($"Reading: {bits} {decoded.Fresh} {decoded.Change} {decoded.Count} {reading == decoded}");
+        }
+
+        Reading? invalid = (Reading)8;
+        Reading? high = (Reading)65536;
+        Console.WriteLine($"Absent reading: delta={invalid is void} width={high is void}");
     }
 }

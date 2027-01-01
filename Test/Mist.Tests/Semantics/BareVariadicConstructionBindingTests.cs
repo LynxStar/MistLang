@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -17,8 +16,7 @@ public sealed class BareVariadicConstructionBindingTests
         var domain = HandBuiltModel.Class("TypeArray");
         tup.TypeParametersList.Add(new TypeParameter("TArgs", 0, tup.Scope, tup) { PackKind = TypePackKind.Unbracketed, Domain = domain });
         f.Register(tup);
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-        creation.Type = BindingFragments.Name("Tup");
+        var creation = ParsedSyntax.Primary("new Tup()");
 
         var bound = Assert.IsType<NewExpression>(f.Bind(creation));
 

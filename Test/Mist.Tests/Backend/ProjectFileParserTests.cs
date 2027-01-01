@@ -3,6 +3,7 @@ using Mist.Driver;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "3")]
 public sealed class ProjectFileParserTests
 {
     private static string CreateTempProjectDir()
@@ -38,13 +39,15 @@ public sealed class ProjectFileParserTests
         }
     }
 
-    [Fact]
-    public void TomlWithoutNameKey_ReportsMissingName()
+    [Theory]
+    [InlineData("version = \"1.0.0\"", "MIST0052")]
+    [InlineData("name = [[[invalid toml content", "MIST0051")]
+    public void InvalidProjectHeader_ReportsError(string toml, string expectedDiagnostic)
     {
         var projectDir = CreateTempProjectDir();
         try
         {
-            WriteToml(projectDir, "version = \"1.0.0\"");
+            WriteToml(projectDir, toml);
 
             var diagnostics = new DiagnosticBag();
             var result = ProjectFileParser.Parse(projectDir, diagnostics);
@@ -52,30 +55,7 @@ public sealed class ProjectFileParserTests
             Assert.Null(result);
             var diags = diagnostics.ToImmutableArray();
             _ = Assert.Single(diags);
-            Assert.Equal("MIST0052", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void MalformedToml_ReportsTomlError()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, "name = [[[invalid toml content");
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.Null(result);
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0051", diags[0].Number.Value);
+            Assert.Equal(expectedDiagnostic, diags[0].Number.Value);
             Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
         }
         finally
@@ -130,18 +110,25 @@ public sealed class ProjectFileParserTests
         }
     }
 
-    [Fact]
-    public void ReferenceMissingPath_ReportsMissingPath()
+    [Theory]
+    [InlineData("""
+        name = "MyApp"
+
+        [references]
+        BadRef = { description = "no path here" }
+        """, "MIST0060")]
+    [InlineData("""
+        name = "MyApp"
+
+        [references]
+        BadRef = { path = "" }
+        """, "MIST0061")]
+    public void MissingOrEmptyReferencePath_ReportsError(string toml, string expectedDiagnostic)
     {
         var projectDir = CreateTempProjectDir();
         try
         {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [references]
-                BadRef = { description = "no path here" }
-                """);
+            WriteToml(projectDir, toml);
 
             var diagnostics = new DiagnosticBag();
             var result = ProjectFileParser.Parse(projectDir, diagnostics);
@@ -149,36 +136,7 @@ public sealed class ProjectFileParserTests
             Assert.Null(result);
             var diags = diagnostics.ToImmutableArray();
             _ = Assert.Single(diags);
-            Assert.Equal("MIST0060", diags[0].Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
-            Assert.Contains("mist.toml", diags[0].Message);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void ReferenceEmptyPath_ReportsEmptyPath()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [references]
-                BadRef = { path = "" }
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.Null(result);
-            var diags = diagnostics.ToImmutableArray();
-            _ = Assert.Single(diags);
-            Assert.Equal("MIST0061", diags[0].Number.Value);
+            Assert.Equal(expectedDiagnostic, diags[0].Number.Value);
             Assert.Equal(DiagnosticSeverity.Error, diags[0].Severity);
             Assert.Contains("mist.toml", diags[0].Message);
         }
@@ -213,17 +171,19 @@ public sealed class ProjectFileParserTests
         }
     }
 
-    [Fact]
-    public void ReferenceWithDirectMistTomlPath_StoredAsIs()
+    [Theory]
+    [InlineData("libs/SharedLib/mist.toml")]
+    [InlineData("libs/SharedLib")]
+    public void ReferencePath_ResolvesToMistToml(string path)
     {
         var projectDir = CreateTempProjectDir();
         try
         {
-            WriteToml(projectDir, """
+            WriteToml(projectDir, $$"""
                 name = "MyApp"
 
                 [references]
-                SharedLib = { path = "libs/SharedLib/mist.toml" }
+                SharedLib = { path = "{{path}}" }
                 """);
 
             var diagnostics = new DiagnosticBag();
@@ -234,36 +194,6 @@ public sealed class ProjectFileParserTests
             _ = Assert.Single(result.References);
 
             var expected = Path.GetFullPath(Path.Combine(projectDir, "libs", "SharedLib", "mist.toml"));
-            Assert.Equal(expected, result.References[0].Path);
-        }
-        finally
-        {
-            Directory.Delete(projectDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void ReferenceWithDirectoryPath_AppendsMistToml()
-    {
-        var projectDir = CreateTempProjectDir();
-        try
-        {
-            WriteToml(projectDir, """
-                name = "MyApp"
-
-                [references]
-                SharedLib = { path = "libs/SharedLib" }
-                """);
-
-            var diagnostics = new DiagnosticBag();
-            var result = ProjectFileParser.Parse(projectDir, diagnostics);
-
-            Assert.NotNull(result);
-            Assert.False(diagnostics.HasErrors);
-            _ = Assert.Single(result.References);
-
-            var expected = Path.GetFullPath(
-                Path.Combine(projectDir, "libs", "SharedLib", "mist.toml"));
             Assert.Equal(expected, result.References[0].Path);
         }
         finally

@@ -20,7 +20,7 @@ public sealed class IndexerBuilderDecisionTests
         var clause = BindingFragments.At<AdhocRefinementConstraintWhereClauseNode>(60);
         clause.Name = BindingFragments.Token("column");
         clause.Predicate = BindingFragments.At<AndPatternNode>(62);
-        var declaration = Declaration(("row", "Int32"), ("column", "Int64"));
+        var declaration = ParsedSyntax.Parse("Int32 this[Int32 row, Int64 column] { get { } }", MistParser.WithPositions.ParseIndexerDeclaration);
         declaration.Constraints = [clause];
 
         var indexer = Build(declaration, host);
@@ -38,8 +38,8 @@ public sealed class IndexerBuilderDecisionTests
     {
         var host = Class();
 
-        var first = Build(Declaration(("slot", "Int32")), host);
-        var second = Build(Declaration(("key", "String"), ("fallback", "Int32")), host);
+        var first = Build(ParsedSyntax.Parse("Int32 this[Int32 slot] { get { } }", MistParser.WithPositions.ParseIndexerDeclaration), host);
+        var second = Build(ParsedSyntax.Parse("Int32 this[String key, Int32 fallback] { get { } }", MistParser.WithPositions.ParseIndexerDeclaration), host);
 
         Assert.Equal([first, second], host.IndexersList);
         var firstScope = Assert.IsType<MemberScope>(first.Scope);
@@ -57,11 +57,8 @@ public sealed class IndexerBuilderDecisionTests
         var attributeBase = new ClassType("Attribute", "System", new Scope(null), null, null);
         var mark = new ClassType("MarkAttribute", "Probe", new Scope(null), null, null) { BaseType = attributeBase };
         f.Types.DeclareTopLevelType(mark.Name, mark);
-        var attribute = BindingFragments.At<AttributeNode>(20);
-        attribute.Name = BindingFragments.Name("Mark");
         var host = Class();
-        var declaration = Declaration(("slot", "Int32"));
-        declaration.Attributes = [new AttributeListNode { Attribute = attribute }];
+        var declaration = ParsedSyntax.Parse("[Mark] Int32 this[Int32 slot] { get { } }", MistParser.WithPositions.ParseIndexerDeclaration);
 
         var indexer = Build(declaration, host);
 
@@ -77,22 +74,6 @@ public sealed class IndexerBuilderDecisionTests
         new IndexerBuilder(f.Builder, resolver, new AccessorBuilder(f.Builder),
             new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics), new ConstraintResolver(f.Builder, resolver)).Resolve(declaration, host);
         return host.IndexersList[^1];
-    }
-
-    private static IndexerDeclarationNode Declaration(params (string Name, string Type)[] parameters)
-    {
-        var written = parameters.Select(parameter => new ParameterNode
-        {
-            Type = BindingFragments.TypeName(parameter.Type),
-            Name = BindingFragments.Token(parameter.Name),
-        }).ToArray();
-        var getter = BindingFragments.At<BlockGetAccessorAccessorDeclarationNode>(40);
-        getter.Body = new BlockNode();
-        var declaration = BindingFragments.At<IndexerDeclarationNode>();
-        declaration.Type = BindingFragments.TypeName("Int32");
-        declaration.Parameters = new ParameterListNode { Parameter = written[0], Parameters = [.. written.Skip(1)] };
-        declaration.Body = new BlockIndexerBodyIndexerBodyNode { Accessors = [getter] };
-        return declaration;
     }
 
     private ClassType Class()

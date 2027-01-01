@@ -26,9 +26,9 @@ public sealed class StatementBinderDecisionTests
     public void OnlyAnExplicitDiscardMarksTheBoundStatement(bool discard)
     {
         var value = Local("value", Int);
-        var syntax = new ExpressionStatementNode { Expression = Read("value"), Discard = discard ? new DiscardPrefixNode() : null };
+        var syntax = ParsedSyntax.Statement(discard ? "_ = value;" : "value;");
 
-        var statement = Assert.IsType<ExpressionStatement>(Bind(new ExpressionStatementStatementNode { ExpressionStatement = syntax }));
+        var statement = Assert.IsType<ExpressionStatement>(Bind(syntax));
 
         Assert.Equal(discard, statement.IsExplicitDiscard);
         Assert.Same(value, Assert.IsType<LocalReferenceExpression>(statement.Expression).Local);
@@ -38,12 +38,8 @@ public sealed class StatementBinderDecisionTests
     public void AContextBlockMakesItsValueAmbientUnderTheValuesOwnTypeForAScopedBody()
     {
         var context = Local("ctx", Int);
-        var inner = Declare("inner", Read("ctx"));
 
-        var with = Assert.IsType<WithBlockStatement>(Bind(new WithBlockStatementStatementNode
-        {
-            WithBlockStatement = new WithBlockStatementNode { Expression = Read("ctx"), Body = new BlockNode { Statements = [inner] } },
-        }));
+        var with = Assert.IsType<WithBlockStatement>(Bind(ParsedSyntax.Statement("with (ctx) { var inner = ctx; }")));
 
         Assert.Same(context, Assert.IsType<LocalReferenceExpression>(with.Value).Local);
         Assert.Same(Int, with.KeyType);
@@ -60,23 +56,7 @@ public sealed class StatementBinderDecisionTests
         _ = Local("first", f.Built.Type("Boolean"));
         var second = Local("second", f.Built.Type("Boolean"));
 
-        var outer = Assert.IsType<IfStatement>(Bind(new IfStatementStatementNode
-        {
-            IfStatement = new IfStatementNode
-            {
-                Condition = Read("first"),
-                ThenBranch = new BlockNode(),
-                ElseBranch = new ElseIfElseClauseNode
-                {
-                    ElseIf = new IfStatementNode
-                    {
-                        Condition = Read("second"),
-                        ThenBranch = new BlockNode { Statements = [AsStatement(Read("second"))] },
-                        ElseBranch = new ElseBlockElseClauseNode { ElseBlock = new BlockNode() },
-                    },
-                },
-            },
-        }));
+        var outer = Assert.IsType<IfStatement>(Bind(ParsedSyntax.Statement("if (first) { } else if (second) { second; } else { }")));
 
         var nested = Assert.IsType<IfStatement>(outer.ElseBranch);
         Assert.Same(second, Assert.IsType<LocalReferenceExpression>(nested.Condition).Local);
@@ -92,12 +72,12 @@ public sealed class StatementBinderDecisionTests
     {
         var x = Local("x", Optional);
         _ = Local("maybe", Optional);
-        _ = Bind(AsStatement(Assign("x", "??=", Integer("5"))));
-        Assert.Same(Int, Bind(Read("x")).Type);
+        _ = Bind(ParsedSyntax.Statement("x ??= 5;"));
+        Assert.Same(Int, Bind(ParsedSyntax.Expression("x")).Type);
 
-        _ = Bind(AsStatement(Assign("x", "=", fromLocal ? Read("maybe") : Void())));
+        _ = Bind(ParsedSyntax.Statement(fromLocal ? "x = maybe;" : "x = void;"));
 
-        var read = Assert.IsType<LocalReferenceExpression>(Bind(Read("x")));
+        var read = Assert.IsType<LocalReferenceExpression>(Bind(ParsedSyntax.Expression("x")));
         Assert.Same(x, read.Local);
         Assert.Same(Optional, read.Type);
         Assert.False(read.IsNarrowed);
@@ -116,18 +96,7 @@ public sealed class StatementBinderDecisionTests
         f.Register(result);
         _ = Local("data", data, payload);
 
-        var declaration = Assert.IsType<LocalDeclarationStatement>(Bind(new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-            {
-                Type = new TypeReferenceNode
-                {
-                    First = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Result"), TypeArgs = BindingFragments.TypeArguments("Data", "String") },
-                },
-                Name = BindingFragments.Token("r"),
-                Initializer = Read("data"),
-            },
-        }));
+        var declaration = Assert.IsType<LocalDeclarationStatement>(Bind(ParsedSyntax.Statement("Result<Data, String> r = data;")));
 
         _ = Assert.IsType<ResultConstructionExpression>(declaration.Initializer);
         Assert.Equal(expected, declaration.Local.Ownership);
@@ -144,21 +113,7 @@ public sealed class StatementBinderDecisionTests
         var token = HandBuiltModel.Class("Token");
         f.Register(token);
 
-        var declaration = Assert.IsType<LocalDeclarationStatement>(Bind(new UninitializedVariableStatementStatementNode
-        {
-            UninitializedVariable = new UninitializedVariableDeclarationNode
-            {
-                OwnershipSpecifier = tier switch
-                {
-                    "owned" => new OwnedSpecifierOwnershipSpecifierNode(),
-                    "borrowed" => new BorrowedSpecifierOwnershipSpecifierNode(),
-                    "frozen" => new FrozenSpecifierOwnershipSpecifierNode(),
-                    _ => null,
-                },
-                Type = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Token") } },
-                Name = BindingFragments.Token("t"),
-            },
-        }));
+        var declaration = Assert.IsType<LocalDeclarationStatement>(Bind(ParsedSyntax.Statement(tier.Length == 0 ? "Token t;" : $"{tier} Token t;")));
 
         Assert.Null(declaration.Initializer);
         Assert.Equal(expected, declaration.Local.Ownership);
@@ -181,44 +136,5 @@ public sealed class StatementBinderDecisionTests
     private Expression Bind(ExpressionNode node)
     {
         return ExpressionBinder.BindExpression(node, f.Binding, f.Builder);
-    }
-
-    private static ExpressionNode Read(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static StatementNode AsStatement(ExpressionNode expression)
-    {
-        return new ExpressionStatementStatementNode { ExpressionStatement = new ExpressionStatementNode { Expression = expression } };
-    }
-
-    private static StatementNode Declare(string name, ExpressionNode initializer)
-    {
-        return new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode { Name = BindingFragments.Token(name), Initializer = initializer },
-        };
-    }
-
-    private static ExpressionNode Assign(string local, string op, ExpressionNode value)
-    {
-        var assignment = Read(local).AsAssignmentOrNull()!;
-        assignment.Group0 = new AssignmentNodeGroup0 { Operator = BindingFragments.Token(op), Value = value };
-        return new AssignmentFormExpressionNode { Assignment = assignment };
-    }
-
-    private static ExpressionNode Integer(string lexeme)
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token(lexeme);
-        return BindingFragments.Expression(literal);
-    }
-
-    private static ExpressionNode Void()
-    {
-        var node = BindingFragments.At<TypeLiteralExpressionPrimaryNode>();
-        node.TypeRef = new TypeReferenceNode { First = new VoidSingleTypeRefSingleTypeRefNode() };
-        return BindingFragments.Expression(node);
     }
 }

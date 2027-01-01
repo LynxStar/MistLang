@@ -1,0 +1,28 @@
+using Standard;
+
+namespace DefiniteAssignment;
+
+public class JoinedPoint
+{
+    static Point Make(bool whole)
+    {
+        Point point;
+        if (whole)
+        {
+            point = new Point();
+        }
+        else
+        {
+            point.X = 1;
+            point.Y = 2;
+        }
+        return point;
+    }
+
+    public static void Run()
+    {
+        var whole = Make(true);
+        var fields = Make(false);
+        Console.WriteLine($"[da] whole=({whole.X},{whole.Y}) fields=({fields.X},{fields.Y})");
+    }
+}

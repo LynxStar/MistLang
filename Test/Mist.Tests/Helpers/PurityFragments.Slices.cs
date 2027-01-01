@@ -13,64 +13,48 @@ namespace Mist.Tests.Helpers;
 
 internal sealed partial class PurityFragments
 {
-    public IReadOnlyList<Diagnostic> Slices(string name)
-    {
-        return name switch
-        {
-            "pure-method-slices-through-an-impure-slice" => SliceRead(new PurityAnalyzer(), PureStatic, impureSlice: true, impureCount: false),
-            "pure-method-slices-through-an-impure-count" => SliceRead(new PurityAnalyzer(), PureStatic, impureSlice: false, impureCount: true),
-            "pure-method-slices-through-a-pure-slice" => SliceRead(new PurityAnalyzer(), PureStatic, impureSlice: false, impureCount: false),
-            "pure-method-matches-a-slice-through-an-impure-slice" => SliceMatch(new PurityAnalyzer(), PureStatic),
-            "readonly-method-slices-through-a-mutable-slice" => SliceRead(new ReadonlyAnalyzer(), ReadonlyStatic, impureSlice: true, impureCount: false),
-            "readonly-method-slices-through-a-readonly-slice" => SliceRead(new ReadonlyAnalyzer(), ReadonlyStatic, impureSlice: false, impureCount: false),
-            "readonly-method-matches-a-slice-through-a-mutable-slice" => SliceMatch(new ReadonlyAnalyzer(), ReadonlyStatic),
-            "readonly-parameter-sliced-through-a-mutable-slice" => ReadonlyParameterSliced(),
-            _ => throw new ArgumentOutOfRangeException(nameof(name)),
-        };
-    }
-
     private (ClassType Strip, CountedSlice Read) Strip(bool impureSlice, bool impureCount)
     {
         var strip = HandBuiltModel.Class("Strip");
         _ = PureConstructor(strip);
-        var count = new Property("Count", integer, Public)
+        var count = new Property("Count", Integer, Public)
         {
             DeclaringType = strip,
             Getter = impureCount
-                ? new PropertyAccessor { Body = HandBuiltModel.Block(WriteStatic(ticks), new ReturnStatement(Literal(integer, 2L), integer)) }
+                ? new PropertyAccessor { Body = HandBuiltModel.Block(WriteStatic(ticks), new ReturnStatement(Literal(Integer, 2L), Integer)) }
                 : new PropertyAccessor { IsAuto = true },
         };
         strip.PropertiesList.Add(count);
-        var start = Input("start", integer);
-        var length = Input("length", integer);
+        var start = Input("start", Integer);
+        var length = Input("length", Integer);
         var body = impureSlice
-            ? HandBuiltModel.Block(WriteStatic(ticks), new ReturnStatement(Ref(length), integer))
+            ? HandBuiltModel.Block(WriteStatic(ticks), new ReturnStatement(Ref(length), Integer))
             : Returning(Ref(length));
-        var slice = Method(strip, "Slice", integer, impureSlice ? Public : Pure, body, start, length);
+        var slice = Method(strip, "Slice", Integer, impureSlice ? Public : Pure, body, start, length);
         return (strip, new CountedSlice(count, null, slice));
     }
 
     private IndexExpression Sliced(Expression receiver, CountedSlice read)
     {
-        var range = new RangeExpression(Node(), Literal(integer, 0L), Literal(integer, 1L), model.Type("Range"));
-        return new IndexExpression(Node(37), receiver, range, integer) { Slice = read };
+        var range = new RangeExpression(Node(), Literal(Integer, 0L), Literal(Integer, 1L), model.Type("Range"));
+        return new IndexExpression(Node(37), receiver, range, Integer) { Slice = read };
     }
 
-    private IReadOnlyList<Diagnostic> SliceRead(IProgramAnalyzer analyzer, MemberModifiers scope, bool impureSlice, bool impureCount)
+    public IReadOnlyList<Diagnostic> SliceRead(IProgramAnalyzer analyzer, MemberModifiers scope, bool impureSlice, bool impureCount)
     {
         var (strip, read) = Strip(impureSlice, impureCount);
         var s = new LocalVariable("s", strip);
-        var cut = Method(probe, "Cut", integer, scope, HandBuiltModel.Block(
+        var cut = Method(probe, "Cut", Integer, scope, HandBuiltModel.Block(
             new LocalDeclarationStatement(s, Fresh(strip)),
-            new ReturnStatement(Sliced(Ref(s), read), integer)));
+            new ReturnStatement(Sliced(Ref(s), read), Integer)));
         return Judge(analyzer, cut);
     }
 
-    private IReadOnlyList<Diagnostic> SliceMatch(IProgramAnalyzer analyzer, MemberModifiers scope)
+    public IReadOnlyList<Diagnostic> SliceMatch(IProgramAnalyzer analyzer, MemberModifiers scope)
     {
         var (strip, read) = Strip(impureSlice: true, impureCount: false);
         var s = new LocalVariable("s", strip);
-        var middle = new ListPatternElement(new CatchAllPattern(Node(37), integer, new LocalVariable("middle", integer)), IsSlice: true, integer);
+        var middle = new ListPatternElement(new CatchAllPattern(Node(37), Integer, new LocalVariable("middle", Integer)), IsSlice: true, Integer);
         var pattern = new ListPattern(Node(37), [middle], strip) { Slice = read };
         var matches = Method(probe, "Matches", boolean, scope, HandBuiltModel.Block(
             new LocalDeclarationStatement(s, Fresh(strip)),
@@ -78,11 +62,11 @@ internal sealed partial class PurityFragments
         return Judge(analyzer, matches);
     }
 
-    private IReadOnlyList<Diagnostic> ReadonlyParameterSliced()
+    public IReadOnlyList<Diagnostic> ReadonlyParameterSliced()
     {
         var (strip, read) = Strip(impureSlice: true, impureCount: false);
         var s = new LocalVariable("s", strip) { Parameter = new Parameter("s", strip, new ParameterModifier(true, false, OwnershipKind.Unrestricted)) };
-        var cut = Method(probe, "Cut", integer, Static, Returning(Sliced(Ref(s), read)), s);
+        var cut = Method(probe, "Cut", Integer, Static, Returning(Sliced(Ref(s), read)), s);
         return Judge(new ReadonlyAnalyzer(), cut);
     }
 }

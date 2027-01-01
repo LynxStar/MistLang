@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -25,12 +26,13 @@ internal sealed partial class TypeSubstitution
 
     public bool IsSettled { get; private init; }
 
-    public IReadOnlyDictionary<TypeParameter, IMistType> Bindings => bindings;
+    public IReadOnlyDictionary<TypeParameter, IMistType> Bindings { get; }
 
     private TypeSubstitution(
         Dictionary<TypeParameter, IMistType> bindings, Dictionary<TypeParameter, IMistType?>? wholePacks = null)
     {
         this.bindings = bindings;
+        Bindings = new ReadOnlyDictionary<TypeParameter, IMistType>(bindings);
         this.wholePacks = wholePacks ?? [];
     }
 
@@ -258,10 +260,8 @@ internal sealed partial class TypeSubstitution
     /// An array needs no arm of its own, being a construction of <c>Standard.Array</c>.
     /// </summary>
     /// <param name="interner">
-    /// Null from the emitter's struct flattening, which has none: the interner belongs to construction
-    /// and nothing hands it across. Without one the construction built here is equal to the interned
-    /// one but not the same object, which the conversion relation does not mind, since it compares
-    /// types by qualified name.
+    /// Null where none is at hand, as in the emitter. The construction built then is equal to the interned
+    /// one but not the same object, so it must not be compared by reference.
     /// </param>
     public IMistType Apply(IMistType type, TypeInterner? interner)
     {

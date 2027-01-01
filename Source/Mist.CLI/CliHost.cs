@@ -20,8 +20,10 @@ public static class CliHost
             initialize?.Invoke();
             var parsed = (parse ?? CliArgumentParser.Parse)(args);
             var arguments = parsed.Arguments;
+            var command = arguments?.Command ?? CliCommands.Default.Command;
+            var word = CliCommands.Find(command)?.Word ?? command.ToString().ToLowerInvariant();
             output = (parsed.Diagnostics ?? new DiagnosticControls()).CreateOutput(stderr,
-                arguments?.Command.ToString().ToLowerInvariant() ?? "build", arguments?.ProjectFolder ?? "");
+                word, arguments?.ProjectFolder ?? "");
             if(parsed.DiagnosticError is { } reason)
             {
                 var bag = new DiagnosticBag(output.Operation);

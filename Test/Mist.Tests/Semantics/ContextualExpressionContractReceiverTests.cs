@@ -19,16 +19,16 @@ public sealed class ContextualExpressionContractReceiverTests
     public void APrimaryWithoutSuffixesRetainsTheDeclaredTargetFailure(string shape)
     {
         var f = new BindingFragments();
-        PrimaryNode primary = shape switch
+        var expression = shape switch
         {
-            "new" => new TargetTypedNewExpressionPrimaryNode(),
-            "default" => new DefaultLiteralExpressionPrimaryNode(),
-            _ => new ArrayLiteralExpressionPrimaryNode(),
+            "new" => "new()",
+            "default" => "default",
+            _ => "[]",
         };
 
         using(f.Binding.PushTargetType(ErrorType.Instance, isFailed: true))
         {
-            _ = Assert.IsType<ErrorExpression>(f.Bind(primary));
+            _ = Assert.IsType<ErrorExpression>(f.BindPostfix(expression, f.Binding));
             Assert.True(f.Binding.TargetTypeIsFailed);
             Assert.Empty(f.Diagnostics.ToImmutableArray());
         }
@@ -45,36 +45,26 @@ public sealed class ContextualExpressionContractReceiverTests
     public void AStringSwitchReceiverKeepsItsOwnTypeAtEachResultTarget(string site)
     {
         var f = Receiver();
-        var expression = Length();
+        const string expression = """(source switch { _ => "five", _ => "six" }).Length""";
         Expression result;
         switch(site)
         {
             case "local":
-                result = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(new VariableDeclarationStatementStatementNode
-                {
-                    VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
-                    {
-                        Type = BindingFragments.TypeName("Int32"),
-                        Name = BindingFragments.Token("length"),
-                        Initializer = expression,
-                    },
-                }, f.Binding, f.Builder)).Initializer!;
+                result = Assert.IsType<LocalDeclarationStatement>(StatementBinder.BindStatement(
+                    ParsedSyntax.Statement($"Int32 length = {expression};"), f.Binding, f.Builder)).Initializer!;
                 break;
             case "return":
                 f.Binding.ReturnType = f.Built.Type("Int32");
-                result = Assert.IsType<ReturnStatement>(StatementBinder.BindStatement(new ReturnStatementStatementNode
-                {
-                    ReturnStatement = new ReturnStatementNode { Value = expression },
-                }, f.Binding, f.Builder)).Value!;
+                result = Assert.IsType<ReturnStatement>(StatementBinder.BindStatement(
+                    ParsedSyntax.Statement($"return {expression};"), f.Binding, f.Builder)).Value!;
                 break;
             case "argument":
                 var take = f.Function("Take", f.Built.Type("Int32"), f.Built.Type("Int32"));
                 f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), take, f.Diagnostics);
-                result = Assert.Single(Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("Take"),
-                    new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(expression) })).Arguments);
+                result = Assert.Single(Assert.IsType<InvocationExpression>(f.BindPostfix($"Take({expression})", f.Binding)).Arguments);
                 break;
             default:
-                result = ExpressionBinder.BindExpression(expression, f.Binding, f.Builder);
+                result = ExpressionBinder.BindExpression(ParsedSyntax.Expression(expression), f.Binding, f.Builder);
                 break;
         }
 
@@ -96,8 +86,8 @@ public sealed class ContextualExpressionContractReceiverTests
         f.Binding.TargetType = f.Built.Type("Int32");
 
         var result = parenthesized
-            ? ExpressionBinder.BindExpression(Length(), f.Binding, f.Builder)
-            : f.Bind(BindingFragments.Identifier("source"), Selection(Text("five"), Text("six")), Member("Length"));
+            ? ExpressionBinder.BindExpression(ParsedSyntax.Expression("""(source switch { _ => "five", _ => "six" }).Length"""), f.Binding, f.Builder)
+            : f.BindPostfix("""source switch { _ => "five", _ => "six" }.Length""", f.Binding);
 
         var member = Assert.IsType<MemberAccessExpression>(result);
         Assert.Same(f.Built.Type("String"), Assert.IsType<SwitchExpression>(member.Receiver).Type);
@@ -111,9 +101,8 @@ public sealed class ContextualExpressionContractReceiverTests
     {
         var f = Receiver();
         f.Binding.TargetType = f.Built.Type("Int64");
-        var selection = BindingFragments.Expression(BindingFragments.Identifier("source"), Selection(Number("1"), Number("2")));
 
-        var result = Assert.IsType<SwitchExpression>(f.Bind(Parenthesized(selection)));
+        var result = Assert.IsType<SwitchExpression>(f.BindPostfix("(source switch { _ => 1, _ => 2 })", f.Binding));
 
         Assert.Same(f.Built.Type("Int64"), result.Type);
         Assert.Same(f.Built.Type("Int64"), f.Binding.TargetType);
@@ -127,8 +116,8 @@ public sealed class ContextualExpressionContractReceiverTests
         _ = BindingFragments.Member(f.Built.Type("Int32"), "Describe", f.Built.Type("String"));
         f.Binding.TargetType = f.Built.Type("String");
 
-        var result = Assert.IsType<InvocationExpression>(f.Bind(Parenthesized(Length()),
-            new MethodCallSuffixPostfixSuffixNode { Name = BindingFragments.Token("Describe") }));
+        var result = Assert.IsType<InvocationExpression>(f.BindPostfix(
+            """((source switch { _ => "five", _ => "six" }).Length).Describe()""", f.Binding));
 
         var callee = Assert.IsType<MemberAccessExpression>(result.Receiver);
         var length = Assert.IsType<MemberAccessExpression>(callee.Receiver);
@@ -146,19 +135,19 @@ public sealed class ContextualExpressionContractReceiverTests
         var f = new BindingFragments();
         var signature = f.Built.Interner.GetOrCreateFunctionType([f.Built.Type("String")], f.Built.Type("String"));
         f.Binding.TargetType = signature;
-        ExpressionNode expression;
+        string expression;
         if(shape == "lambda")
         {
-            expression = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+            expression = "(x => x)";
         }
         else
         {
             var same = f.Function("Same", f.Built.Type("String"), f.Built.Type("String"));
             f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), same, f.Diagnostics);
-            expression = BindingFragments.Expression(BindingFragments.Identifier("Same"));
+            expression = "(Same)";
         }
 
-        var result = f.Bind(Parenthesized(expression));
+        var result = f.BindPostfix(expression, f.Binding);
 
         Assert.Same(signature, result.Type);
         if(shape == "lambda")
@@ -183,50 +172,5 @@ public sealed class ContextualExpressionContractReceiverTests
             DeclaringType = f.Built.Type("String"),
         });
         return f;
-    }
-
-    private static ExpressionNode Length()
-    {
-        return BindingFragments.Expression(Parenthesized(BindingFragments.Expression(BindingFragments.Identifier("source"),
-            Selection(Text("five"), Text("six")))), Member("Length"));
-    }
-
-    private static ParenthesizedExpressionPrimaryNode Parenthesized(ExpressionNode inner)
-    {
-        return new ParenthesizedExpressionPrimaryNode { Inner = inner };
-    }
-
-    private static MemberAccessSuffixPostfixSuffixNode Member(string name)
-    {
-        return new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token(name) };
-    }
-
-    private static ExpressionNode Text(string text)
-    {
-        return BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token($"\"{text}\"") });
-    }
-
-    private static ExpressionNode Number(string value)
-    {
-        return BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token(value) });
-    }
-
-    private static SwitchExpressionSuffixPostfixSuffixNode Selection(params ExpressionNode[] results)
-    {
-        var arms = results.Select(result => new SwitchArmNode
-        {
-            Pattern = new PatternNode
-            {
-                OrPattern = new OrPatternNode
-                {
-                    Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = new DiscardPatternPrimaryPatternNode() } },
-                },
-            },
-            Result = result,
-        }).ToArray();
-        return new SwitchExpressionSuffixPostfixSuffixNode
-        {
-            Arms = new SwitchArmListNode { SwitchArm = arms[0], SwitchArms = [.. arms.Skip(1)] },
-        };
     }
 }

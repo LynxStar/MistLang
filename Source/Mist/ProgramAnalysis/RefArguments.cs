@@ -1,5 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -18,22 +18,17 @@ internal static class RefArguments
 {
     public static IEnumerable<UnwrittenRef> Unwritten(object node)
     {
-        return node switch
-        {
-            InvocationExpression invocation => Unwritten(invocation.Arguments, invocation.Parameters, invocation.WrittenRef),
-            NewExpression creation => Unwritten(creation.Arguments, creation.Constructor?.ParametersList, creation.WrittenRef),
-            _ => [],
-        };
+        return node is InvocationExpression or NewExpression ? Unwritten(ArgumentInput.Of(node)) : [];
     }
 
     public static UnwrittenRef? UnwrittenInChain(SourceRoot root)
     {
-        if(root is not { Member: Constructor { ChainedConstructor: { } chained } constructor, Root: Expression argument })
+        if(root is not { Member: Constructor { ChainedConstructor: not null } constructor, Root: Expression argument })
         {
             return null;
         }
 
-        return Unwritten(constructor.ChainArgumentsList, chained.ParametersList, constructor.ChainWrittenRef)
+        return Unwritten(ArgumentInput.Of(constructor))
             .Cast<UnwrittenRef?>().FirstOrDefault(site => ReferenceEquals(site!.Value.Argument, argument));
     }
 
@@ -47,14 +42,13 @@ internal static class RefArguments
         return SlotBorrowArguments.NeedsRef(written, parameter) ? ProgramAnalysisDiagnostics.SlotBorrowWithoutRef : ProgramAnalysisDiagnostics.RefArgumentWithoutRef;
     }
 
-    private static IEnumerable<UnwrittenRef> Unwritten(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> written)
+    private static IEnumerable<UnwrittenRef> Unwritten(IEnumerable<ArgumentInput> inputs)
     {
-        for(var i = 0; parameters is not null && i < arguments.Count && i < written.Count; i++)
+        foreach(var input in inputs)
         {
-            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(slot >= 0 && slot < parameters.Count && Judge(written[i], parameters[slot].Modifier) is { } descriptor)
+            if(input is { Formal: { } parameter, WrittenRef: { } written } && Judge(written, input.Modifier) is { } descriptor)
             {
-                yield return new UnwrittenRef(arguments[i], parameters[slot], descriptor);
+                yield return new UnwrittenRef(input.Source, parameter, descriptor);
             }
         }
     }

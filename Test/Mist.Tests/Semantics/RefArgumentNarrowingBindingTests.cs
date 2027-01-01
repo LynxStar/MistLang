@@ -37,7 +37,7 @@ public sealed class RefArgumentNarrowingBindingTests
         _ = f.Local("m", Int);
         Narrow("n");
 
-        var call = Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(Bind(Run(Call("Clear", Lent("n"), Value("m"))))).Expression);
+        var call = Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(Bind("Clear(ref n, m);")).Expression);
 
         Assert.False(Assert.IsType<LocalReferenceExpression>(call.Arguments[0]).IsNarrowed);
         Assert.Same(Optional, Read("n").Type);
@@ -49,7 +49,7 @@ public sealed class RefArgumentNarrowingBindingTests
         _ = f.Local("n", Optional);
         Narrow("n");
 
-        var call = Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(Bind(Run(Call("Look", Value("n"))))).Expression);
+        var call = Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(Bind("Look(n);")).Expression);
 
         Assert.Same(look, call.Method);
         Assert.Same(Int, Read("n").Type);
@@ -63,10 +63,7 @@ public sealed class RefArgumentNarrowingBindingTests
         Narrow("n");
         _ = Function("Probe", f.Built.Type("Boolean"), RefParameter(Optional));
 
-        var branch = Assert.IsType<IfStatement>(Bind(new IfStatementStatementNode
-        {
-            IfStatement = new IfStatementNode { Condition = Call("Probe", Lent("n")), ThenBranch = new BlockNode { Statements = [Run(Call("Look", Value("n")))] } },
-        }));
+        var branch = Assert.IsType<IfStatement>(Bind("if (Probe(ref n)) { Look(n); }"));
 
         var inside = Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(Assert.Single(branch.ThenBranch.Statements)).Expression);
         f.Scope.Settle();
@@ -83,50 +80,36 @@ public sealed class RefArgumentNarrowingBindingTests
         _ = f.Local("going", f.Built.Type("Boolean"));
         Narrow("n");
 
-        var loop = Assert.IsType<WhileStatement>(Bind(new WhileStatementStatementNode
-        {
-            WhileStatement = new WhileStatementNode { Condition = Name("going"), Body = new BlockNode { Statements = [Run(Call("Look", Value("n"))), Run(Call("Clear", Lent("n"), Value("m")))] } },
-        }));
+        var loop = Assert.IsType<WhileStatement>(Bind("while (going) { Look(n); Clear(ref n, m); }"));
 
         var first = Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(loop.Body.Statements[0]).Expression);
         Assert.Same(Optional, first.Arguments[0].Type);
     }
 
-    [Fact]
-    public void ALendThroughARefLocalEndsTheNarrowingOfTheLocalItNames()
+    [Theory]
+    [InlineData("n", "Clear(ref r, m);")]
+    [InlineData("r", "Clear(ref n, m);")]
+    public void ARefArgumentEndsNarrowingOfSharedStorage(string narrowed, string call)
     {
         _ = f.Local("n", Optional);
         _ = f.Local("m", Int);
-        _ = Bind(RefLocal("r", "n"));
-        Narrow("n");
+        _ = Bind("ref var r = n;");
+        Narrow(narrowed);
 
-        _ = Bind(Run(Call("Clear", Lent("r"), Value("m"))));
+        _ = Bind(call);
 
-        Assert.Same(Optional, Read("n").Type);
-    }
-
-    [Fact]
-    public void ALendOfALocalEndsTheNarrowingOfARefLocalNamingIt()
-    {
-        _ = f.Local("n", Optional);
-        _ = f.Local("m", Int);
-        _ = Bind(RefLocal("r", "n"));
-        Narrow("r");
-
-        _ = Bind(Run(Call("Clear", Lent("n"), Value("m"))));
-
-        Assert.Same(Optional, Read("r").Type);
+        Assert.Same(Optional, Read(narrowed).Type);
     }
 
     [Fact]
     public void AVoidStoredThroughARefLocalEndsTheNarrowingOfTheLocalItNames()
     {
         _ = f.Local("n", Optional);
-        _ = Bind(RefLocal("r", "n"));
+        _ = Bind("ref var r = n;");
         Narrow("n");
         Narrow("r");
 
-        _ = Bind(Run(Assign("r", "=", Void())));
+        _ = Bind("r = void;");
 
         Assert.Same(Optional, Read("n").Type);
         Assert.Same(Optional, Read("r").Type);
@@ -134,18 +117,18 @@ public sealed class RefArgumentNarrowingBindingTests
 
     private void Narrow(string name)
     {
-        _ = Bind(Run(Assign(name, "??=", Integer())));
+        _ = Bind($"{name} ??= 5;");
         Assert.Same(Int, Read(name).Type);
     }
 
     private Expression Read(string name)
     {
-        return ExpressionBinder.BindExpression(Name(name), f.Binding, f.Builder);
+        return ExpressionBinder.BindExpression(ParsedSyntax.Expression(name), f.Binding, f.Builder);
     }
 
-    private Statement Bind(StatementNode node)
+    private Statement Bind(string text)
     {
-        return StatementBinder.BindStatement(node, f.Binding, f.Builder);
+        return StatementBinder.BindStatement(ParsedSyntax.Statement(text), f.Binding, f.Builder);
     }
 
     private Method Function(string name, IMistType returns, params Parameter[] parameters)
@@ -158,71 +141,5 @@ public sealed class RefArgumentNarrowingBindingTests
     private static Parameter RefParameter(IMistType type)
     {
         return new Parameter("p", type, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
-    }
-
-    private static InvocationSuffixPostfixSuffixNode Invoke(ArgumentNode first, params ArgumentNode[] rest)
-    {
-        var suffix = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
-        suffix.Arguments = new ArgumentListNode { Argument = first, Arguments = [.. rest] };
-        return suffix;
-    }
-
-    private static ExpressionNode Call(string name, ArgumentNode first, params ArgumentNode[] rest)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name), Invoke(first, rest));
-    }
-
-    private static ExpressionNode Name(string name)
-    {
-        return BindingFragments.Expression(BindingFragments.Identifier(name));
-    }
-
-    private static RefArgumentArgumentNode Lent(string name)
-    {
-        return new RefArgumentArgumentNode { Expression = Name(name) };
-    }
-
-    private static ValueArgumentArgumentNode Value(string name)
-    {
-        return new ValueArgumentArgumentNode { Expression = Name(name) };
-    }
-
-    private static StatementNode Run(ExpressionNode expression)
-    {
-        return new ExpressionStatementStatementNode { ExpressionStatement = new ExpressionStatementNode { Expression = expression } };
-    }
-
-    private static StatementNode RefLocal(string name, string referent)
-    {
-        return new VariableDeclarationStatementStatementNode
-        {
-            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
-            {
-                Name = BindingFragments.Token(name),
-                Initializer = Name(referent),
-                OwnershipSpecifier = new RefSpecifierOwnershipSpecifierNode(),
-            },
-        };
-    }
-
-    private static ExpressionNode Assign(string local, string op, ExpressionNode value)
-    {
-        var assignment = Name(local).AsAssignmentOrNull()!;
-        assignment.Group0 = new AssignmentNodeGroup0 { Operator = BindingFragments.Token(op), Value = value };
-        return new AssignmentFormExpressionNode { Assignment = assignment };
-    }
-
-    private static ExpressionNode Integer()
-    {
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token("5");
-        return BindingFragments.Expression(literal);
-    }
-
-    private static ExpressionNode Void()
-    {
-        var node = BindingFragments.At<TypeLiteralExpressionPrimaryNode>();
-        node.TypeRef = new TypeReferenceNode { First = new VoidSingleTypeRefSingleTypeRefNode() };
-        return BindingFragments.Expression(node);
     }
 }

@@ -5,10 +5,9 @@ using Mist.ProgramModel.Model.Members;
 namespace Mist.ProgramModel.Model;
 
 /// <summary>
-/// The type arguments every call to a generic method was bound with, recorded as calls are bound for
-/// the reason <see cref="VariadicUseRegistry"/> records widths: an inferred call writes no type
-/// argument, so the call site is the only thing that knows. Arguments written inside a generic body
-/// are recorded as they were bound, still open; what a target does with them is no part of this.
+/// The type arguments every call to a generic method was bound with, recorded for the reason
+/// <see cref="VariadicUseRegistry"/> records widths. Arguments written inside a generic body are
+/// recorded as they were bound, still open; what a target does with them is no part of this.
 /// </summary>
 internal sealed class GenericCallRegistry
 {

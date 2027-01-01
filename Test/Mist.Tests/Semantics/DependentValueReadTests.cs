@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -48,11 +47,7 @@ public sealed class DependentValueReadTests
         _ = BindingFragments.Member(int32, "ToString", f.Built.Type("String"));
         f.Types.DeclareTopLevelType("N", new TypeParameter("N", 0, f.Scope, null) { IsDependent = true, Domain = int32 });
 
-        var call = Assert.IsType<InvocationExpression>(f.Bind(BindingFragments.Identifier("N"), new MethodCallSuffixPostfixSuffixNode
-        {
-            Name = BindingFragments.Token("ToString"),
-            Arguments = BindingFragments.Arguments(),
-        }));
+        var call = Assert.IsType<InvocationExpression>(f.BindPostfix("N.ToString()", f.Binding));
 
         Assert.Equal("ToString", call.Method?.Name);
         Assert.Same(f.Built.Type("String"), call.Type);

@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -112,7 +113,7 @@ internal sealed class DeclarationFragments
 
         analyzer.Analyze(new AnalysisContext(Built.Model, new AnalysisScope(Types, roots, Extensions, Namings), nodes,
             owners, assigned, new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics,
-            analyzer.Id, CloneConversionRefusals.None));
+            analyzer.Id, CloneConversionRefusals.None, new FlowGraphs()));
         return diagnostics.ToImmutableArray();
     }
 

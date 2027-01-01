@@ -1,8 +1,16 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-internal interface IGenericContainer<T>
+internal class ContainerReader
 {
-    T GetItem();
+    public static int Read(IGenericContainer_Of_Int32 items)
+    {
+        return items.GetItem();
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal interface IGenericContainer_Of_Int32
+{
+    public int GetItem();
 }

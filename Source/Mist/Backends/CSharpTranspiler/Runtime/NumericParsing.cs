@@ -4,6 +4,11 @@ namespace Mist.Backends.CSharpTranspiler.Runtime;
 
 internal static class NumericParsing
 {
+    public static (bool, T) Wrap<TNumber, T>(TNumber? number, Func<TNumber, T> wrap) where TNumber : struct
+    {
+        return number.HasValue ? (true, wrap(number.Value)) : default;
+    }
+
     public static int? ParseInt32(string? text)
     {
         return int.TryParse(text, out var result) ? result : null;

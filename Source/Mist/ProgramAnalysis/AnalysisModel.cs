@@ -15,7 +15,7 @@ internal sealed class AnalysisModel
 {
     private readonly Lazy<IReadOnlyList<ClosedTypeUse>> closedTypes;
 
-    public AnalysisModel(ProgramModelClass model, AnalysisScope scope, IReadOnlySet<string> sourcePaths, Lazy<IReadOnlyList<ClosedTypeUse>>? allClosings = null)
+    public AnalysisModel(CloneDerivation clones, ProgramModelClass model, AnalysisScope scope, IReadOnlySet<string> sourcePaths, Lazy<IReadOnlyList<ClosedTypeUse>>? allClosings = null)
     {
         TypeInterner = model.TypeInterner;
         TypesByFQN = model.TypesByFQN;
@@ -42,7 +42,7 @@ internal sealed class AnalysisModel
 
         closedTypes = new Lazy<IReadOnlyList<ClosedTypeUse>>(() =>
         {
-            var closings = allClosings?.Value ?? ClosingSurvey.Of(model, scope.Bodies, sourcePaths);
+            var closings = allClosings?.Value ?? ClosingSurvey.Of(clones, model, scope.Bodies, sourcePaths);
             return [.. closings.Where(use => includes(use.Node, use.BoundIn))];
         });
     }

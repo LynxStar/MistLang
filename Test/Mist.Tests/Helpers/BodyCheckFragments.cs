@@ -102,7 +102,7 @@ internal sealed class BodyCheckFragments
 
     public BodyFindings Check(CheckedBody body)
     {
-        return BodyCheck.Check(body, Signatures.Empty, U.F.Clones(), Asked, root => graphs[root]);
+        return BodyCheck.Check(new FlowGraphs(), body, Signatures.Empty, U.F.Clones(), Asked, root => graphs[root]);
     }
 
     public static string[] Refused(BodyFindings findings)

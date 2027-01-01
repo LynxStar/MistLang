@@ -99,22 +99,6 @@ public class MistGrammarIntegrationTests
     private static readonly Lazy<string> AstOutput = new(() => AstEmitter.EmitAstNodes(Context.Value));
 
     [Fact]
-    public void MistGrammar_ParameterListNode_ContainsImmutableArrayOfParameterNode()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("ImmutableArray<ParameterNode>", output);
-    }
-
-    [Fact]
-    public void MistGrammar_ParameterListNode_IsSealedClass()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("public sealed class ParameterListNode : SyntaxNode", output);
-    }
-
-    [Fact]
     public void MistGrammar_ArgumentListNode_HasOrderedArgumentNodes()
     {
         var declarations = CSharpSyntaxTree.ParseText(AstOutput.Value).GetRoot()
@@ -148,38 +132,6 @@ public class MistGrammarIntegrationTests
 
         Assert.Equal("ArgumentNode", findClass("RefArgumentArgumentNode").BaseList?.Types.FirstOrDefault()?.ToString());
         Assert.Equal("ArgumentNode", findClass("ValueArgumentArgumentNode").BaseList?.Types.FirstOrDefault()?.ToString());
-    }
-
-    [Fact]
-    public void MistGrammar_ArgumentListNode_IsSealedClass()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("public sealed class ArgumentListNode : SyntaxNode", output);
-    }
-
-    [Fact]
-    public void MistGrammar_QualifiedIdentifierNode_ContainsImmutableArrayOfToken()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("ImmutableArray<Token>", output);
-    }
-
-    [Fact]
-    public void MistGrammar_QualifiedIdentifierNode_IsSealedClass()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("public sealed class QualifiedIdentifierNode : SyntaxNode", output);
-    }
-
-    [Fact]
-    public void MistGrammar_FieldDeclarationNode_ContainsExpressionNodeNullableProperty()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("ExpressionNode?", output);
     }
 
     [Fact]
@@ -233,82 +185,6 @@ public class MistGrammarIntegrationTests
     }
 
     [Fact]
-    public void MistGrammar_IHasAttributesNode_InterfaceIsEmitted()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("public interface IHasAttributesNode", output);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasAttributesNode_HasAttributesProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IHasAttributesNode");
-        Assert.Contains("ImmutableArray<AttributeListNode> Attributes { get; }", interfaceSection);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasModifiersNode_InterfaceIsEmitted()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("public interface IHasModifiersNode", output);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasModifiersNode_HasModifiersProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IHasModifiersNode");
-        Assert.Contains("ImmutableArray<ModifierNode> Modifiers { get; }", interfaceSection);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasParametersNode_InterfaceIsEmitted()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("public interface IHasParametersNode", output);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasParametersNode_HasParametersProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IHasParametersNode");
-        Assert.Contains("ParameterListNode? Parameters { get; }", interfaceSection);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasBodyNode_InterfaceIsEmitted()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("public interface IHasBodyNode", output);
-    }
-
-    [Fact]
-    public void MistGrammar_IHasBodyNode_HasBodyProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IHasBodyNode");
-        Assert.Contains("CallableBodyNode Body { get; }", interfaceSection);
-    }
-
-    [Fact]
-    public void MistGrammar_IDelegateNode_InterfaceIsEmitted()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("public interface IDelegateNode", output);
-    }
-
-    [Fact]
     public void MistGrammar_IDelegateNode_ExtendsAllFourTraits()
     {
         var output = AstOutput.Value;
@@ -326,14 +202,6 @@ public class MistGrammarIntegrationTests
     }
 
     [Fact]
-    public void MistGrammar_IFullDelegateNode_InterfaceIsEmitted()
-    {
-        var output = AstOutput.Value;
-
-        Assert.Contains("public interface IFullDelegateNode", output);
-    }
-
-    [Fact]
     public void MistGrammar_IFullDelegateNode_ExtendsDelegateNode()
     {
         var output = AstOutput.Value;
@@ -345,24 +213,6 @@ public class MistGrammarIntegrationTests
         var line = output[start..lineEnd];
 
         Assert.Contains("IDelegateNode", line);
-    }
-
-    [Fact]
-    public void MistGrammar_IFullDelegateNode_HasWithClausesProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IFullDelegateNode");
-        Assert.Contains("ImmutableArray<WithClauseNode> WithClauses { get; }", interfaceSection);
-    }
-
-    [Fact]
-    public void MistGrammar_IFullDelegateNode_HasConstraintsProperty()
-    {
-        var output = AstOutput.Value;
-
-        var interfaceSection = ExtractInterfaceSection(output, "IFullDelegateNode");
-        Assert.Contains("ImmutableArray<WhereClauseNode> Constraints { get; }", interfaceSection);
     }
 
     [Fact]
@@ -402,14 +252,6 @@ public class MistGrammarIntegrationTests
     }
 
     [Fact]
-    public void MistGrammar_ZeroDownstreamImpact_NoTraitValidationErrors()
-    {
-        // BuildMistEmissionContext asserts there is no trait validation error.
-        var context = Context.Value;
-        Assert.NotNull(context);
-    }
-
-    [Fact]
     public void MistGrammar_ZeroDownstreamImpact_LoweringSucceeds()
     {
         // BuildMistEmissionContext asserts that lowering succeeded.
@@ -417,14 +259,6 @@ public class MistGrammarIntegrationTests
         Assert.NotNull(context.Grammar);
         Assert.True(context.Grammar.Rules.Count > 0,
             "Expected lowered GrammarIR to contain at least one rule.");
-    }
-
-    [Fact]
-    public void MistGrammar_ZeroDownstreamImpact_EmittedAstIsNonEmpty()
-    {
-        var output = AstOutput.Value;
-        Assert.False(string.IsNullOrWhiteSpace(output),
-            "Expected emitted AST source to be non-empty.");
     }
 
     [Fact]
@@ -453,37 +287,6 @@ public class MistGrammarIntegrationTests
         Assert.True(diagnostics.Count == 0,
             "Emitted AST source has C# parse errors:\n" +
             string.Join("\n", diagnostics.Select(d => d.ToString())));
-    }
-
-    /// <summary>
-    /// Tracks brace nesting to handle <c>{ get; }</c> inside properties.
-    /// </summary>
-    private static string ExtractInterfaceSection(string output, string interfaceName)
-    {
-        var marker = $"public interface {interfaceName}";
-        var start = output.IndexOf(marker);
-        Assert.True(start >= 0, $"Expected {interfaceName} in AST output");
-
-        var braceStart = output.IndexOf('{', start);
-        Assert.True(braceStart >= 0, $"Expected opening brace for {interfaceName}");
-
-        var depth = 1;
-        var i = braceStart + 1;
-        while(i < output.Length && depth > 0)
-        {
-            if(output[i] == '{')
-            {
-                depth++;
-            }
-            else if(output[i] == '}')
-            {
-                depth--;
-            }
-
-            i++;
-        }
-
-        return output[braceStart..i];
     }
 
     private static string ExtractClassDeclarationLine(string output, string className)

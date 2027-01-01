@@ -71,7 +71,7 @@ public sealed class RefinementFindingsDecisionTests
         var literal = held is { } value ? LiteralValue.Of(h.Literal(value)) : null;
 
         var finding = Reported(context => RefinementFindings.ReportLiteral(
-            context, number, target, DiagnosticSnapshot.Type(target), number, onConstraint, literal, LiteralPredicates.MatchLimit, held is null ? new Exhausted() : null));
+            context, number, target, DiagnosticSnapshot.Type(target), number, onConstraint, literal, held is null ? new Exhausted() : null));
 
         Assert.Equal((id, message), (finding.Number.Value, finding.Message));
     }

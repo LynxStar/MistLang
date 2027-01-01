@@ -1,13 +1,13 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 internal interface IDescribable
 {
-    string Describe();
+    public string Describe();
 }
 
+#nullable enable annotations
+namespace Snippet;
 internal interface IFullyDescribable : IDescribable
 {
-    string DetailedDescribe();
+    public string DetailedDescribe();
 }

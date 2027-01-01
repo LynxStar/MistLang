@@ -1,55 +1,51 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippets;
-
-public class Transaction
-{
-    private string Id;
-
-    public Transaction(string id)
-    {
-        this.Id = "";
-        this.Id = id;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine($"Transaction({this.Id}) committed");
-    }
-
-    public string GetId()
-    {
-        return this.Id;
-    }
-}
-
 public class Program
 {
     public static void Main()
     {
         {
-            var __e1 = new Transaction("tx-001");
-            MistContext.Push<Transaction>(__e1);
+            Transaction installed = new Transaction("tx-001");
             try
             {
-                System.Console.WriteLine("Inside transaction");
+                Transaction t1 = MistContext.slot0.Value;
+                MistContext.slot0.Value = installed;
+                try
+                {
+                    Console.WriteLine("Inside transaction");
+                }
+                finally
+                {
+                    MistContext.slot0.Value = t1;
+                }
             }
             finally
             {
-                MistContext.Pop<Transaction>();
-                __e1.Drop();
+                installed.Drop();
             }
         }
         Transaction token = new Transaction("tx-002");
-        System.Console.WriteLine($"Created {token.GetId()}, not dropping");
+        Console.WriteLine((("Created " + token.GetId()) + ", not dropping"));
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class Transaction
+{
+    private string Id;
+    public Transaction(string id)
     {
+        this.Id = id;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine((("Transaction(" + this.Id) + ") committed"));
+    }
+    public string GetId()
+    {
+        return this.Id;
     }
 }

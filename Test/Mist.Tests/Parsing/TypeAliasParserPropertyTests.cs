@@ -4,43 +4,18 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
 using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class TypeAliasParserPropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     public static Arbitrary<TypeAliasSourceScenario> ArbitraryTypeAliasSourceScenario()
     {
         return MistTypeAliasGenerator.ArbitraryTypeAliasSourceScenario();
-    }
-
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
     }
 
     private static TypeAliasDeclarationNode ExtractTypeAlias(CompilationUnitNode cu)
@@ -76,7 +51,7 @@ public class TypeAliasParserPropertyTests
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(TypeAliasParserPropertyTests) })]
     public Property Parsing_TypeAlias_ProducesCorrectAstStructure(TypeAliasSourceScenario scenario)
     {
-        var cu = ParseOrFail(scenario.Source);
+        var cu = ParsedSyntax.ParseFileOrFail(scenario.Source, "test.mist");
         var aliasDecl = ExtractTypeAlias(cu);
 
         var nameMatches = aliasDecl.Name.Lexeme == scenario.AliasName;

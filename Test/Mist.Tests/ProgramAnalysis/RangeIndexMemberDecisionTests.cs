@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -98,16 +99,17 @@ public sealed class RangeIndexMemberDecisionTests
         r.Check(id, body);
     }
 
-    [Theory]
+    [Fact]
     [Trait("Tier", "4")]
-    [InlineData("Index end = 4;")]
-    [InlineData("Index end = ^1; end = 4;")]
-    public void AnIntegerAssignment_DoesNotInventAnImplicitIndexConversion(string statements)
+    public void AnIntegerDeclaration_DoesNotInventAnImplicitIndexConversion()
     {
         var model = StandardModelProbe.Build("int[] numbers = [1, 2]; Index edge = ^1; Range window = 0..edge; " +
-            "var part = numbers[window]; var text = \"abc\"[0..edge]; var last = part[0]; " + statements, out var buildDiagnostics);
+            "var part = numbers[window]; var text = \"abc\"[0..edge]; var last = part[0]; Index end = 4;", out var buildDiagnostics);
         Assert.DoesNotContain(buildDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         var body = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(method => method.Name == "Run").Body!;
+        var declaration = Assert.Single(body.Statements.OfType<LocalDeclarationStatement>(), local => local.Local.Name == "end");
+        var initializer = Assert.IsType<LiteralExpression>(declaration.Initializer);
+        Assert.Equal("Standard.Index", declaration.Local.Type.FullyQualifiedName);
         var indexes = BodyWalker.DescendantsAndSelf(body).OfType<IndexExpression>().ToArray();
         Assert.Equal(3, indexes.Length);
         Assert.All(indexes, index => Assert.IsNotType<ErrorType>(index.Type));
@@ -119,8 +121,25 @@ public sealed class RangeIndexMemberDecisionTests
             Assert.Null(slice.Indexer);
         });
         var diagnostics = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, diagnostics);
-        Assert.Equal("MIST0157", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
+        _ = ProgramAnalysisRunner.Run(model, diagnostics);
+        var finding = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0157", finding.Number.Value);
+        Assert.Equal(initializer.Node.Span.Start, Assert.IsType<SourceRange>(finding.Location).Offset);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIntegerCannotInitializeOrOverwriteAnIndex(bool reassigns)
+    {
+        var h = new HandBuiltRefinements();
+        var target = Local(h.Index, "end");
+        var value = h.Literal(4L);
+        object site = reassigns ? Assign(target, value) : Give(target, value);
+        var slot = Assert.Single(ValueTargets.Of(site, h.Built.Interner));
+
+        Assert.Equal("MIST0157", Assignability.Judge(slot, h.Built.Interner)?.Number.Value);
     }
 
     [Theory]

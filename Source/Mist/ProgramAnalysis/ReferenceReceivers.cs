@@ -1,7 +1,9 @@
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -63,43 +65,42 @@ internal static class ReferenceReceivers
         return OwnedTypes.IsValue(Requirement.Unrefined(source.Type)) && IsSelection(source) && Lends(source) && !Mixes(source);
     }
 
-    public static bool IsLocationOf(Expression argument, IMistType type)
+    public static bool IsLocationOf(IEmittedConversions emitted, Expression argument, IMistType type)
     {
-        return Passed(argument, type) is { } passed && IsDirect(passed) && !IsCopied(passed);
+        return Passed(emitted, argument, type) is { } passed && IsDirect(passed) && !IsCopied(passed);
     }
 
-    public static bool IsReadOf(Expression argument, IMistType type)
+    public static bool IsReadOf(IEmittedConversions emitted, Expression argument, IMistType type)
     {
-        return Passed(argument, type) switch
+        return Passed(emitted, argument, type) is { } read && SourcePlace.Of(read) switch
         {
-            { } read when PackedComponents.Root(read) is not null => true,
-            PropertyReferenceExpression => true,
-            MemberAccessExpression { IsConditional: false, Member: PropertyResult or TypeResult { Type: TypeParameter } } => true,
-            MemberAccessExpression { Member: EnumMemberResult { DeclaringType: var declaring } } => !EmittedType.IsForeign(declaring),
-            IndexExpression read => !Indexability.IsRange(read.Index.Type),
+            _ when PackedComponents.Root(read) is not null => true,
+            { Conditional: false, Property: not null } or { Site: MemberAccessExpression, Conditional: false, Declaration: TypeParameter } => true,
+            { Declaration: EnumMemberResult { DeclaringType: var declaring } } => !emitted.IsForeign(declaring),
+            { Index: { } index } => index.ParameterTypes is not null || !Indexability.IsRange(index.Index.Type),
             _ => false,
         };
     }
 
-    public static bool IsGetterRead(Expression argument, IMistType type)
+    public static bool IsGetterRead(IEmittedConversions emitted, Expression argument, IMistType type)
     {
-        return IsReadOf(argument, type) && StorageLocations.NotALocation(argument) is not null;
+        return IsReadOf(emitted, argument, type) && StorageLocations.NotALocation(argument) is not null;
     }
 
-    public static Expression? ClassSlot(Expression argument, IMistType type)
+    public static Expression? ClassSlot(IEmittedConversions emitted, Expression argument, IMistType type)
     {
-        return Passed(argument, type) is MemberAccessExpression
+        return SourcePlace.Of(Passed(emitted, argument, type)) is
         {
-            IsConditional: false, Receiver: not TypeReferenceExpression,
-            Member: TypeResult { Type: TypeParameter { IsDependent: true, DeclaringType: ClassType { Modifiers.IsIntrinsic: false } } },
-        } read ? read : null;
+            Site: MemberAccessExpression read, Conditional: false, Receiver: not TypeReferenceExpression,
+            Declaration: TypeParameter { IsDependent: true, DeclaringType: ClassType { Modifiers.IsIntrinsic: false } },
+        } ? read : null;
     }
 
-    private static Expression? Passed(Expression argument, IMistType type)
+    private static Expression? Passed(IEmittedConversions emitted, Expression argument, IMistType type)
     {
         var inner = argument is ImplicitConversionExpression { Operator: null } or AsExpression ? Operands.Unwrapped(argument) : argument;
         var read = inner is MemberAccessExpression { Member: TypeResult { Type: TypeParameter { Domain: { } domain } } } ? domain : inner.Type;
-        return EmittedType.IsSame(read, type, interner: null) ? inner : EmittedType.IsSame(argument.Type, type, interner: null) ? argument : null;
+        return emitted.IsSame(read, type, interner: null) ? inner : emitted.IsSame(argument.Type, type, interner: null) ? argument : null;
     }
 
     private static bool IsCopied(Expression location)
@@ -108,7 +109,7 @@ internal static class ReferenceReceivers
         {
             CastExpression => true,
             ThisExpression self => !OwnedTypes.IsValue(self.Type),
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } => OwnedTypes.IsValueHolder(holder.Type) && IsCopied(holder),
+            _ when SourcePlace.Of(location).ValueHolder is { } holder => IsCopied(holder),
             _ => false,
         };
     }
@@ -117,11 +118,10 @@ internal static class ReferenceReceivers
     {
         return Operands.Unwrapped(location) switch
         {
-            InvocationExpression or PropertyReferenceExpression or MemberAccessExpression { Member: PropertyResult } or IndexExpression { Indexer: not null }
+            var reached when SourcePlace.Of(reached) is { Call: not null } or { Property: not null } or { Indexer: not null }
                 => "a returned reference",
             IndexExpression index when !IsArray(index.Receiver.Type) => "a span element",
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder }
-                when OwnedTypes.IsValueHolder(holder.Type) => Transient(holder),
+            var place when SourcePlace.Of(place).ValueHolder is { } holder => Transient(holder),
             _ => null,
         };
     }
@@ -176,8 +176,7 @@ internal static class ReferenceReceivers
             SwitchExpression choice => choice.Arms.Any(arm => Lends(arm.Result, choice.Type)),
             CoalesceExpression coalesce => ReachesField(coalesce) || LendsPresent(coalesce) || Lends(coalesce.Right, coalesce.Type),
             MemberAccessExpression access when IsSelectedField(access) => LendsHolder(access.Receiver),
-            AssignmentExpression { IsCoalescing: false } assignment => IsDirect(assignment.Target) && Same(assignment.Target.Type, assignment.Type),
-            CompoundAssignmentExpression compound => IsDirect(compound.Target) && Same(compound.Target.Type, compound.Type),
+            var site when SourceWrite.Update(site) is { Coalescing: false } write => IsDirect(write.Target) && Same(write.Target.Type, site.Type),
             var leaf => IsDirect(leaf),
         };
     }
@@ -207,23 +206,18 @@ internal static class ReferenceReceivers
 
     private static bool IsSelectedField(Expression source)
     {
-        return source is MemberAccessExpression
-        {
-            Member: FieldResult { Field: { Modifiers: { IsStatic: false, IsReadonly: false } } field },
-        } access
+        return SourcePlace.Of(source) is { Field: { Modifiers: { IsStatic: false, IsReadonly: false } } field, Receiver: { } holder, Conditional: var conditional }
             && field.DeclaringType?.Modifiers.IsReadonly != true
-            && (access.IsConditional || IsSelection(Place(access.Receiver)))
-            && Requirement.Unrefined(access.Type) is var type && (OptionalUnion.InnerType(type) ?? type) is var payload
+            && (conditional || IsSelection(Place(holder)))
+            && Requirement.Unrefined(source.Type) is var type && (OptionalUnion.InnerType(type) ?? type) is var payload
             && LendingConvention.LocatedStruct(payload) && LendingConvention.AllowsPrivateCopy(payload);
     }
 
     private static bool ReachesField(CoalesceExpression coalesce)
     {
-        if(Operands.Unwrapped(coalesce.Left) is not MemberAccessExpression
-            {
-                IsConditional: true, Member: FieldResult { Field: { Modifiers.IsStatic: false } field }, Receiver: var receiver,
-            } access
-            || OptionalUnion.InnerType(Requirement.Unrefined(access.Type)) is not { } payload
+        var left = Operands.Unwrapped(coalesce.Left);
+        if(SourcePlace.Of(left) is not { Conditional: true, Field: { Modifiers.IsStatic: false } field, Receiver: { } receiver }
+            || OptionalUnion.InnerType(Requirement.Unrefined(left.Type)) is not { } payload
             || !Same(payload, coalesce.Type) || OptionalUnion.IsOptional(Requirement.Unrefined(field.Type)))
         {
             return false;
@@ -239,8 +233,7 @@ internal static class ReferenceReceivers
         {
             ImplicitConversionExpression or CastExpression or AsExpression => false,
             MemberAccessExpression { IsConditional: true } or InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } => false,
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder }
-                when OwnedTypes.IsValue(Requirement.Unrefined(holder.Type)) => IsDirect(holder),
+            var path when SourcePlace.Of(path).InstanceField is { } holder && OwnedTypes.IsValue(Requirement.Unrefined(holder.Type)) => IsDirect(holder),
             var place => StorageLocations.NotALocation(place) is null,
         };
     }
@@ -258,76 +251,40 @@ internal static class ReferenceReceivers
 
     private static bool Suspends(object node, TaskDropRegistry drops)
     {
-        return Suspends(node, drops, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        return Suspends(node, drops, FlowContent.Open(), new HashSet<object>(ReferenceEqualityComparer.Instance));
     }
 
-    private static bool Suspends(object node, TaskDropRegistry drops, HashSet<object> visited)
+    private static bool Suspends(object node, TaskDropRegistry drops, FlowContent content, HashSet<object> visited)
     {
         return node switch
         {
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
-            Expression expression when TaskResult.Dropped(expression) is not null => true,
-            _ => Called(node).Any(member => Awaits(member, drops, visited)) || Evaluated(node).Any(child => Suspends(child, drops, visited)),
+            _ => content.WaitEdges(node, conservative: false).Any(member => Awaits(member, drops, content, visited))
+                || Evaluated(node).Any(child => Suspends(child, drops, content, visited)),
         };
     }
 
-    // The binder records the drops of a method and never those of an accessor, whose body is read here.
-    private static bool Awaits(object member, TaskDropRegistry drops, HashSet<object> visited)
+    private static bool Awaits(object member, TaskDropRegistry drops, FlowContent content, HashSet<object> visited)
     {
-        if(member is Method method)
+        if(member is RunKind.Wait)
         {
-            var declared = method.SourceDeclaration ?? method;
-            return declared is { Modifiers.IsAsync: false, DeclaringType: not AbstractType } && visited.Add(declared)
-                && (drops.Dropping.Contains(declared) || drops.CalleesOf(declared).Any(callee => Awaits(callee, drops, visited))
-                    || (declared.Body is { } body && Suspends(body, drops, visited)));
+            return true;
         }
 
-        return member is PropertyAccessor accessor && visited.Add(accessor)
-            && ((object?)accessor.Body ?? accessor.ExpressionBody) is { } read && Suspends(read, drops, visited);
-    }
-
-    private static IEnumerable<object> Called(object node)
-    {
-        var written = node switch
+        var declared = member is Method method ? method.SourceDeclaration ?? method : member;
+        if(declared is Method { Modifiers.IsAsync: true } or Method { DeclaringType: AbstractType } || !visited.Add(declared))
         {
-            AssignmentExpression assignment => assignment.Target,
-            CompoundAssignmentExpression compound => compound.Target,
-            _ => null,
-        };
-        object?[] called =
-        [
-            node switch
-            {
-                InvocationExpression call => call.Method,
-                NewExpression creation => creation.Constructor,
-                BinaryExpression binary => binary.Operator,
-                UnaryExpression unary => unary.Operator,
-                CompoundAssignmentExpression compound => compound.Operator,
-                CastExpression cast => cast.Operator,
-                ImplicitConversionExpression conversion => conversion.Operator,
-                Expression read => Accessor(read, writes: false),
-                _ => null,
-            },
-            written is null ? null : Accessor(written, writes: true),
-        ];
-        return called.OfType<object>();
-    }
+            return false;
+        }
 
-    private static PropertyAccessor? Accessor(Expression target, bool writes)
-    {
-        var (getter, setter, declaring) = target switch
-        {
-            PropertyReferenceExpression { Property: var property } => (property.Getter, property.Setter, property.DeclaringType),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => (property.Getter, property.Setter, property.DeclaringType),
-            IndexExpression { Indexer: { } indexer } => (indexer.Getter, indexer.Setter, indexer.DeclaringType),
-            _ => default((PropertyAccessor?, PropertyAccessor?, MemberType?)),
-        };
-        return declaring is AbstractType ? null : writes ? setter : getter;
+        return (declared is Method target && (drops.Dropping.Contains(target) || drops.CalleesOf(target).Any(callee => Awaits(callee, drops, content, visited))))
+            || (ConstructionCalls.ChainedOf(declared) is { } chained && Awaits(chained, drops, content, visited))
+            || MemberWaits.Roots(declared).Any(body => Suspends(body, drops, content, visited));
     }
 
     private static IEnumerable<object> Evaluated(object node)
     {
-        return node is AssignmentExpression { IsCoalescing: false } assignment
+        return SourceWrite.Assignment(node) is { Coalescing: false } assignment
             ? BodyWalker.ChildrenOf(assignment.Target).Append(assignment.Value)
             : BodyWalker.ChildrenOf(node);
     }

@@ -24,10 +24,7 @@ public sealed class DefaultBindingOverrideTests
         f.Register(cell);
         f.Register(owner);
         var held = f.Built.Interner.GetOrCreateConstructedType(cell, [parameter]);
-        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-        creation.Type = BindingFragments.Name("Cell");
-        creation.TypeArgs = BindingFragments.TypeArguments("T");
-        var entry = new DefaultValueEntry("Item", new UnresolvedExpression(BindingFragments.Expression(creation)));
+        var entry = new DefaultValueEntry("Item", new UnresolvedExpression(ParsedSyntax.Expression("new Cell<T>()")));
         owner.FieldsList.Add(new Field("Kept", square, default, default) { DeclaringType = owner });
         owner.DefaultBlock = new DefaultBlock(
             [new DefaultBindingEntry("Kept", f.Built.Interner.GetOrCreateConstructedType(square, [held]), [entry], new DefaultTypeBindingDefaultFieldInitializerNode())],

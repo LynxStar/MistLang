@@ -5,15 +5,13 @@ using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "3")]
 public sealed class BinaryLiteralVerbatimEmissionPropertyTests
 {
-    private static readonly Mist.Lexing.MistLexer Lexer = new();
-    private static readonly Mist.Parsing.MistParser Parser = new();
-
     private static readonly string[] IntSuffixes =
         ["", "l", "L", "u", "U", "UL", "ul", "Ul", "uL", "Lu", "lU", "LU", "lu"];
 
@@ -148,13 +146,13 @@ public sealed class BinaryLiteralVerbatimEmissionPropertyTests
     {
         var sourceText = new SourceText("test.mist", source);
         var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
+        var tokens = LexedText.Scan(sourceText, bag);
         if(bag.HasErrors)
         {
             return null;
         }
 
-        var result = Parser.Parse(tokens, bag);
+        var result = ParsedSyntax.ParseTokens(tokens, bag);
         return result.Root as CompilationUnitNode;
     }
 

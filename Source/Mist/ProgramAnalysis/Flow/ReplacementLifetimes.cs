@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -5,42 +6,42 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
 internal static class ReplacementLifetimes
 {
-    public static bool Ends(IMistType type)
+    public static bool Ends(FlowGraphs flowGraphs, IMistType type)
     {
-        return LocalLifetimes.IsTracked(type) || LocalLifetimes.IsRelevant(type);
+        return LocalLifetimes.IsTracked(flowGraphs, type) || LocalLifetimes.IsRelevant(flowGraphs, type);
     }
 
-    public static bool Applies(AssignmentExpression assignment)
+    public static bool IsStackOwner(FlowGraphs flowGraphs, IMistType type)
     {
-        return !assignment.IsCoalescing && (Ends(assignment.Target.Type) || UsesLocationConstruction(assignment.Target))
-            && (assignment.Target is LocalReferenceExpression or FieldReferenceExpression
-                or MemberAccessExpression { Member: FieldResult }
-                || ConstructorStorage(assignment.Target) is not null
-                || (assignment.Target is InvocationExpression { Signature.Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
-                    && UsesLocationConstruction(assignment.Target))
-                || IsConstructionArrayElement(assignment.Target))
-            && (!UninitializedStaticValue(assignment.Target) || UsesConstructionState(assignment.Target));
+        return PurityJudge.DefinitionOf(type) is StructType { IsRef: true, IsIntrinsic: false }
+            && LocalLifetimes.IsRelevant(flowGraphs, type);
     }
 
-    public static Property? ConstructorStorage(Expression target)
+    public static bool Applies(FlowGraphs flowGraphs, AssignmentExpression assignment)
     {
-        var property = target switch
-        {
-            PropertyReferenceExpression reference => reference.Property,
-            MemberAccessExpression { Member: PropertyResult found } => found.Property,
-            _ => null,
-        };
-        return property is not null && ReplacesInConstructors(property) ? property : null;
+        var write = SourceWrite.Of(assignment);
+        return !write.Coalescing && (Ends(flowGraphs, write.Target.Type) || UsesLocationConstruction(flowGraphs, write.Target))
+            && (SourcePlace.Of(write.Target) is { Local: not null } or { Field: not null }
+                || ConstructorStorage(flowGraphs, write.Target) is not null
+                || (SourcePlace.Of(write.Target).Signature is { Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
+                    && (UsesLocationConstruction(flowGraphs, write.Target) || IsStackOwner(flowGraphs, write.Target.Type)))
+                || IsConstructionArrayElement(flowGraphs, write.Target))
+            && (!UninitializedStaticValue(write.Target) || UsesConstructionState(flowGraphs, write.Target));
     }
 
-    public static bool ReplacesInConstructors(Property property)
+    public static Property? ConstructorStorage(FlowGraphs flowGraphs, Expression target)
+    {
+        var property = SourcePlace.Of(target).Property;
+        return property is not null && ReplacesInConstructors(flowGraphs, property) ? property : null;
+    }
+
+    public static bool ReplacesInConstructors(FlowGraphs flowGraphs, Property property)
     {
         return property is
         {
@@ -50,32 +51,32 @@ internal static class ReplacementLifetimes
             Modifiers: { IsIntrinsic: false, IsRef: false },
             ProjectedParameter: null,
         }
-            && (LocalLifetimes.IsRelevant(property.Type) || TracksConstruction(property.Type) || HasRelevantParameter(property.Type));
+            && (LocalLifetimes.IsRelevant(flowGraphs, property.Type) || TracksConstruction(flowGraphs, property.Type) || HasRelevantParameter(property.Type));
     }
 
-    private static bool IsConstructionArrayElement(Expression target)
+    private static bool IsConstructionArrayElement(FlowGraphs flowGraphs, Expression target)
     {
         return target is IndexExpression { Indexer: null, Slice: null } index
             && Indexability.ArrayElement(OwnedTypes.Unwrapped(index.Receiver.Type)) is not null
-            && TracksConstruction(index.Type);
+            && TracksConstruction(flowGraphs, index.Type);
     }
 
-    public static bool UsesConstructionState(Expression target)
+    public static bool UsesConstructionState(FlowGraphs flowGraphs, Expression target)
     {
-        return FieldOf(target) is { Modifiers.IsStatic: true } && UsesLocationConstruction(target);
+        return FieldOf(target) is { Modifiers.IsStatic: true } && UsesLocationConstruction(flowGraphs, target);
     }
 
-    public static bool UsesLocationConstruction(Expression target)
+    public static bool UsesLocationConstruction(FlowGraphs flowGraphs, Expression target)
     {
-        return TracksConstruction(target.Type) || HasRelevantParameter(target.Type);
+        return TracksConstruction(flowGraphs, target.Type) || HasRelevantParameter(target.Type);
     }
 
-    public static bool TracksConstruction(IMistType type)
+    public static bool TracksConstruction(FlowGraphs flowGraphs, IMistType type)
     {
         return UnionMembers.Of(type) is { } members
-            ? !LocalLifetimes.IsTracked(type) && members.Any(TracksConstruction)
+            ? !LocalLifetimes.IsTracked(flowGraphs, type) && members.Any(type => TracksConstruction(flowGraphs, type))
             : PurityJudge.DefinitionOf(type) is StructType { IsIntrinsic: false, IsRef: false }
-                && LocalLifetimes.IsRelevant(type);
+                && LocalLifetimes.IsRelevant(flowGraphs, type);
     }
 
     private static bool UninitializedStaticValue(Expression target)
@@ -93,12 +94,7 @@ internal static class ReplacementLifetimes
 
     private static Field? FieldOf(Expression target)
     {
-        return target switch
-        {
-            FieldReferenceExpression reference => reference.Field,
-            MemberAccessExpression { Member: FieldResult found } => found.Field,
-            _ => null,
-        };
+        return SourcePlace.Of(target).Field;
     }
 }
 

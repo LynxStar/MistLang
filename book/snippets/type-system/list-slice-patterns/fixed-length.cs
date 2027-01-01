@@ -1,33 +1,32 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        int[] triple = new int[] { 1, 2, 3 };
-        if (triple is [1, 2, 3])
+        int[] t1 = new int[3];
+        t1[0] = 1;
+        t1[1] = 2;
+        t1[2] = 3;
+        int[] triple = t1;
+        int[] t2 = triple;
+        if (((t2.Length == 3) && ((t2[0] == 1) && ((t2[1] == 2) && (t2[2] == 3)))))
         {
-            System.Console.WriteLine("matched exactly [1, 2, 3]");
+            Console.WriteLine("matched exactly [1, 2, 3]");
         }
-        int[] pair = new int[] { 1, 2 };
-        if (pair is [1, 2, 3])
+        int[] t14 = new int[2];
+        t14[0] = 1;
+        t14[1] = 2;
+        int[] pair = t14;
+        int[] t15 = pair;
+        if (((t15.Length == 3) && ((t15[0] == 1) && ((t15[1] == 2) && (t15[2] == 3)))))
         {
-            System.Console.WriteLine("unreachable");
+            Console.WriteLine("unreachable");
         }
         else
         {
-            System.Console.WriteLine("length mismatch: no match");
+            Console.WriteLine("length mismatch: no match");
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

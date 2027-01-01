@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -13,7 +14,7 @@ using Sources = System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalys
 
 namespace Mist.ProgramAnalysis;
 
-internal sealed partial class FunctionValueUses(
+internal sealed partial class FunctionValueUses(FlowGraphs flowGraphs,
     Func<Expression, Method, TypeSubstitution, IEnumerable<FunctionValueUses.Target>> targetsOf,
     Func<Expression, TypeSubstitution, IEnumerable<FunctionValueUses.GetterTarget>> gettersOf, bool includeEscapes) : IFlowLattice<FunctionValueUses.State?>
 {
@@ -28,11 +29,38 @@ internal sealed partial class FunctionValueUses(
     private readonly HashSet<(object Root, TypeSubstitution Closing)> reachedBodies = [];
     private bool sawEscape;
 
-    public static Reachability FindReachability(IEnumerable<SourceRoot> roots, ILookup<object, SourceRoot> callers,
+    private bool TrackOrigins { get; init; }
+
+    internal sealed class LocalSources(FlowGraphs graphs, object root)
+    {
+        private readonly Lazy<Dictionary<Expression, Sources>> reads = new(() => ReadSources(graphs, root));
+
+        public IEnumerable<Expression>? Of(Expression read)
+        {
+            var origins = reads.Value.GetValueOrDefault(read);
+            return origins is { Count: > 0 } ? origins.Select(origin => origin.Expression ?? read) : null;
+        }
+    }
+
+    private static Dictionary<Expression, Sources> ReadSources(FlowGraphs graphs, object root)
+    {
+        var uses = new FunctionValueUses(graphs, (_, _, _) => [], (_, _) => [], includeEscapes: false) { TrackOrigins = true };
+        var reads = new Dictionary<Expression, Sources>(ReferenceEqualityComparer.Instance);
+        uses.Solve(uses.RegisterRoot(root, null), false, (state, step) =>
+        {
+            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression read } && Locations(state, read) is { } slots)
+            {
+                reads[read] = reads.GetValueOrDefault(read, []).Union(ReadLocations(state, slots));
+            }
+        });
+        return reads;
+    }
+
+    public static Reachability FindReachability(FlowGraphs flowGraphs, IEnumerable<SourceRoot> roots, ILookup<object, SourceRoot> callers,
         Func<Expression, Method, TypeSubstitution, IEnumerable<Target>> targetsOf,
         Func<Expression, TypeSubstitution, IEnumerable<GetterTarget>> gettersOf, IReadOnlySet<object> trackedGetters, bool includeEscapes)
     {
-        var uses = new FunctionValueUses(targetsOf, gettersOf, includeEscapes);
+        var uses = new FunctionValueUses(flowGraphs, targetsOf, gettersOf, includeEscapes);
         var pendingRoots = new Queue<SourceRoot>(roots);
         var seen = new HashSet<SourceRoot>();
         while(pendingRoots.TryDequeue(out var root))
@@ -92,7 +120,7 @@ internal sealed partial class FunctionValueUses(
     {
         if(!roots.TryGetValue(root, out var body))
         {
-            var graph = FlowGraphs.Shared.GraphOf(root);
+            var graph = flowGraphs.GraphOf(root);
             body = new(root, graph, ParametersOf(root, method?.ParametersList ?? indexer?.ParametersList), parent: null);
             roots.Add(root, body);
             RegisterNested(body);
@@ -153,21 +181,24 @@ internal sealed partial class FunctionValueUses(
                 }
 
                 return AfterWrite(Store(state, binding, bound), report);
-            case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } local } rebind }:
+            case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement } when SourceBinding.Of(step.Node) is { Local: var local } rebind:
                 return BindAlias(state, local, rebind.Source);
             case { Kind: FlowStepKind.Run, Node: AssignmentExpression coalescing }:
-                return Remember(state, coalescing, ValueOf(state, coalescing.Target));
+                return Remember(state, coalescing, ValueOf(state, SourceWrite.Of(coalescing).Target));
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
-                var assigned = ValueOf(state, assignment.Value);
+                var write = SourceWrite.Of(assignment);
+                var assigned = ValueOf(state, write.Value);
                 state = Remember(state, assignment, assigned);
-                return AfterWrite(Assign(state, assignment.Target, assigned, report), report);
+                return AfterWrite(Assign(state, write.Target, assigned, report), report);
             case { Kind: FlowStepKind.Evaluate, Node: TupleLiteralExpression tuple }:
                 var elements = tuple.Elements.SelectMany((element, position) => Embed(ValueOf(state, element), position));
                 return Remember(state, tuple, elements.ToImmutableHashSet());
             case { Kind: FlowStepKind.Evaluate, Node: MemberAccessExpression access } when Position(access) is { } position:
                 return Remember(state, access, Select(ValueOf(state, access.Receiver), position));
             case { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read }:
-                return Remember(state, read, ReadLocal(state, read.Local));
+                var origins = ReadLocal(state, read.Local);
+                return Remember(state, read, TrackOrigins && origins.SetEquals(Unknown) && read.Type is IFunctionType
+                    ? [Capture(read, state)] : origins);
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
                 return Exchange(state, (Expression)step.Node, report);
             case { Kind: FlowStepKind.Evaluate, Node: FunctionReferenceExpression or LambdaExpression }:
@@ -176,7 +207,7 @@ internal sealed partial class FunctionValueUses(
             case { Kind: FlowStepKind.Evaluate, Node: AsyncBlockExpression block }:
                 return ReplayWrites(state, Join(state, Invoke(Capture(block, state), state, report, call: null))!, report);
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call }:
-                state = Remember(state, call, Unknown);
+                state = Remember(state, call, TrackOrigins && call.Type is IFunctionType ? [Capture(call, state)] : Unknown);
                 return call.Method is { } method
                     ? InvokeMethod(call, method, state.Frame.Closing, null, state, report, call)
                     : InvokeDelegate(call, state, report);
@@ -280,7 +311,7 @@ internal sealed partial class FunctionValueUses(
         }
 
         return hasTarget ? result : read is IndexExpression index
-            ? Escape(ValueOf(state, index.Index), state, report)
+            ? Escape(index.Arguments.SelectMany(argument => ValueOf(state, argument)), state, report)
             : state;
     }
 

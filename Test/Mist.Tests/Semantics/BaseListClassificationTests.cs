@@ -32,7 +32,7 @@ public sealed class BaseListClassificationTests
             _ => null,
         };
         var later = f.Declare("abstract", "Later");
-        var owner = Assert.IsType<ClassType>(f.Owner("class", Entry("Base", 10), Entry("Later", 20)));
+        var owner = Assert.IsType<ClassType>(f.Owner("class", "class Owner : Base, Later {}"));
 
         f.Resolve(owner);
 
@@ -44,11 +44,11 @@ public sealed class BaseListClassificationTests
         switch(first)
         {
             case "other-kind":
-                AssertReported(Assert.Single(diagnostics), "MIST0306", "A class cannot inherit from a struct ('Base').", 10);
+                AssertReported(Assert.Single(diagnostics), "MIST0306", "A class cannot inherit from a struct ('Base').", 14);
                 break;
             case "missing":
                 Assert.True(owner.BaseUnresolved);
-                AssertReported(Assert.Single(diagnostics), "MIST0298", "The type 'Base' could not be found.", 10);
+                AssertReported(Assert.Single(diagnostics), "MIST0298", "The type 'Base' could not be found.", 14);
                 break;
             default:
                 Assert.False(owner.BaseUnresolved);
@@ -65,7 +65,7 @@ public sealed class BaseListClassificationTests
         var f = new Fragments();
         var contract = f.Declare("abstract", "Contract");
         _ = f.Declare(kind, "Base");
-        var owner = Assert.IsAssignableFrom<ConcreteType>(f.Owner(kind, Entry("Contract", 10), Entry("Base", 20)));
+        var owner = Assert.IsAssignableFrom<ConcreteType>(f.Owner(kind, $"{kind} Owner : Contract, Base {{}}"));
 
         f.Resolve(owner);
 
@@ -73,7 +73,7 @@ public sealed class BaseListClassificationTests
         Assert.False(owner.BaseUnresolved);
         Assert.Same(contract, Assert.Single(owner.BaseAbstractTypes));
         AssertReported(Assert.Single(f.Diagnostics.ToImmutableArray()), "MIST0307",
-            "A concrete type ('Base') cannot appear in the abstract implementations list. Only the first entry may be a concrete base type.", 20);
+            "A concrete type ('Base') cannot appear in the abstract implementations list. Only the first entry may be a concrete base type.", kind.Length + 19);
     }
 
     [Theory]
@@ -86,13 +86,13 @@ public sealed class BaseListClassificationTests
         _ = f.Declare("class", "Value");
         var later = f.Declare("abstract", "Later");
         var owner = Assert.IsType<AbstractType>(
-            f.Owner("abstract", Entry("Base", 10, arity == 0 ? null : BindingFragments.TypeArguments("Value")), Entry("Later", 20)));
+            f.Owner("abstract", arity == 0 ? "abstract Owner : Base, Later {}" : "abstract Owner : Base<Value>, Later {}"));
 
         f.Resolve(owner);
 
         Assert.Same(later, Assert.Single(owner.BaseAbstractTypes));
         AssertReported(Assert.Single(f.Diagnostics.ToImmutableArray()), "MIST0307",
-            "A concrete type ('Base') cannot appear in the abstract implementations list. Only the first entry may be a concrete base type.", 10);
+            "A concrete type ('Base') cannot appear in the abstract implementations list. Only the first entry may be a concrete base type.", 17);
     }
 
     [Fact]
@@ -106,14 +106,7 @@ public sealed class BaseListClassificationTests
         var value = f.Declare("class", "Value");
         f.Declare(new EnumType("Kind", "Application", f.File, null, null));
         var last = f.Declare("abstract", "Last");
-        var owner = Assert.IsType<ClassType>(f.Owner("class",
-            Entry("Base", 10),
-            Entry("First", 20),
-            Entry("Missing", 30),
-            Entry("Other", 40),
-            Entry("Generic", 50, BindingFragments.TypeArguments("Value")),
-            Entry("Kind", 60),
-            Entry("Last", 70)));
+        var owner = Assert.IsType<ClassType>(f.Owner("class", "class Owner : Base, First, Missing, Other, Generic<Value>, Kind, Last {}"));
 
         f.Resolve(owner);
 
@@ -124,18 +117,10 @@ public sealed class BaseListClassificationTests
             resolved => Assert.Same(f.Model.TypeInterner.GetOrCreateConstructedType(generic, [value]), resolved),
             resolved => Assert.Same(last, resolved));
         Assert.Collection(f.Diagnostics.ToImmutableArray(),
-            diagnostic => AssertReported(diagnostic, "MIST0298", "The type 'Missing' could not be found.", 30),
+            diagnostic => AssertReported(diagnostic, "MIST0298", "The type 'Missing' could not be found.", 27),
             diagnostic => AssertReported(diagnostic, "MIST0307",
-                "A concrete type ('Other') cannot appear in the abstract implementations list. Only the first entry may be a concrete base type.", 40),
-            diagnostic => AssertReported(diagnostic, "MIST0308", "'Kind' is not an abstract and cannot be used as a base type.", 60));
-    }
-
-    private static BaseTypeRefNode Entry(string name, int offset, TypeArgumentListNode? typeArgs = null)
-    {
-        var node = BindingFragments.At<BaseTypeRefNode>(offset);
-        node.Name = BindingFragments.Name(name);
-        node.TypeArgs = typeArgs;
-        return node;
+                "A concrete type ('Other') cannot appear in the abstract implementations list. Only the first entry may be a concrete base type.", 36),
+            diagnostic => AssertReported(diagnostic, "MIST0308", "'Kind' is not an abstract and cannot be used as a base type.", 59));
     }
 
     private static void AssertReported(Diagnostic diagnostic, string number, string message, int offset)
@@ -181,15 +166,9 @@ public sealed class BaseListClassificationTests
             File.DeclareTopLevelType(type.Name, type);
         }
 
-        public MemberType Owner(string kind, params BaseTypeRefNode[] entries)
+        public MemberType Owner(string kind, string text)
         {
-            var declaration = new BodyTypeTypeDeclarationNode
-            {
-                TypeBody = new TypeBodyDeclarationNode
-                {
-                    BaseList = new BaseListNode { First = entries[0], BaseTypeRefs = [.. entries.Skip(1)] },
-                },
-            };
+            var declaration = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeDeclaration);
             return Create(kind, "Owner", declaration);
         }
 

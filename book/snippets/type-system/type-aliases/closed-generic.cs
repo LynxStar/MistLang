@@ -1,37 +1,32 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
-public class GenericBox<T>
-{
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    public T value;
-
-    public GenericBox(T v)
-    {
-        MistǀReceiver<T>.Rebind(ref this.value, v);
-    }
-
-    public string Describe()
-    {
-        return $"Box({MistInvariant.Text(this.value)})";
-    }
-}
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        GenericBox<int> intBox = new GenericBox<int>(42);
-        GenericBox<string> strBox = new GenericBox<string>("Mist");
+        GenericBox_Of_Int32 intBox = new GenericBox_Of_Int32(42);
+        GenericBox_Of_String strBox = new GenericBox_Of_String("Mist");
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+public class GenericBox_Of_Int32
+{
+    public int value;
+    public GenericBox_Of_Int32(int v)
     {
+        this.value = v;
     }
+}
 
-    public static Program __CreateDefault()
+#nullable enable annotations
+namespace Snippet;
+public class GenericBox_Of_String
+{
+    public string value;
+    public GenericBox_Of_String(string v)
     {
-        return new Program();
+        this.value = v;
     }
 }

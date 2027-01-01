@@ -30,7 +30,7 @@ public sealed class NarrowedPackTypePositionTests
     {
         var branch = Guarded();
 
-        var resolved = Resolve(Indexed("narrowed", index), branch);
+        var resolved = Resolve($"narrowed[{index}]", branch);
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(pack.ElementAt(index), resolved);
@@ -39,7 +39,7 @@ public sealed class NarrowedPackTypePositionTests
     [Fact]
     public void AnIndexPastTheProvenWidth_IsOutOfBounds()
     {
-        var resolved = Resolve(Indexed("narrowed", 2), Guarded());
+        var resolved = Resolve("narrowed[2]", Guarded());
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0410", diagnostic.Number.Value);
@@ -50,7 +50,7 @@ public sealed class NarrowedPackTypePositionTests
     [Fact]
     public void AnIndexPastTheProvenWidth_NamesTheIndexAndTheWidthAndFailsTheResolution()
     {
-        var resolution = f.Builder.Resolver.ResolveWithFailure(new TypeReferenceNode { First = Indexed("narrowed", 5) }, Guarded());
+        var resolution = f.Builder.Resolver.ResolveWithFailure(ParsedSyntax.Parse("narrowed[5]", MistParser.WithPositions.ParseTypeReference), Guarded());
 
         Assert.True(resolution.IsFailed);
         Assert.Same(ErrorType.Instance, resolution.Type);
@@ -83,7 +83,7 @@ public sealed class NarrowedPackTypePositionTests
     {
         _ = Guarded();
 
-        _ = Resolve(Indexed("narrowed", 0), f.Scope);
+        _ = Resolve("narrowed[0]", f.Scope);
 
         Assert.Equal("MIST0298", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -94,7 +94,7 @@ public sealed class NarrowedPackTypePositionTests
         var branch = new BodyScope(f.Scope);
         branch.DeclareLocal(new LocalVariable("types", TypeArray(2)), HandBuiltModel.Node(), f.Diagnostics);
 
-        _ = Resolve(Indexed("types", 0), branch);
+        _ = Resolve("types[0]", branch);
 
         Assert.Equal("MIST0298", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -102,7 +102,7 @@ public sealed class NarrowedPackTypePositionTests
     [Fact]
     public void TheUnguardedPack_StaysUnproven()
     {
-        _ = Resolve(Indexed("TArgs", 0), Guarded());
+        _ = Resolve("TArgs[0]", Guarded());
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0409", diagnostic.Number.Value);
@@ -114,13 +114,7 @@ public sealed class NarrowedPackTypePositionTests
     [InlineData("array", false)]
     public void OnlyAGuardOverAPack_RecordsThePackItNarrowed(string scrutinee, bool records)
     {
-        var typed = BindingFragments.At<TypePatternPrimaryPatternNode>();
-        typed.Type = new TypeReferenceNode { First = Indexed("Type", 2) };
-        typed.Name = BindingFragments.Token("narrowed");
-        var pattern = new PatternNode
-        {
-            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = typed } } },
-        };
+        var pattern = ParsedSyntax.Parse("Type[2] narrowed", MistParser.WithPositions.ParsePattern);
 
         var bound = Assert.IsType<TypeTestPattern>(PatternBinder.Bind(pattern, scrutinee == "pack" ? pack : TypeArray(null), f.Binding, f.Builder));
 
@@ -140,9 +134,9 @@ public sealed class NarrowedPackTypePositionTests
         return f.Builder.Resolver.ConstructArray(f.Built.Type("Type"), length);
     }
 
-    private IMistType Resolve(NamedSingleTypeRefSingleTypeRefNode written, Scope scope)
+    private IMistType Resolve(string written, Scope scope)
     {
-        return f.Builder.Resolver.Resolve(new TypeReferenceNode { First = written }, scope);
+        return f.Builder.Resolver.Resolve(ParsedSyntax.Parse(written, MistParser.WithPositions.ParseTypeReference), scope);
     }
 
     private List<string> Numbers(int skip)
@@ -150,32 +144,13 @@ public sealed class NarrowedPackTypePositionTests
         return [.. f.Diagnostics.ToImmutableArray().Skip(skip).Select(diagnostic => diagnostic.Number.Value)];
     }
 
-    private static NamedSingleTypeRefSingleTypeRefNode Shaped(string shape)
+    private static string Shaped(string shape)
     {
-        var written = Indexed("narrowed", 0);
-        switch(shape)
+        return shape switch
         {
-            case "qualified":
-                written.Name = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token("narrowed"), IDENTIFIERs = [BindingFragments.Token("Inner")] };
-                break;
-
-            case "type-arguments":
-                written.TypeArgs = BindingFragments.TypeArguments("Int32");
-                break;
-
-            default:
-                written.Pure = BindingFragments.Token("pure");
-                break;
-        }
-
-        return written;
-    }
-
-    private static NamedSingleTypeRefSingleTypeRefNode Indexed(string name, int index)
-    {
-        var written = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>();
-        written.Name = BindingFragments.Name(name);
-        written.ArrayRank = new SizedArrayRankArrayRankSuffixNode { Size = BindingFragments.Token(index.ToString(System.Globalization.CultureInfo.InvariantCulture)) };
-        return written;
+            "qualified" => "narrowed.Inner[0]",
+            "type-arguments" => "narrowed<Int32>[0]",
+            _ => "pure narrowed[0]",
+        };
     }
 }

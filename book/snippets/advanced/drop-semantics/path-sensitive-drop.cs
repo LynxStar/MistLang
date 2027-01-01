@@ -1,93 +1,75 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippets;
-
-public class Lease
-{
-    private int Id;
-
-    public Lease(int id)
-    {
-        this.Id = default(int);
-        this.Id = id;
-    }
-
-    public void Drop()
-    {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Lease({this.Id}) released"));
-    }
-
-    public int GetId()
-    {
-        return this.Id;
-    }
-}
-
 public class Program
 {
     public static void Settle(bool early)
     {
         Lease lease = new Lease(1);
-        var __e1 = true;
+        bool owns1 = true;
         try
         {
             if (early)
             {
-                MistOwnership.Handed(lease, ref __e1).Drop();
+                owns1 = false;
+                lease.Drop();
             }
         }
         finally
         {
-            if (__e1)
+            if (owns1)
             {
                 lease.Drop();
             }
         }
     }
-
     public static Lease KeepOrReplace(bool keep)
     {
         Lease lease = new Lease(2);
-        var __e2 = true;
+        bool owns1 = true;
         try
         {
             if (keep)
             {
-                return MistOwnership.Handed(lease, ref __e2);
+                owns1 = false;
+                return lease;
             }
             return new Lease(3);
         }
         finally
         {
-            if (__e2)
+            if (owns1)
             {
                 lease.Drop();
             }
         }
     }
-
     public static void Main()
     {
         Lease first = new Lease(4);
         Lease second = first;
         try
         {
-            Settle(false);
-            Settle(true);
-            Lease kept = KeepOrReplace(false);
+            Program.Settle(false);
+            Program.Settle(true);
+            Lease kept = Program.KeepOrReplace(false);
             try
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Kept Lease({kept.GetId()})"));
+                Console.WriteLine((("Kept Lease(" + MistText.Format(kept.GetId())) + ")"));
                 Lease renewed = new Lease(5);
-                var __e3 = true;
+                bool owns6 = true;
                 try
                 {
-                    MistOwnership.Handed(renewed, ref __e3).Drop();
-                    MistOwnership.Taken(renewed = new Lease(6), ref __e3);
+                    owns6 = false;
+                    renewed.Drop();
+                    Lease t8 = new Lease(6);
+                    renewed = t8;
+                    Lease t9 = t8;
+                    owns6 = true;
                 }
                 finally
                 {
-                    if (__e3)
+                    if (owns6)
                     {
                         renewed.Drop();
                     }
@@ -103,13 +85,24 @@ public class Program
             second.Drop();
         }
     }
+}
 
-    public Program()
+#nullable enable annotations
+using Console = System.Console;
+namespace Snippets;
+public class Lease
+{
+    private int Id;
+    public Lease(int id)
     {
+        this.Id = id;
     }
-
-    public static Program __CreateDefault()
+    public void Drop()
     {
-        return new Program();
+        Console.WriteLine((("Lease(" + MistText.Format(this.Id)) + ") released"));
+    }
+    public int GetId()
+    {
+        return this.Id;
     }
 }

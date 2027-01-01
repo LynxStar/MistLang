@@ -1,19 +1,20 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 internal interface IStringable
 {
-    string Stringify();
+    public string Stringify();
 }
 
+#nullable enable annotations
+namespace Snippet;
 internal interface IResettable
 {
-    string GetState();
+    public string GetState();
 }
 
-internal interface IStatefulProducer<State>
-    where State : IStringable, IResettable
+#nullable enable annotations
+namespace Snippet;
+internal interface IStatefulProducer
 {
-    string GetProducerName();
+    public string GetProducerName();
 }

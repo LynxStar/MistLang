@@ -51,10 +51,7 @@ public sealed class AsyncFunctorOperandTests
     {
         var task = TaskOf("Task", "Void");
         var alias = new TypeAlias("Task", "Standard", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>()) { AliasedType = task };
-        var call = BindingFragments.At<OptionalMethodCallSuffixPostfixSuffixNode>();
-        call.Name = BindingFragments.Token("Start");
-
-        var functor = Bind(alias, inAsync: false, call);
+        var functor = Bind(alias, inAsync: false, conditional: true);
 
         Assert.True(functor.IsLift);
         var held = Assert.IsType<UnionType>(TaskResult.Of(functor.Type));
@@ -94,30 +91,14 @@ public sealed class AsyncFunctorOperandTests
         return Assert.IsType<ConstructedType>(f.Built.Interner.GetOrCreateConstructedType(task, [f.Built.Type(result)]));
     }
 
-    private AsyncExpression Bind(IMistType returned, bool inAsync, OptionalMethodCallSuffixPostfixSuffixNode? conditional = null)
+    private AsyncExpression Bind(IMistType returned, bool inAsync, bool conditional = false)
     {
         var source = HandBuiltModel.Class("Source");
         _ = BindingFragments.Member(source, "Start", returned);
-        PostfixSuffixNode call;
-        if(conditional is null)
-        {
-            _ = f.Local("source", source);
-            var direct = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
-            direct.Name = BindingFragments.Token("Start");
-            call = direct;
-        }
-        else
-        {
-            _ = f.Local("source", f.Built.Interner.GetOrCreateUnionType([source, f.Built.Type("Void")]));
-            call = conditional;
-        }
-
-        var operand = BindingFragments.At<PostfixExpressionUnaryNode>();
-        operand.Primary = new PostfixNode { Target = BindingFragments.Identifier("source"), Suffix = [call] };
-        var syntax = BindingFragments.At<AsyncExpressionUnaryNode>();
-        syntax.Operand = operand;
+        _ = f.Local("source", conditional ? f.Built.Interner.GetOrCreateUnionType([source, f.Built.Type("Void")]) : source);
+        var syntax = ParsedSyntax.Expression(conditional ? "async source?.Start()" : "async source.Start()");
         f.Binding.IsAsyncContext = inAsync;
 
-        return Assert.IsType<AsyncExpression>(ExpressionBinder.BindExpression(BindingFragments.Expression(syntax), f.Binding, f.Builder));
+        return Assert.IsType<AsyncExpression>(ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder));
     }
 }

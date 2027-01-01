@@ -91,7 +91,7 @@ internal sealed class PatternSuspensions(LifetimePlan plan, IReadOnlyDictionary<
         var entry = new State(ImmutableHashSet.Create<RelevantPatternLifetime>(ReferenceEqualityComparer.Instance),
             ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance),
             ImmutableHashSet.Create<SwitchExpression>(ReferenceEqualityComparer.Instance));
-        FlowSolution<State>.Solve(graph, this, entry).Replay(inspect);
+        FlowSolution<State>.Check(graph, this, entry).Replay(inspect);
 
         foreach(var nested in graph.Nested.Values)
         {

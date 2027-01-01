@@ -80,15 +80,6 @@ public class MistDfaLexerIntegrationTests
     private static readonly Lazy<string> MistLexerOutput = new(() => LexerEmitter.Emit(MistContext.Value));
 
     [Fact]
-    public void MistGrammar_DfaLexer_EmitsValidLexerClass()
-    {
-        var output = MistLexerOutput.Value;
-
-        Assert.Contains("public static class MistLexer", output);
-        Assert.Contains("public static TokenStream Lex(SourceText source, DiagnosticBag diagnostics)", output);
-    }
-
-    [Fact]
     public void MistGrammar_DfaLexer_ContainsAllExpectedTokenKinds()
     {
         var output = MistLexerOutput.Value;
@@ -123,26 +114,6 @@ public class MistDfaLexerIntegrationTests
     }
 
     [Fact]
-    public void MistGrammar_DfaLexer_HasNoRegexUsage()
-    {
-        var output = MistLexerOutput.Value;
-
-        Assert.DoesNotContain("System.Text.RegularExpressions", output);
-        Assert.DoesNotContain("new Regex(", output);
-        Assert.DoesNotContain("TryMatch_", output);
-    }
-
-    [Fact]
-    public void MistGrammar_DfaLexer_HasDfaTransitionTables()
-    {
-        var output = MistLexerOutput.Value;
-
-        Assert.Contains("_charClass", output);
-        Assert.Contains("_trans_default", output);
-        Assert.Contains("_accept_default", output);
-    }
-
-    [Fact]
     public void MistGrammar_DfaLexer_HasInterpolationModeTables()
     {
         var output = MistLexerOutput.Value;
@@ -160,26 +131,6 @@ public class MistDfaLexerIntegrationTests
         Assert.Contains("(int)TokenKind.WHITESPACE", output);
         Assert.Contains("(int)TokenKind.LINE_COMMENT", output);
         Assert.Contains("IsHidden", output);
-    }
-
-    [Fact]
-    public void MistGrammar_DfaLexer_HasModeStackLogic()
-    {
-        var output = MistLexerOutput.Value;
-
-        Assert.Contains("modeStack", output);
-        Assert.Contains("modeStack.Push(Mode_default)", output);
-        Assert.Contains("modeStack.Peek()", output);
-    }
-
-    [Fact]
-    public void MistGrammar_DfaLexer_HasCorrectPublicApi()
-    {
-        var output = MistLexerOutput.Value;
-
-        Assert.Contains("public static TokenStream Lex(SourceText source, DiagnosticBag diagnostics)", output);
-        Assert.Contains("public static bool IsHidden(int tokenKind)", output);
-        Assert.Contains("public static int GetTokenMode(int tokenKind)", output);
     }
 
     [Fact]

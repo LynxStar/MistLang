@@ -1,38 +1,27 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static async System.Threading.Tasks.Task<int> Compute()
     {
         return 42;
     }
-
-    public static async System.Threading.Tasks.Task<System.Threading.Tasks.Task<int>> GetTask()
+    public static System.Threading.Tasks.Task<int> GetTask()
     {
-        return Compute();
+        return Program.Compute();
     }
-
     public static async System.Threading.Tasks.Task Main()
     {
-        System.Threading.Tasks.Task<int> task = await GetTask();
+        System.Threading.Tasks.Task<int> task = Program.GetTask();
         try
         {
-            System.Console.WriteLine((await task).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            int t1 = await task;
+            Console.WriteLine(MistText.Format(((object)t1)));
         }
         finally
         {
             await task;
         }
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
     }
 }

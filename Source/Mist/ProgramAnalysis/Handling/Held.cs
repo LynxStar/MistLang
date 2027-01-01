@@ -20,7 +20,7 @@ internal readonly record struct Held(object Source, TypeParameter? OnlyIf = null
 /// The member's own instance as a source: what its field or automatic property of this name reaches, or all of it where
 /// <see cref="Place"/> is empty.
 /// </summary>
-internal sealed record InstancePart(string Place);
+internal sealed record InstancePart(string Place, bool IsSure = false);
 
 /// <summary>
 /// What is ambient for a type where the member runs, and so what its caller offers: the member has no clause that names it
@@ -58,17 +58,25 @@ internal readonly record struct Misuse(object Source, HandlingKind Kind, TypePar
 /// field of its own instance, from another field of it included: harmless where the caller follows that instance, and a
 /// misuse everywhere else. That is the only misuse of a parameter written readonly, since the member's own body is refused
 /// for any other. <see cref="Unseen"/> is what it lets code reach that none of these describe, <see cref="Held.Anything"/>
-/// where that cannot be told. A source is the declaration's own <see cref="Parameter"/>, a setter's value, or an
+/// where that cannot be told. A source is the declaration's own <see cref="Parameter"/>, a setter's value, an
 /// <see cref="InstancePart"/>, a clause's <see cref="ContextBinding"/> or an <see cref="AmbientValue"/>, and for a local
-/// function also a variable of the body around it. OnlyIf is the type parameter
-/// whose argument decides whether anything can change the value, and null where something can whatever the argument is.
+/// function also a variable of the body around it. OnlyIf is the type parameter whose argument decides whether anything
+/// can change the value, and null where something can whatever the argument is.
 /// </summary>
 internal sealed record HandlingSignature(ImmutableHashSet<Misuse> Misuses, ImmutableHashSet<Held> Results, ImmutableHashSet<Placed> Stored, ImmutableHashSet<Held> Unseen)
 {
-    public static HandlingSignature Nothing { get; } = new([], [], [], []);
+    public HandlingEffects? Effects { get; init; }
 
-    public IReadOnlyList<object> Ambient => field ??= [.. Misuses.Select(misuse => misuse.Source).Concat(Results.Select(held => held.Source))
-        .Concat(Stored.Select(placed => placed.Held.Source)).Where(source => source is ContextBinding or AmbientValue).Distinct()];
+    public ImmutableDictionary<object, HandlingEffects> InCycle { get; init; } = ImmutableDictionary<object, HandlingEffects>.Empty;
+
+    public static HandlingSignature Nothing { get; } = new([], [], [], []) { Ambient = ImmutableArray<object>.Empty };
+
+    public IReadOnlyList<object> Ambient
+    {
+        get => field ??= Misuses.Select(misuse => misuse.Source).Concat(Results.Select(held => held.Source))
+            .Concat(Stored.Select(placed => placed.Held.Source)).Where(source => source is ContextBinding or AmbientValue).Distinct().ToImmutableArray();
+        private init;
+    }
 
     public IEnumerable<Misuse> MisusesOf(object source, bool isInstanceFollowed)
     {
@@ -80,6 +88,8 @@ internal sealed record HandlingSignature(ImmutableHashSet<Misuse> Misuses, Immut
 
     public bool Same(HandlingSignature other)
     {
-        return Misuses.SetEquals(other.Misuses) && Results.SetEquals(other.Results) && Stored.SetEquals(other.Stored) && Unseen.SetEquals(other.Unseen);
+        return Misuses.SetEquals(other.Misuses) && Results.SetEquals(other.Results) && Stored.SetEquals(other.Stored) && Unseen.SetEquals(other.Unseen)
+            && (Effects is null ? other.Effects is null : other.Effects is not null && Effects.Same(other.Effects))
+            && InCycle.Count == other.InCycle.Count && InCycle.All(pair => other.InCycle.TryGetValue(pair.Key, out var effects) && pair.Value.Same(effects));
     }
 }

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -211,7 +212,7 @@ internal sealed partial class PurityInference
     {
         switch(node)
         {
-            case NewExpression allocation when PurityJudge.ConstructorOf(allocation) is { } constructor
+            case NewExpression allocation when ConstructionCalls.ConstructorOf(allocation) is { } constructor
                 && publishedConstructors.Of(constructor) is null:
                 switch(constructor)
                 {
@@ -227,24 +228,16 @@ internal sealed partial class PurityInference
 
                 break;
 
-            case PropertyReferenceExpression reference:
-                Note(reference.Property);
-                break;
-
-            case MemberAccessExpression { Member: PropertyResult found }:
-                Note(found.Property);
-                break;
-
-            case ExtensionPropertyAccessExpression extension:
-                Note(extension.Property);
+            case Expression read when AccessorSlot.Of(read).Property is { } property:
+                Note(property);
                 break;
 
             case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult found }:
                 Note(found.Property);
                 break;
 
-            case PropertySubpattern { IsMemberFailed: false, Member: PropertyResult found }:
-                Note(found.Property);
+            case PropertySubpattern part when PatternCalls.GetterOf(part) is { } getter:
+                Note(getter);
                 break;
 
             case IndexExpression index:
@@ -253,38 +246,27 @@ internal sealed partial class PurityInference
                     Note(indexer);
                 }
 
-                if(index.FromEnd is { } counted)
-                {
-                    Note(counted.Count);
-                }
-
-                Note(index.Slice);
+                NoteReads(new IndexCalls(index).Potential());
                 break;
 
             case ListPattern list:
-                if(list.Reads is { } reads)
-                {
-                    Note(reads.Count);
-                    Note(reads.Indexer);
-                }
-
-                Note(list.Slice);
+                NoteReads(PatternCalls.Counted(list));
                 break;
         }
     }
 
-    private void Note(CountedSlice? slice)
+    private void NoteReads(IEnumerable<object> members)
     {
-        if(slice is null)
+        foreach(var member in members)
         {
-            return;
-        }
-
-        Note(slice.Count);
-
-        if(slice.Indexer is { } indexer)
-        {
-            Note(indexer);
+            if(member is Property property)
+            {
+                Note(property);
+            }
+            else if(member is Indexer indexer)
+            {
+                Note(indexer);
+            }
         }
     }
 

@@ -101,4 +101,10 @@
 [pattern] moved Page(8) into the branch
 [page] Page(8) released
 [pattern] after the branch
+[garage] car 7 at 1100
+[garage] parked 8 at 1
+[garage] offset sum=7
+[garage] stored 900 drop 900 drop 1
+[garage] stored 700 drop 700 drop 5
+[garage] swap 7 2 1 holding second
 --- Ownership Done ---

@@ -29,16 +29,16 @@ internal static class NativeDefaults
         return Supplied(candidates);
     }
 
-    public static bool Sets(
-        Property slot, AbstractType owner, IMistType closing, IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> reached)
+    public static bool Sets(SlotMember slot, IMistType closing, IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> reached)
     {
-        return Sets(slot, slot.Setter, owner, closing, reached, restating => restating.NativeSetterOverridesList.Select(each => (each.Closing, (object)each.Slot, each.IsAbstract)));
-    }
-
-    public static bool Sets(
-        Indexer slot, AbstractType owner, IMistType closing, IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> reached)
-    {
-        return Sets(slot, slot.Setter, owner, closing, reached, restating => restating.NativeIndexerSetterOverridesList.Select(each => (each.Closing, (object)each.Slot, each.IsAbstract)));
+        return slot.Member switch
+        {
+            Property { DeclaringType: AbstractType owner } => Sets(slot.Member, slot.Setter, owner, closing, reached,
+                restating => restating.NativeSetterOverridesList.Select(each => (each.Closing, (object)each.Slot, each.IsAbstract))),
+            Indexer { DeclaringType: AbstractType owner } => Sets(slot.Member, slot.Setter, owner, closing, reached,
+                restating => restating.NativeIndexerSetterOverridesList.Select(each => (each.Closing, (object)each.Slot, each.IsAbstract))),
+            _ => false,
+        };
     }
 
     private static bool Sets(

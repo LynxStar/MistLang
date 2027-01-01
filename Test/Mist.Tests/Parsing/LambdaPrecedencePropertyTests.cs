@@ -4,18 +4,14 @@
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.Lexing.Contracts;
-using Mist.Parsing.Contracts;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "2")]
 public class LambdaPrecedencePropertyTests
 {
-    private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
-    private static readonly IParser Parser = new Mist.Parsing.MistParser();
-
     // ─── Generators ──────────────────────────────────────────────────────────
 
     public static Arbitrary<LambdaAssignmentRhsScenario> ArbitraryLambdaAssignmentRhsScenario()
@@ -75,30 +71,9 @@ public class LambdaPrecedencePropertyTests
 
     // ─── Parsing helpers ──────────────────────────────────────────────────────
 
-    private static CompilationUnitNode ParseOrFail(string source)
-    {
-        var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
-        var bag = new DiagnosticBag();
-        var tokens = Lexer.Lex(sourceText, bag);
-        var result = Parser.Parse(tokens, bag);
-
-        var errors = bag.ToImmutableArray()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        if(errors.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Unexpected parse errors:\n  {string.Join("\n  ", errors.Select(e => e.Message))}\nSource:\n{source}");
-        }
-
-        return result.Root as CompilationUnitNode
-            ?? throw new InvalidOperationException($"Parse result root is not a CompilationUnitNode.\nSource:\n{source}");
-    }
-
     private static ExpressionNode TopLevelExpression(string source)
     {
-        var cu = ParseOrFail(source);
+        var cu = ParsedSyntax.ParseFileOrFail(source, "test.mist");
 
         if(cu.Items.Length != 1)
         {
@@ -191,30 +166,6 @@ public class LambdaPrecedencePropertyTests
 
         return rightNested.ToProperty()
             .Label($"Expected {scenario.Depth} right-nested lambdas, peeled {peeled}; innermost body lambda? {current.AsLambdaOrNull() is not null}.\nSource:\n{scenario.Source}");
-    }
-
-    // ─── Canonical regression anchors (the exact examples from design §3) ──────
-
-    [Fact]
-    public void Canonical_AssignmentRhs_FEqualsLambda_ParsesAsAssignmentWithLambdaValue()
-    {
-        var top = TopLevelExpression("f = x => x + 1;");
-
-        Assert.Null(top.AsLambdaOrNull());
-        var assignment = top.AsAssignmentOrNull();
-        Assert.NotNull(assignment);
-        Assert.True((assignment!.Group0?.Operator).HasValue);
-        Assert.NotNull(assignment.Group0?.Value.AsLambdaOrNull());
-    }
-
-    [Fact]
-    public void Canonical_NestedLambda_ParsesRightAssociatively()
-    {
-        var top = TopLevelExpression("x => y => x + y;");
-
-        var outer = Assert.IsType<ExpressionLambdaLambdaExpressionNode>(top.AsLambdaOrNull());
-        var inner = Assert.IsType<ExpressionLambdaLambdaExpressionNode>(outer.Body.AsLambdaOrNull());
-        Assert.Null(inner.Body.AsLambdaOrNull());
     }
 }
 

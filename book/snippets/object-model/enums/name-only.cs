@@ -1,7 +1,5 @@
-using Standard;
-
+#nullable enable annotations
 namespace Snippet;
-
 public enum Color : byte
 {
     Red = 0,

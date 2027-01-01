@@ -1,44 +1,35 @@
-using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
-using SourceSpan = Storm.Runtime.SourceSpan;
-using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "2")]
 public sealed class QualifiedNameBindingTests
 {
-    private static readonly ParsedOrigin Source = new(new SourceText("hand-built.mist", new string(' ', 80)));
-
     [Fact]
     public void AQualifiedNameThatResolvesToNothingIsRefusedAtItsSegment()
     {
         var f = Fragments();
 
-        var bound = f.Bind(BindingFragments.Identifier("System"), Access("NoSuchType", 20));
+        var bound = f.Bind("System.NoSuchType");
 
         _ = Assert.IsType<ErrorExpression>(bound);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0296", diagnostic.Number.Value);
         Assert.Equal("The name 'System.NoSuchType' could not be found in this scope.", diagnostic.Message);
-        Assert.Equal(22, diagnostic.Position().Start.Column);
+        Assert.Equal(8, diagnostic.Position().Start.Column);
     }
 
     [Fact]
     public void ACallThroughAnUnresolvedQualificationIsRefusedOnce()
     {
         var f = Fragments();
-        var call = At<MethodCallSuffixPostfixSuffixNode>(31);
-        call.Name = MistTypeGenerator.MakeToken("Parse", 32);
-
-        _ = f.Bind(BindingFragments.Identifier("System"), Access("NoSuchType", 20), call);
+        _ = f.Bind("System.NoSuchType.Parse()");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0296", diagnostic.Number.Value);
-        Assert.Equal(22, diagnostic.Position().Start.Column);
+        Assert.Equal(8, diagnostic.Position().Start.Column);
     }
 
     [Fact]
@@ -46,7 +37,7 @@ public sealed class QualifiedNameBindingTests
     {
         var f = Fragments();
 
-        var bound = f.Bind(BindingFragments.Identifier("System"), Access("Int32", 20));
+        var bound = f.Bind("System.Int32");
 
         Assert.Same(f.Built.Type("Int32"), Assert.IsType<TypeLiteralExpression>(bound).ReferencedType);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -57,7 +48,7 @@ public sealed class QualifiedNameBindingTests
     {
         var f = Fragments();
 
-        _ = f.Bind(BindingFragments.Identifier("System"), Access("Int32", 20), Access("MaxValue", 40));
+        _ = f.Bind("System.Int32.MaxValue");
 
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0301", diagnostic.Number.Value);
@@ -68,12 +59,7 @@ public sealed class QualifiedNameBindingTests
     public void AnIntrinsicClrNameInTypePositionIsTheStandardType()
     {
         var f = Fragments();
-        var name = new QualifiedIdentifierNode
-        {
-            IDENTIFIER = BindingFragments.Token("System"),
-            IDENTIFIERs = [BindingFragments.Token("Int32")],
-        };
-        var reference = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = name } };
+        var reference = ParsedSyntax.Parse("System.Int32", MistParser.WithPositions.ParseTypeReference);
 
         var resolved = f.Builder.Resolver.Resolve(reference, f.Scope);
 
@@ -87,17 +73,5 @@ public sealed class QualifiedNameBindingTests
         _ = f.Built.Model.GetOrAddNamespace("System");
         f.Built.Model.RegisterClrName("System.Int32", f.Built.Type("Int32"));
         return f;
-    }
-
-    private static MemberAccessSuffixPostfixSuffixNode Access(string name, int offset)
-    {
-        var access = At<MemberAccessSuffixPostfixSuffixNode>(offset);
-        access.Name = MistTypeGenerator.MakeToken(name, offset + 1);
-        return access;
-    }
-
-    private static T At<T>(int offset) where T : SyntaxNode, new()
-    {
-        return new T { Span = new SourceSpan(offset, 1), Origin = Source };
     }
 }

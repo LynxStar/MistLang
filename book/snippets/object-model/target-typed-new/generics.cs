@@ -1,42 +1,51 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
-internal class Pair<T>
-{
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    public T First;
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    public T Second;
-
-    public Pair(T first, T second)
-    {
-        MistǀReceiver<T>.Rebind(ref this.First, first);
-        MistǀReceiver<T>.Rebind(ref this.Second, second);
-    }
-
-    public string Describe()
-    {
-        return $"Pair({MistInvariant.Text(this.First)}, {MistInvariant.Text(this.Second)})";
-    }
-}
-
 internal class Program
 {
     public static void Main(string[] args)
     {
-        Pair<int> intPair = new Pair<int>(1, 2);
-        Pair<string> strPair = new Pair<string>("hello", "world");
-        System.Console.WriteLine(intPair.Describe());
-        System.Console.WriteLine(strPair.Describe());
+        Pair_Of_Int32 intPair = new Pair_Of_Int32(1, 2);
+        Pair_Of_String strPair = new Pair_Of_String("hello", "world");
+        Console.WriteLine(intPair.Describe());
+        Console.WriteLine(strPair.Describe());
     }
+}
 
-    public Program()
+#nullable enable annotations
+namespace Snippet;
+internal class Pair_Of_Int32
+{
+    public int First;
+    public int Second;
+    public Pair_Of_Int32(int first, int second)
     {
+        this.First = first;
+        this.Second = second;
     }
-
-    public static Program __CreateDefault()
+    public string Describe()
     {
-        return new Program();
+        string t2 = MistText.Format(this.First);
+        string t4 = MistText.Format(this.Second);
+        return (((("Pair(" + t2) + ", ") + t4) + ")");
+    }
+}
+
+#nullable enable annotations
+namespace Snippet;
+internal class Pair_Of_String
+{
+    public string First;
+    public string Second;
+    public Pair_Of_String(string first, string second)
+    {
+        this.First = first;
+        this.Second = second;
+    }
+    public string Describe()
+    {
+        string t1 = this.First;
+        string t2 = this.Second;
+        return (((("Pair(" + t1) + ", ") + t2) + ")");
     }
 }

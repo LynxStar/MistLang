@@ -1,26 +1,16 @@
-using Standard;
-
+#nullable enable annotations
+using Console = System.Console;
 namespace Snippet;
-
 public class Program
 {
     public static void Main(string[] args)
     {
-        byte level = 250;
-        byte step = 10;
-        level += step;
-        System.Console.WriteLine(System.FormattableString.Invariant($"level is {level}"));
-        byte top = 255;
-        top++;
-        System.Console.WriteLine(System.FormattableString.Invariant($"top is {top}"));
-    }
-
-    public Program()
-    {
-    }
-
-    public static Program __CreateDefault()
-    {
-        return new Program();
+        byte level = unchecked((byte)250);
+        byte step = unchecked((byte)10);
+        level = ((byte)(level + step));
+        Console.WriteLine(("level is " + MistText.Format(level)));
+        byte top = unchecked((byte)255);
+        top = ((byte)(top + 1));
+        Console.WriteLine(("top is " + MistText.Format(top)));
     }
 }

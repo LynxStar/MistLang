@@ -11,7 +11,14 @@ internal class Scope
         Parent = parent;
     }
 
-    public Scope? Parent { get; }
+    public Scope? Parent { get; private set; }
+
+    internal Scope WithParent(Scope parent)
+    {
+        var view = (Scope)MemberwiseClone();
+        view.Parent = parent;
+        return view;
+    }
 
     internal virtual LookupResult Lookup(LookupRequest request)
     {

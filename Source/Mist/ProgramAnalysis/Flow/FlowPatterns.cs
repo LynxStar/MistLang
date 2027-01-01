@@ -1,0 +1,157 @@
+using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Flow;
+
+internal sealed partial class FlowContent
+{
+    private readonly Dictionary<object, object> subjects = new(ReferenceEqualityComparer.Instance);
+
+    private RunReceiver Projection(object site)
+    {
+        return new RunReceiver(ReceiverKind.Projection, subjects.GetValueOrDefault(site) ?? site);
+    }
+
+    private void Project(Pattern pattern, object subject)
+    {
+        PatternReads.Project(pattern, subject as Expression, subject, select, includeRefinements: true);
+
+        object select(object receiver, PatternStep step)
+        {
+            switch(step)
+            {
+                case PatternStep.Match match:
+                    subjects[match.Pattern] = receiver;
+                    break;
+                case PatternStep.Test test:
+                    subjects[test.Site] = receiver;
+                    break;
+                case PatternStep.Member member:
+                    owners[member.Site] = member.Owner;
+                    subjects[member.Site] = receiver;
+                    return new SubjectPath(receiver, DeclarationOf(member.Site));
+                case PatternStep.Element element:
+                    owners[element.Site] = element.Owner;
+                    subjects[element.Site] = receiver;
+                    return new SubjectPath(receiver, element.Index);
+                case PatternStep.Position position:
+                    return new SubjectPath(receiver, position.Index);
+            }
+
+            return receiver;
+        }
+    }
+
+    private static IReadOnlyList<Pattern> OperandsOf(Pattern pattern)
+    {
+        return pattern switch
+        {
+            ConjunctionPattern conjunction => conjunction.Operands,
+            DisjunctionPattern disjunction => disjunction.Operands,
+            TuplePattern tuple => tuple.Elements,
+            _ => [],
+        };
+    }
+
+    private static PatternReads Reads(object node)
+    {
+        return node switch
+        {
+            SwitchExpression choice => new() { Arms = [.. choice.Arms] },
+            SwitchArm arm => new() { Tests = new ArmTransfer(arm, null).Tests },
+            IsPatternExpression test => new() { Tests = [test.Pattern] },
+            PropertyPattern property => new()
+            {
+                Tests = [(object?)property.TypeTest ?? property, .. property.Subpatterns.Where(sub => PatternCalls.TestsOrBinds(sub.Pattern))],
+            },
+            ListPattern list => new()
+            {
+                RequiredLength = list.Elements.Count(element => !element.IsSlice),
+                HasSlice = list.Elements.Any(element => element.IsSlice),
+                Tests = [.. ListTests(list)],
+            },
+            Pattern pattern => new() { Parts = [.. OperandsOf(pattern)] },
+            _ => new(),
+        };
+    }
+
+    private static IEnumerable<object> ListTests(ListPattern list)
+    {
+        if(!PatternCalls.NeedsLength(list))
+        {
+            yield break;
+        }
+
+        yield return list;
+        var suffix = false;
+        foreach(var (index, element) in list.Elements.Index())
+        {
+            if(PatternCalls.TestsOrBinds(element.Subpattern))
+            {
+                var getter = PatternCalls.PositionOf(list);
+                var relative = suffix && getter is not null && !Indexability.IsIndex(getter.ParametersList[0].Type);
+                yield return new ListPosition(suffix ? index - list.Elements.Count : index, element, relative);
+            }
+
+            suffix |= element.IsSlice;
+        }
+    }
+
+    private IEnumerable<MemberRun> Element(ListPattern list, ListPatternElement element)
+    {
+        if(!PatternCalls.TestsOrBinds(element.Subpattern))
+        {
+            yield break;
+        }
+
+        var receiver = Projection(element);
+        var member = PatternCalls.MemberOf(list, element);
+        if(member is Method slice)
+        {
+            yield return new MemberRun(element, RunKind.Call, slice, receiver, Generated(element, slice.ParametersList));
+        }
+        else if(member is Indexer getter)
+        {
+            yield return new MemberRun(element, RunKind.Get, getter, receiver, Generated(element, getter.ParametersList));
+        }
+    }
+
+    public static bool RuntimeMember(IMistType subject, PropertySubpattern sub)
+    {
+        return subject is UnknownType && sub.Member is NotFoundResult;
+    }
+
+    public static object DeclarationOf(PropertySubpattern sub)
+    {
+        var member = SourcePlace.MemberOf(sub.Member);
+        return member is Field or Property ? member : sub;
+    }
+
+    private static IEnumerable<Pattern> Alternatives(Pattern pattern)
+    {
+        return pattern switch
+        {
+            ConjunctionPattern or DisjunctionPattern => OperandsOf(pattern).SelectMany(Alternatives),
+            NegatedPattern negation => Alternatives(negation.Operand),
+            TypeTestPattern { Refinement: { } child } => Alternatives(child),
+            _ => [pattern],
+        };
+    }
+
+    public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts, IEnumerable<Property> Counts) SharedPaths(IEnumerable<Pattern> patterns)
+    {
+        var alternatives = patterns.SelectMany(Alternatives).ToList();
+        var paths = alternatives.OfType<PropertyPattern>().SelectMany(pattern => Of(pattern).Pattern!.Members).GroupBy(DeclarationOf);
+        var parts = alternatives.OfType<TuplePattern>().SelectMany(tuple => tuple.Elements.Index()).GroupBy(item => item.Index);
+        var counts = alternatives.OfType<ListPattern>().Select(PatternCalls.CountOf).OfType<Property>().GroupBy(property => property);
+        return (paths.Where(group => group.Skip(1).Any()), parts.Select(part => part.Select(item => item.Item)),
+            counts.Where(group => group.Skip(1).Any()).Select(group => group.Key));
+    }
+}

@@ -1,7 +1,6 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -31,7 +30,7 @@ internal static class MemberResolution
     /// The scope the access was WRITTEN in, supplied only by callers for whom an extension member is
     /// a legitimate answer. Its absence is the whole of the rule that an initializer target and a
     /// property pattern do not widen to extensions: they call through
-    /// <see cref="ResolveStorage"/>, which passes nothing, so the miss path below never runs for them.
+    /// <see cref="ResolveStorage"/>, which passes nothing, so <see cref="MemberRouting"/> never asks for one.
     /// </param>
     public static MemberLookup Resolve(
         IMistType type,
@@ -43,87 +42,18 @@ internal static class MemberResolution
         bool allowExtensionProperties = false,
         bool reportMissing = true)
     {
-        var receiver = Answering(type);
-        var constructed = receiver as ConstructedType;
-
-        if((constructed?.Definition ?? receiver) is not MistType declaring)
-        {
-            return new MemberLookup(new NotFoundResult(), null, Reported: false);
-        }
-
-        var found = TypeMemberLookup.Find(receiver, LookupRequest.Member(memberName, visibility, node));
-        HiddenMember? hidden = null;
-        var closedWithUnknown = constructed is not null && UnknownViews.IsClosedWithUnknown(constructed);
-
-        if(closedWithUnknown && found is MethodGroupResult declaredGroup)
-        {
-            found = (LookupResult?)UnknownViews.Filter(declaredGroup, constructed!, context, out hidden) ?? new NotFoundResult();
-        }
-
-        if(callSite is not null && found is MethodGroupResult declaredMethods)
-        {
-            found = Reached(declaredMethods, type, memberName, visibility, callSite, context);
-        }
-
-        // Ahead of extensions and behind declared members, which is where a projection belongs: it
-        // is the declaring type's own, so it beats an extension, but a member actually written
-        // under the name beats it -- and writing one is MIST0412 rather than a shadowing.
-        if(found is NotFoundResult
-            && SpreadProjection.Find(constructed, declaring, memberName, context) is { } projected)
-        {
-            found = projected;
-        }
-
-        if(found is NotFoundResult && callSite is not null)
-        {
-            found = ExtensionLookup.Find(
-                type, memberName, visibility, callSite, allowExtensionProperties, context.ProgramModel);
-
-            if(closedWithUnknown && found is MethodGroupResult extensions)
-            {
-                found = (LookupResult?)UnknownViews.FilterExtensions(extensions, context, out var hiddenExtension) ?? new NotFoundResult();
-                hidden ??= hiddenExtension;
-            }
-        }
-        else if(memberName == "ToString"
-            && visibility is MemberVisibility.InstanceOnly or MemberVisibility.InstanceAndStatic
-            && found is MethodGroupResult group
-            && !group.Methods.Any(ExtensionLookup.IsParameterlessToString)
-            && callSite is not null
-            && ExtensionLookup.FindUniversalToString(callSite, context.ProgramModel) is { Methods.Count: > 0 } universal)
-        {
-            found = new MethodGroupResult([.. group.Methods, .. universal.Methods], group.Paths);
-        }
-
-        var reported = (found is not NotFoundResult || reportMissing)
-            && !(found is NotFoundResult && memberName == "Clone"
-                && visibility == MemberVisibility.InstanceOnly && CloneDerivation.IsInMist(declaring))
-            && Report(found, declaring, receiver, memberName, node, context, hidden);
-
-        return new MemberLookup(found, constructed, reported);
-    }
-
-    private static LookupResult Reached(
-        MethodGroupResult declared, IMistType type, string memberName, MemberVisibility visibility, Scope callSite, BuilderContext context)
-    {
-        var reachable = ReceiverAccess.Reachable(declared.Methods, method => method.Modifiers, type, callSite);
-
-        if(reachable.Count > 0)
-        {
-            return reachable.Count == declared.Methods.Count ? declared : new MethodGroupResult(reachable, declared.Paths);
-        }
-
-        return ExtensionLookup.Find(type, memberName, visibility, callSite, allowProperties: false, context.ProgramModel)
-            is MethodGroupResult { Methods.Count: > 0 } ? new NotFoundResult() : declared;
+        return Lookup(MemberRouting.Resolve(
+            Request(type, memberName, visibility, node, callSite is not null, allowExtensionProperties, reportMissing),
+            new MemberSteps(type, memberName, visibility, node, context, callSite),
+            TypeReading.Instance,
+            MemberFacts.Instance));
     }
 
     public static MemberLookup ResolveExtensionMethods(
         IMistType type, string memberName, MemberVisibility visibility, BuilderContext context, Scope callSite)
     {
-        var found = ExtensionLookup.Find(
-            type, memberName, visibility, callSite, allowProperties: false, context.ProgramModel);
-
-        return new MemberLookup(found, Answering(type) as ConstructedType, Reported: false);
+        return Lookup(MemberRouting.ExtensionMethods(
+            type, new ExtensionSteps(type, memberName, visibility, context, callSite), TypeReading.Instance));
     }
 
     // A refinement is a nominal SUBTYPE of what it refines, so its members are that type's. The
@@ -132,16 +62,7 @@ internal static class MemberResolution
     // value, which a read such as `arr.Length` is typed by, is its domain's.
     internal static IMistType Answering(IMistType type)
     {
-        var unaliased = type is TypeAlias { AliasedType: { } aliased } ? aliased : type;
-
-        return unaliased switch
-        {
-            RefinedType refined => refined.BaseType,
-            LiftedType lifted => lifted.Type,
-            UnknownValueType unknown => unknown.Domain,
-            CapturedValue captured => captured.Domain,
-            _ => unaliased,
-        };
+        return MemberRouting.Answering(type, TypeReading.Instance);
     }
 
     internal readonly record struct StorageLookup(IMistType? Type, LookupResult Found)
@@ -162,123 +83,44 @@ internal static class MemberResolution
     public static StorageLookup ResolveStorage(
         IMistType type, string memberName, SyntaxNode node, Scope boundIn, BuilderContext context)
     {
-        var (found, constructed, reported) = Resolve(type, memberName, MemberVisibility.InstanceAndStatic, node, context);
-
-        var memberType = found switch
-        {
-            FieldResult { Field.Modifiers.IsStatic: false } field => field.Field.Type,
-            PropertyResult { Property.Modifiers.IsStatic: false } property => property.Property.Type,
-            _ => null,
-        };
-
-        if(memberType is null)
-        {
-            return new StorageLookup(null, found) { Reported = reported };
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var closing = TypeSubstitution.ForMember(constructed, found, interner, type);
-        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, closing, node, boundIn);
-        var result = ClrInboundLifting.Close(found, closing.Apply(memberType, interner),
-            context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
-        return new StorageLookup(result, found) { Reported = reported };
+        const MemberVisibility visibility = MemberVisibility.InstanceAndStatic;
+        var answer = MemberRouting.ResolveStorage(
+            Request(type, memberName, visibility, node, hasCallSite: false, allowsProperties: false, reportsMissing: true),
+            new StorageSteps(type, memberName, visibility, node, boundIn, context),
+            TypeReading.Instance,
+            MemberFacts.Instance);
+        return new StorageLookup(answer.Type, answer.Found) { Reported = answer.IsReported };
     }
 
     internal static string StorageName(LookupResult found, string written)
     {
-        return found is FieldResult { DeclaringType: TupleNewtype, Field: { } field } ? field.Name : written;
-    }
-
-    internal static bool IsStaticStorage(LookupResult found)
-    {
-        return found is FieldResult { Field.Modifiers.IsStatic: true } or PropertyResult { Property.Modifiers.IsStatic: true };
+        return MemberRouting.StorageName(found, written, MemberFacts.Instance);
     }
 
     internal static SequenceValue Describe(AmbiguousResult ambiguous)
     {
-        return new SequenceValue(SlotKind.Symbol, [.. ambiguous.Candidates.SelectMany(candidate => candidate switch
-        {
-            FieldResult field => new[] { Symbol(field.DeclaringType, field.Field.Name, $"field '{Qualified(field.DeclaringType, field.Field.Name)}'") },
-            PropertyResult property => [Symbol(property.DeclaringType, property.Property.Name, $"property '{Qualified(property.DeclaringType, property.Property.Name)}'")],
-            ExtensionPropertyResult extension =>
-                [new SymbolValue($"{extension.Block.CarrierName}.{extension.Property.Name}", $"property '{extension.Block.NamespaceName}.{extension.Property.Name}'")],
-            MethodGroupResult group => group.Methods.Select(method => DiagnosticSnapshot.Symbol(method, $"method '{Qualified(method.DeclaringType, method.Name)}'")),
-            TypeResult type => [new SymbolValue(DiagnosticSnapshot.Type(type.Type).Identity, $"type '{TypeDisplay.QualifiedMist(type.Type, writtenArguments: null)}'")],
-            EnumMemberResult member => [Symbol(member.DeclaringType, member.Member.Name, $"variant '{Qualified(member.DeclaringType, member.Member.Name)}'")],
-            VariableResult { Variable: { IsReceiver: true } receiver } =>
-                [new SymbolValue($"<receiver>.{receiver.Name}", $"receiver parameter '{receiver.Name}'")],
-            VariableResult variable => [Symbol(null, variable.Variable.Name, $"variable '{variable.Variable.Name}'")],
-            _ => [new SymbolValue(candidate.GetType().Name, candidate.ToString() ?? "")],
-        })]);
-    }
-
-    private static SymbolValue Symbol(IMistType? owner, string name, string spelling)
-    {
-        var identity = owner is null ? "<local>" : DiagnosticSnapshot.Type(owner).Identity;
-        return new SymbolValue($"{identity}.{name}", spelling);
-    }
-
-    private static string Qualified(IMistType? type, string memberName)
-    {
-        return type is null ? memberName : $"{TypeDisplay.QualifiedMist(type, writtenArguments: null)}.{memberName}";
+        return new SequenceValue(SlotKind.Symbol, [.. AmbiguousMembers.Describe(ambiguous, CandidateReading.Instance, TypeReading.Instance)
+            .Select(symbol => new SymbolValue(symbol.Identity, symbol.Spelling))]);
     }
 
     public static bool AnswersMembers(IMistType type)
     {
-        return type is not (ErrorType or UnknownType or NotProjectedType) && !PriorFailure.RejectedNewtype(type);
+        return MemberRouting.AnswersMembers(type, TypeReading.Instance, MemberFacts.Instance);
     }
 
-    /// <summary>
-    /// Reports a name that resolved to nothing, or to more than one kind of thing, and answers whether
-    /// it did. The answer travels out on <see cref="MemberLookup.Reported"/> and is recorded on the
-    /// access, because a caller cannot reconstruct it from the result alone: the same
-    /// <see cref="NotFoundResult"/> is a refusal already spoken for on a type that answers members and
-    /// a silence on one that does not.
-    /// <para>
-    /// Suppressed when the type itself has failed, because that failure is already reported and every
-    /// access through it would otherwise repeat it. An unknown receiver is silent here for the opposite
-    /// reason -- nothing has said anything yet, and refusing it is Stage 5's.
-    /// </para>
-    /// </summary>
-    private static bool Report(
-        LookupResult found,
-        MistType declaring,
-        IMistType receiver,
-        string memberName,
-        SyntaxNode node,
-        BuilderContext context,
-        HiddenMember? hidden)
+    private static MemberRequest Request(
+        IMistType type, string memberName, MemberVisibility visibility, SyntaxNode node,
+        bool hasCallSite, bool allowsProperties, bool reportsMissing)
     {
-        if(!AnswersMembers(declaring))
-        {
-            return false;
-        }
+        return new MemberRequest(
+            type, memberName, node,
+            visibility is MemberVisibility.InstanceOnly or MemberVisibility.InstanceAndStatic,
+            visibility is MemberVisibility.StaticOnly or MemberVisibility.InstanceAndStatic,
+            hasCallSite, allowsProperties, reportsMissing);
+    }
 
-        switch(found)
-        {
-            case NotFoundResult when hidden is { } hiddenMember:
-                UnknownViews.Report(hiddenMember, receiver, node, context);
-                return true;
-
-            case NotFoundResult:
-                var span = node switch
-                {
-                    GenericTypeMemberAccessExpressionPrimaryNode { Nested.IsDefaultOrEmpty: false } access => access.Member.Span,
-                    GenericTypeMethodCallExpressionPrimaryNode { Nested.IsDefaultOrEmpty: false } call => call.Member.Span,
-                    _ => node.Span,
-                };
-                ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.UnresolvedMember, node, span,
-                    ProjectedWithholding.Frames(declaring, memberName), DiagnosticSnapshot.Type(receiver), new NameValue(memberName));
-                return true;
-
-            case AmbiguousResult ambiguous:
-                context.Diagnostics.ReportAtNodeTyped(
-                    ProgramModelDiagnostics.AmbiguousMember, node, null,
-                    DiagnosticSnapshot.Type(receiver), new NameValue(memberName), Describe(ambiguous));
-                return true;
-
-            default:
-                return false;
-        }
+    private static MemberLookup Lookup(MemberAnswer answer)
+    {
+        return new MemberLookup(answer.Found, (ConstructedType?)answer.Constructed, answer.IsReported);
     }
 }

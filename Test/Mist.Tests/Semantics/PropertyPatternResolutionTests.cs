@@ -481,7 +481,7 @@ public sealed class PropertyPatternResolutionTests
         _ = Assert.IsType<ErrorType>(pattern.NarrowedType);
         Assert.Equal([true, false, false], pattern.Subpatterns.Select(subpattern => subpattern.IsMemberFailed));
         Assert.Equal([true, false, false], pattern.Subpatterns.Select(subpattern => subpattern.Pattern.Binding?.IsFailed));
-        Assert.Same(pattern.Subpatterns[1].Member is PropertyResult second ? second.Property : null,
+        Assert.Same(Assert.IsType<PropertyResult>(pattern.Subpatterns[1].Member).Property,
             Assert.IsType<PropertyResult>(pattern.Subpatterns[2].Member).Property);
         Assert.NotNull(pattern.Binding);
         Assert.Same(animal, pattern.Binding.Type);

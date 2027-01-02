@@ -1,0 +1,375 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+internal sealed class SubstitutionCapture
+{
+    private readonly List<IRecordedApplication> applications;
+
+    public SyntaxNode? Written { get; }
+    public IReadOnlyList<IRecordedApplication> Applications => this.applications;
+
+    public SubstitutionCapture(SyntaxNode? written)
+    {
+        this.Written = written;
+        this.applications = new List<IRecordedApplication>();
+    }
+
+    public void Add(IRecordedApplication application)
+    {
+        this.applications.Add(application);
+    }
+}
+
+public sealed class ClosingLog
+{
+    private readonly IClosingReading reading;
+    private readonly IClosingRecords records;
+    private readonly WitnessTable witnesses;
+    private readonly List<IRecordedType> types;
+    private readonly List<IRecordedMember> members;
+    private readonly List<IRecordedArgument> arguments;
+    private readonly List<IRecordedArgument> openArguments;
+    private readonly Dictionary<ITypeAlias, SyntaxNode> namedAliases;
+    private readonly Dictionary<SyntaxNode, SiteMark> sites;
+    private readonly Dictionary<IClosingScope, SubstitutionCapture> captures;
+
+    public ClosingLog(IClosingReading reading, IClosingRecords records)
+    {
+        this.reading = reading;
+        this.records = records;
+        this.witnesses = new WitnessTable();
+        this.types = new List<IRecordedType>();
+        this.members = new List<IRecordedMember>();
+        this.arguments = new List<IRecordedArgument>();
+        this.openArguments = new List<IRecordedArgument>();
+        this.namedAliases = new Dictionary<ITypeAlias, SyntaxNode>();
+        this.sites = new Dictionary<SyntaxNode, SiteMark>();
+        this.captures = new Dictionary<IClosingScope, SubstitutionCapture>();
+    }
+
+    public IReadOnlyList<IRecordedType> Types => this.types;
+    public IReadOnlyList<IRecordedMember> Members => this.members;
+    public IReadOnlyList<IRecordedArgument> Arguments => this.arguments;
+    public IReadOnlyList<IRecordedArgument> OpenArguments => this.openArguments;
+
+    public void MarkSite(SyntaxNode node, ClosingSite site, IMistType subject)
+    {
+        this.sites[node] = new SiteMark(site, subject);
+    }
+
+    public void OpenCapture(IClosingScope scope, SyntaxNode? written)
+    {
+        this.captures.Add(scope, new SubstitutionCapture(written));
+    }
+
+    public IReadOnlyList<IRecordedApplication> Captured(IClosingScope scope)
+    {
+        return this.captures[scope].Applications;
+    }
+
+    public void CloseCapture(IClosingScope scope)
+    {
+        _ = this.captures.Remove(scope);
+    }
+
+    public void RecordComposite(IMistType composite, IClosingScope scope)
+    {
+        if (this.captures.ContainsKey(scope))
+        {
+            this.captures[scope].Add(this.records.Captured(composite, false));
+        }
+    }
+
+    public void RecordType(
+        IMistType definition, IReadOnlyList<IMistType> typeArguments, SyntaxNode node, IConstructedType? enclosing, IClosingScope? boundIn,
+        bool isQualifier)
+    {
+        var applied = this.reading.Projected(definition, typeArguments);
+        var mark = this.SiteAt(node, isQualifier);
+        this.Capture(applied, node, enclosing, boundIn, isQualifier);
+
+        if (TypeApplications.IsDeclared(applied.Definition) && (enclosing is not void || this.AnyResolved(applied.Arguments)))
+        {
+            this.types.Add(this.records.Application(applied.Definition, applied.Arguments, enclosing, node, boundIn, mark));
+        }
+
+        if (applied.Definition is ITypeAlias alias)
+        {
+            if (alias.TypeParameters.Count == 0 && !this.IsInAlias(boundIn))
+            {
+                _ = this.namedAliases.TryAdd(alias, node);
+            }
+
+            this.RecordArguments(alias.TypeParameters, applied.Arguments,
+                TypeApplications.Closing(alias.TypeParameters, applied.Arguments, enclosing, this.reading), node, boundIn, mark, void);
+        }
+        else if (applied.Definition is INewtype renamed)
+        {
+            this.Record(renamed.TypeParameters, applied.Arguments,
+                this.reading.ForParameters(renamed.TypeParameters, applied.Arguments), node, boundIn, mark, void);
+        }
+        else if (applied.Definition is IMemberType declared)
+        {
+            this.Record(declared.TypeParameters, applied.Arguments,
+                TypeApplications.Closing(declared.TypeParameters, applied.Arguments, enclosing, this.reading), node, boundIn, mark, void);
+        }
+    }
+
+    public void RecordMethod(
+        IMethod method, IReadOnlyList<IMistType> typeArguments, IClosingSubstitution closing, SyntaxNode node, IClosingScope? boundIn,
+        IConstructedType? adaptedStorage, IMistType? source)
+    {
+        if (adaptedStorage is IConstructedType adapted)
+        {
+            this.types.Add(this.records.Application(
+                adapted.Definition, adapted.TypeArguments, adapted.Enclosing, node, boundIn, new SiteMark(ClosingSite.Written, void)));
+        }
+
+        var substitution = this.reading.Extend(this.reading.BlockClosingOf(method), closing);
+        this.RecordMember(this.reading.ScopeOf(method), substitution, node, boundIn, adaptedStorage is not void);
+        this.Record(method.TypeParameters, typeArguments, substitution, node, boundIn, this.SiteAt(node, false),
+            this.FillingOf(method, source, substitution));
+    }
+
+    public void RecordStorageMember(LookupResult member, IClosingSubstitution substitution, SyntaxNode node, IClosingScope boundIn)
+    {
+        if (member is FieldResult stored)
+        {
+            this.RecordMember(this.reading.StorageScopeOf(stored.Declared), substitution, node, boundIn, false);
+        }
+        else if (member is PropertyResult property)
+        {
+            this.RecordMember(this.reading.StorageScopeOf(property.Declared), substitution, node, boundIn, false);
+        }
+        else if (member is IBlockStorage added)
+        {
+            this.RecordMember(this.reading.StorageScopeOf(added.StoredProperty), added.StorageClosing ?? substitution, node, boundIn, false);
+        }
+    }
+
+    public void RecordMember(
+        IClosingScope? owner, IClosingSubstitution substitution, SyntaxNode node, IClosingScope? boundIn, bool hasAdaptedStorage)
+    {
+        if (owner is IClosingScope member)
+        {
+            var closing = this.reading.Extend(this.LexicalClosing(member, boundIn), substitution);
+            foreach (var argument in this.reading.ArgumentsOf(closing))
+            {
+                if (!this.reading.IsError(argument))
+                {
+                    this.members.Add(this.records.Member(member, closing, node, boundIn, hasAdaptedStorage));
+                    return;
+                }
+            }
+        }
+    }
+
+    public void Absorb(ClosingLog attempted)
+    {
+        this.witnesses.Absorb(attempted.witnesses);
+        foreach (var site in attempted.sites)
+        {
+            this.sites[site.Key] = site.Value;
+        }
+
+        foreach (var named in attempted.namedAliases)
+        {
+            _ = this.namedAliases.TryAdd(named.Key, named.Value);
+        }
+
+        this.types.AddRange(attempted.types);
+        this.members.AddRange(attempted.members);
+        this.arguments.AddRange(attempted.arguments);
+        this.openArguments.AddRange(attempted.openArguments);
+    }
+
+    public IReadOnlyList<ConstructorWitness> Witnesses()
+    {
+        var joined = new WitnessTable();
+        foreach (var witness in this.witnesses.Witnesses())
+        {
+            joined.Join(witness);
+        }
+
+        foreach (var closing in this.types)
+        {
+            if (closing.Definition is ITypeAlias && (closing.Arguments.Count > 0 || closing.Enclosing is not void)
+                && TypeApplications.Target(closing, this.reading) is IMistType expanded)
+            {
+                this.JoinTarget(joined, expanded, closing.Node);
+            }
+        }
+
+        foreach (var named in this.namedAliases)
+        {
+            var alias = named.Key;
+            if (alias.AliasedType is IMistType aliased)
+            {
+                this.JoinTarget(joined, aliased, named.Value);
+            }
+        }
+
+        return joined.Witnesses();
+    }
+
+    private void JoinTarget(WitnessTable joined, IMistType expanded, SyntaxNode node)
+    {
+        var walk = new WitnessWalk(expanded, node, this.reading);
+        while (walk.Next() is ConstructorWitness witness)
+        {
+            joined.Join(witness);
+        }
+    }
+
+    private void Capture(TypeApplication applied, SyntaxNode node, IConstructedType? enclosing, IClosingScope? boundIn, bool isQualifier)
+    {
+        if (boundIn is IClosingScope scope && this.captures.ContainsKey(scope))
+        {
+            var capture = this.captures[scope];
+            capture.Add(this.records.Captured(this.reading.Construct(applied.Definition, applied.Arguments, enclosing),
+                !isQualifier && Object.ReferenceEquals(node, capture.Written)));
+        }
+    }
+
+    private bool IsInAlias(IClosingScope? boundIn)
+    {
+        return boundIn is IClosingScope scope && this.reading.OwnerOf(scope) is ITypeAlias;
+    }
+
+    private bool AnyResolved(IReadOnlyList<IMistType> typeArguments)
+    {
+        for (var i = 0; i < typeArguments.Count; i = i + 1)
+        {
+            if (!this.reading.IsError(typeArguments[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private SiteMark SiteAt(SyntaxNode node, bool isQualifier)
+    {
+        if (!isQualifier && this.sites.ContainsKey(node))
+        {
+            return this.sites[node];
+        }
+
+        return new SiteMark(ClosingSite.Written, void);
+    }
+
+    private ISlotFilling? FillingOf(IMethod method, IMistType? source, IClosingSubstitution substitution)
+    {
+        if (this.reading.HasBody(method) && this.reading.DeclaringTypeOf(method) is IAbstractType definition
+            && HasAppliedSlot(method) && this.reading.ConformerOf(source) is IMistType conformer)
+        {
+            if (definition.TypeParameters.Count == 0)
+            {
+                return this.records.Filling(definition, conformer);
+            }
+
+            var arguments = new List<IMistType>();
+            foreach (var parameter in definition.TypeParameters)
+            {
+                arguments.Add(this.reading.Apply(substitution, parameter));
+            }
+
+            return this.records.Filling(this.reading.Construct(definition, arguments, void), conformer);
+        }
+
+        return void;
+    }
+
+    private static bool HasAppliedSlot(IMethod method)
+    {
+        foreach (var parameter in method.TypeParameters)
+        {
+            foreach (var signature in ApplicationWitnesses.Parameterized(parameter))
+            {
+                foreach (var part in signature)
+                {
+                    if (SlotResolution.IsApplied(part))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // An unqualified call or a local function can forward outer parameters without a receiver expression.
+    private IClosingSubstitution LexicalClosing(IClosingScope owner, IClosingScope? boundIn)
+    {
+        var lexical = this.reading.ForReceiver(void);
+        var current = this.reading.OuterOf(owner);
+        while (current is IClosingScope scope)
+        {
+            var parameters = this.reading.DeclaredBy(scope);
+            if (parameters.Count > 0 && this.Contains(scope, boundIn))
+            {
+                lexical = this.reading.Extend(lexical, this.reading.Forwarding(parameters));
+            }
+
+            current = this.reading.OuterOf(scope);
+        }
+
+        return lexical;
+    }
+
+    private bool Contains(IClosingScope scope, IClosingScope? inner)
+    {
+        var current = inner;
+        while (current is IClosingScope written)
+        {
+            if (Object.ReferenceEquals(written, scope))
+            {
+                return true;
+            }
+
+            current = this.reading.OuterOf(written);
+        }
+
+        return false;
+    }
+
+    private void Record(
+        IReadOnlyList<ITypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, IClosingSubstitution closing, SyntaxNode node,
+        IClosingScope? boundIn, SiteMark mark, ISlotFilling? filling)
+    {
+        this.RecordArguments(parameters, typeArguments, closing, node, boundIn, mark, filling);
+        var supplied = new ApplicationWitnesses(parameters, typeArguments, closing, node, filling, this.reading);
+        while (supplied.Next() is ConstructorWitness witness)
+        {
+            this.witnesses.Record(witness);
+        }
+    }
+
+    private void RecordArguments(
+        IReadOnlyList<ITypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, IClosingSubstitution closing, SyntaxNode node,
+        IClosingScope? boundIn, SiteMark mark, ISlotFilling? filling)
+    {
+        for (var i = 0; i < parameters.Count && i < typeArguments.Count; i = i + 1)
+        {
+            var argument = typeArguments[i];
+            var recorded = this.records.Argument(parameters[i], argument, node, closing, boundIn, mark, filling);
+            if (argument is ITypeParameter)
+            {
+                this.openArguments.Add(recorded);
+            }
+            else
+            {
+                this.arguments.Add(recorded);
+            }
+        }
+    }
+}

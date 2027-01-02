@@ -62,7 +62,7 @@ Lists are bounded by the elements of one literal. Nothing lazy is materialized.
 ## Proof
 
 ArrayLiteralDecisionTests is Tier 1. It gives the helpers hand-built values and types and stub contracts, and checks
-assembly selection, retry, recovery, fitting, retyping, the lazy length probe and the callback order of Typed and Settle.
+assembly selection, the waiting walk, retry, recovery, fitting, retyping, the lazy length probe and the callback order of Typed and Settle.
 No scope resolver, interner, conversion or syntax rule runs there. ArrayLiteralSettlementTests is Tier 2. It runs the
 adapters with the real rules: waiting over parsed expressions, fitting and retyping through ArrayLiteralConversion, and
 retargeting, identity and failure recovery through ArrayArguments.Settle. ArrayLiteralOverloadTests,

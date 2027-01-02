@@ -142,15 +142,12 @@ internal static class ArrayLiteralTargeting
         if(facts.Elements(value) is IReadOnlyList<IFailureValue> elements && facts.LacksType(value))
         {
             var typed = new List<IFailureValue>();
-            var failed = false;
             for(var i = 0; i < elements.Count; i++)
             {
-                var element = Typed(elements[i], facts, builder);
-                failed = failed || facts.IsFailed(element);
-                typed.Add(element);
+                typed.Add(Typed(elements[i], facts, builder));
             }
 
-            if(!failed)
+            if(!ArrayLiteralTrials.HoldsFailure(typed, facts))
             {
                 builder.Report(value, typed);
             }

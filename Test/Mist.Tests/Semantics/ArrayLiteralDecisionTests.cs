@@ -1,25 +1,27 @@
 using System.Reflection;
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
+[Trait("Tier", "1")]
 public sealed class ArrayLiteralDecisionTests
 {
-    private readonly FlagsFragments f = new();
+    private static readonly ClassType Row = HandBuiltModel.Class("Row");
+    private static readonly ClassType Any = HandBuiltModel.Class("any");
+    private static readonly ClassType Small = HandBuiltModel.Class("Small");
+    private static readonly ClassType Wide = HandBuiltModel.Class("Wide");
+    private static readonly ClassType Lent = HandBuiltModel.Class("Lent");
 
-    private IMistType Wide => f.Built.Type("Int64");
+    private readonly List<string> events = [];
 
-    private ArrayLiteralFacts Facts => new(f.Built.Interner);
+    private string Events => string.Join(" ", events);
 
     [Fact]
-    [Trait("Tier", "1")]
     public void OnlyTheSelectedAssemblyProvidesTheDecisionsAndTheirContracts()
     {
         var target = typeof(ArrayLiteralDecisionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -37,257 +39,363 @@ public sealed class ArrayLiteralDecisionTests
     }
 
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("1", false)]
-    [InlineData("[]", false)]
-    [InlineData("[1]", false)]
-    [InlineData("[1, default]", true)]
-    [InlineData("(([new()]))", true)]
-    [InlineData("[[]]", true)]
-    [InlineData("[1, ([[default]])]", true)]
-    [InlineData("[x => 1]", true)]
-    [InlineData("[(int x) => 1]", false)]
-    [InlineData("[(x => 1)]", false)]
-    public void OnlyANonEmptyLiteralWithAnElementThatNeedsATargetWaits(string text, bool waits)
+    [InlineData("none", false, "a b c")]
+    [InlineData("a", true, "a")]
+    [InlineData("b", true, "a b")]
+    [InlineData("c", true, "a b c")]
+    public void ALiteralWaitsForItsFirstElementThatNeedsATarget(string waiting, bool waits, string asked)
     {
-        Assert.Equal(waits, ArrayArguments.AwaitsElementType(ParsedSyntax.Expression(text)));
+        var whole = ParsedSyntax.Expression("whole");
+        var literal = Assert.IsType<ArrayLiteralExpressionPrimaryNode>(ParsedSyntax.Primary("[a, b, c]"));
+        var elements = literal.GetElements();
+        var syntax = new Syntax(whole, literal, element => "abc"[elements.IndexOf(element)].ToString(), waiting, events);
+
+        Assert.Equal(waits, ArrayLiteralTrials.AwaitsElementType(whole, syntax));
+        Assert.Equal(asked, Events);
     }
 
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("[1]", "answered", "first")]
-    [InlineData("[1]", "ambiguous", "first")]
-    [InlineData("number", "unanswered", "first")]
-    [InlineData("[]", "unanswered", "first")]
-    [InlineData("[1] beside a failure", "unanswered", "first")]
-    [InlineData("[1]", "unanswered", "unanswered")]
-    [InlineData("[1]", "unanswered", "selected")]
-    [InlineData("[1]", "unanswered", "ambiguous")]
-    public void OnlyAnUnansweredCallWithASoundNonEmptyLiteralIsChosenAgain(string arguments, string first, string second)
+    [InlineData("literal", "answered", "first", "")]
+    [InlineData("literal", "ambiguous", "first", "")]
+    [InlineData("number", "unanswered", "first", "")]
+    [InlineData("empty", "unanswered", "first", "")]
+    [InlineData("literal beside a failure", "unanswered", "first", "failed?literal failed?bad")]
+    [InlineData("literal", "unanswered", "unanswered", "failed?literal retype")]
+    [InlineData("literal", "unanswered", "selected", "failed?literal retype")]
+    [InlineData("literal", "unanswered", "ambiguous", "failed?literal retype")]
+    public void OnlyAnUnansweredCallWithASoundNonEmptyLiteralIsChosenAgain(string arguments, string first, string second, string expected)
     {
-        IReadOnlyList<Expression> values = arguments switch
+        IReadOnlyList<Value> values = arguments switch
         {
-            "number" => [Number()],
-            "[]" => [Literal(f.Integer)],
-            "[1]" => [Literal(f.Integer, Number())],
-            _ => [Literal(f.Integer, Number()), new ErrorExpression(HandBuiltModel.Node())],
+            "number" => [Number("number")],
+            "empty" => [Literal("empty", Small)],
+            "literal" => [Literal("literal", Small, Number("a"))],
+            _ => [Literal("literal", Small, Number("a")), new Value("bad", Small) { Failed = true }, Number("after")],
         };
-        var again = new Call(values, second == "selected", second == "ambiguous");
-        var call = new Call(values, first == "answered", first == "ambiguous") { Again = again };
+        var again = new Call(values, second == "selected", second == "ambiguous", events);
+        var call = new Call(values, first == "answered", first == "ambiguous", events) { Again = again };
 
-        var chosen = ArrayLiteralTrials.Choose(call, Facts);
+        var chosen = ArrayLiteralTrials.Choose(call, new Facts(events));
 
-        Assert.Equal(second == "first" ? 0 : 1, call.Retypings);
+        Assert.Equal(expected, Events);
         Assert.Same(second is "selected" or "ambiguous" ? again : call, chosen);
     }
 
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData(true, false, 0, "Keep", 0)]
-    [InlineData(false, false, 0, "Type", 0)]
-    [InlineData(false, true, 0, "Type", 0)]
-    [InlineData(false, false, 1, "Bind", 1)]
-    [InlineData(false, true, 1, "Keep", 0)]
-    [InlineData(false, false, 2, "Keep", 1)]
+    [InlineData(true, false, 0, "Keep", "")]
+    [InlineData(false, false, 0, "Type", "")]
+    [InlineData(false, true, 0, "Type", "")]
+    [InlineData(false, false, 1, "Bind", "awaits?1")]
+    [InlineData(false, true, 1, "Keep", "")]
+    [InlineData(false, false, 2, "Keep", "awaits?2")]
     public void ARefusedCallSettlesItsLiteralsAndAnUnansweredOneItsWaitingLiterals(
-        bool selected, bool ambiguous, int argument, string expected, int probes)
+        bool selected, bool ambiguous, int argument, string expected, string asked)
     {
-        var call = new Call([Literal(f.Integer, Number()), new UnboundContextualExpression(ParsedSyntax.Expression("[default]")), Number()], selected, ambiguous)
-        {
-            Waiting = 1,
-        };
+        var call = new Call([Literal("literal", Small, Number("a")), Number("waiting"), Number("number")], selected, ambiguous, events) { Waiting = 1 };
 
-        Assert.Equal(expected, ArrayLiteralTrials.Recovery(call, argument, Facts).ToString());
-        Assert.Equal(probes, call.Probes);
+        Assert.Equal(expected, ArrayLiteralTrials.Recovery(call, argument, new Facts(events)).ToString());
+        Assert.Equal(asked, Events);
     }
 
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("its own type", false, false)]
-    [InlineData("its own type", true, true)]
-    [InlineData("no common type", false, true)]
-    [InlineData("no common type", true, true)]
-    [InlineData("a number", true, false)]
+    [InlineData("typed", false, false)]
+    [InlineData("typed", true, true)]
+    [InlineData("mixed", false, true)]
+    [InlineData("mixed", true, true)]
+    [InlineData("number", true, false)]
     public void AFirstReadingTakesElementsOnlyFromALiteralWithoutAType(string form, bool retypes, bool takes)
     {
-        Expression argument = form switch
+        var argument = form switch
         {
-            "a number" => Number(),
-            "no common type" => Mixed(Number(), Read(Wide)),
-            _ => Literal(f.Integer, Number()),
+            "number" => Number("number"),
+            "mixed" => Mixed("mixed", Number("a")),
+            _ => Literal("typed", Small, Number("a")),
         };
 
-        Assert.Equal(takes, ArrayLiteralTargeting.Takes(argument, f.Array(Wide), retypes, Facts));
+        Assert.Equal(takes, ArrayLiteralTargeting.Takes(argument, Array(Wide, Any), retypes, new Facts(events)));
+        Assert.Equal(takes ? "convert:Row<Wide, 1>:Row<Wide, any> fit:a:Wide" : "", Events);
     }
 
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData(false, false, 0)]
-    [InlineData(true, false, 1)]
-    [InlineData(true, true, 0)]
-    public void ALengthIsProbedOnlyInTheSecondReadingOfElementsThatDoNotFit(bool retypes, bool fits, int probes)
+    [InlineData(false, false, "")]
+    [InlineData(true, false, "convert:Row<Wide, 1>:Row<Wide, any> fit:a:Wide length")]
+    [InlineData(true, true, "convert:Row<Wide, 1>:Row<Wide, any> fit:a:Wide")]
+    public void ALengthIsProbedOnlyInTheSecondReadingOfElementsThatDoNotFit(bool retypes, bool fits, string expected)
     {
-        var asked = 0;
+        var facts = new Facts(events) { Refused = fits ? "" : "fit:a:Wide" };
 
-        var whole = ArrayLiteralTargeting.TakesWhole(Literal(f.Integer, Number()), f.Array(fits ? Wide : f.Text), retypes, () => ++asked > 0, Facts);
+        var whole = ArrayLiteralTargeting.TakesWhole(Literal("literal", Small, Number("a")), Array(Wide, Any), retypes, erasesLength, facts);
 
         Assert.Equal(retypes, whole);
-        Assert.Equal(probes, asked);
+        Assert.Equal(expected, Events);
+
+        bool erasesLength()
+        {
+            events.Add("length");
+            return true;
+        }
     }
 
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("wider", true)]
-    [InlineData("its length", true)]
-    [InlineData("another length", false)]
-    [InlineData("text", false)]
-    [InlineData("failed", false)]
-    [InlineData("no array", false)]
-    [InlineData("optional", true)]
-    [InlineData("borrowed", true)]
-    [InlineData("nested", false)]
-    public void ALiteralFitsWhereTheClosedArrayAndEveryElementDo(string form, bool fits)
+    [InlineData("not an array", "", false, "")]
+    [InlineData("failed slot", "", false, "")]
+    [InlineData("wide", "", true, "convert:Row<Wide, 2>:Row<Wide, any> fit:a:Wide fit:b:Wide")]
+    [InlineData("wide", "convert:Row<Wide, 2>:Row<Wide, any>", false, "convert:Row<Wide, 2>:Row<Wide, any>")]
+    [InlineData("wide", "fit:a:Wide", false, "convert:Row<Wide, 2>:Row<Wide, any> fit:a:Wide")]
+    [InlineData("lent", "", true, "convert:Row<Lent, 2>:Row<Lent, any> fit:a:Small fit:b:Small")]
+    public void TheClosedArrayConvertsBeforeEachElementFitsItsEntry(string form, string refused, bool fits, string expected)
     {
-        var target = form switch
+        IMistType target = form switch
         {
-            "its length" => Sized(Wide, 1),
-            "another length" => Sized(Wide, 2),
-            "text" => f.Array(f.Text),
-            "failed" => f.Array(ErrorType.Instance),
-            "no array" => Wide,
-            "optional" => f.Array(f.Optional(Wide)),
-            "borrowed" => f.Array(QualifiedType.Create(f.Integer, OwnershipKind.Borrowed)),
-            "nested" => f.Array(f.Array(Wide)),
-            _ => f.Array(Wide),
+            "not an array" => Wide,
+            "failed slot" => Array(ErrorType.Instance, Any),
+            "lent" => Array(Lent, Any),
+            _ => Array(Wide, Any),
         };
 
-        Assert.Equal(fits, ArrayLiteralConversion.Fits(Literal(f.Integer, Number()), target, f.Built.Interner));
+        Assert.Equal(fits, ArrayLiteralTargeting.Fits(Literal("pair", Small, Number("a"), Number("b")), target, new Facts(events) { Refused = refused }));
+        Assert.Equal(expected, Events);
     }
 
     [Theory]
-    [Trait("Tier", "1")]
-    [InlineData("its own type", false)]
-    [InlineData("wider", true)]
-    [InlineData("nested of its own type", false)]
-    [InlineData("nested of a known length", true)]
-    [InlineData("no common type", true)]
+    [InlineData(false, "", "convert:Row<Small, 1>:Row<Wide, any>")]
+    [InlineData(false, "convert:Row<Small, 1>:Row<Wide, any>",
+        "convert:Row<Small, 1>:Row<Wide, any> convert:Row<Wide, 1>:Row<Wide, any> fit:a:Wide")]
+    [InlineData(true, "", "convert:Row<Wide, 1>:Row<Wide, any> fit:a:Wide")]
+    public void ANestedLiteralConvertsAsTypedOrFitsInTurn(bool mixed, string refused, string expected)
+    {
+        var inner = mixed ? Mixed("inner", Number("a")) : Literal("inner", Small, Number("a"));
+        var outer = Literal("outer", inner.Type, inner);
+
+        Assert.True(ArrayLiteralTargeting.Fits(outer, Array(Array(Wide, Any), Any), new Facts(events) { Refused = refused }));
+        Assert.Equal($"convert:Row<Row<Wide, any>, 1>:Row<Row<Wide, any>, any> {expected}", Events);
+    }
+
+    [Theory]
+    [InlineData("mixed", true)]
+    [InlineData("refused", true)]
+    [InlineData("converting", false)]
+    [InlineData("nested of the slot's type", false)]
+    [InlineData("nested of another type", true)]
+    [InlineData("nested beside a number", false)]
     public void ALiteralIsRetypedOnlyWhereItsOwnTypeDoesNotServe(string form, bool needed)
     {
-        var inner = f.Array(f.Integer);
+        var slot = Array(Small, Any);
+        var inner = Literal("inner", Small, Number("a"));
         var (literal, target) = form switch
         {
-            "wider" => (Literal(f.Integer, Number()), f.Array(Wide)),
-            "nested of its own type" => (Literal(inner, Literal(f.Integer, Number())), f.Array(inner)),
-            "nested of a known length" => (Literal(Sized(f.Integer, 1), Literal(f.Integer, Number())), f.Array(inner)),
-            "no common type" => (Mixed(Number(), Read(f.Text)), f.Array(ErrorType.Instance)),
-            _ => (Literal(f.Integer, Number()), f.Array(f.Integer)),
+            "mixed" => (Mixed("literal", Number("a")), Array(Wide, Any)),
+            "nested of the slot's type" => (Literal("literal", slot, inner), Array(slot, Any)),
+            "nested of another type" => (Literal("literal", inner.Type, inner), Array(slot, Any)),
+            "nested beside a number" => (Literal("literal", inner.Type, inner, Number("b")), Array(slot, Any)),
+            _ => (Literal("literal", Small, Number("a")), Array(Wide, Any)),
         };
+        var facts = new Facts(events) { Refused = form == "refused" ? "convert:Row<Small, 1>:Row<Wide, any>" : "" };
 
-        Assert.Equal(needed, ArrayLiteralConversion.IsNeeded(literal, target, f.Built.Interner));
+        Assert.Equal(needed, ArrayLiteralTargeting.IsNeeded(literal, target, facts));
+        Assert.Equal(form == "mixed" ? 0 : 1, events.Count);
+    }
+
+    [Theory]
+    [InlineData(false, "failed?x report:inner fail:inner failed?first failed?inner fail:outer")]
+    [InlineData(true, "failed?x report:inner fail:inner failed?first fail:outer")]
+    public void EveryChildIsRecoveredBeforeTheParentAsksWhetherOneFailed(bool firstFailed, string expected)
+    {
+        var first = new Value("first", Small) { Failed = firstFailed };
+        var typed = Literal("typed", Small, Number("y"));
+        var outer = Mixed("outer", first, Mixed("inner", Number("x")), typed);
+
+        var failed = Assert.IsType<Value>(ArrayLiteralTargeting.Typed(outer, new Facts(events), new Builder(events)));
+
+        Assert.Equal(expected, Events);
+        Assert.True(failed.Failed);
+        Assert.Equal(3, failed.Children.Count);
+        Assert.Same(first, failed.Children[0]);
+        Assert.Equal("inner", Assert.IsType<Value>(failed.Children[1]).Name);
+        Assert.Same(typed, failed.Children[2]);
+    }
+
+    [Theory]
+    [InlineData("no target", "")]
+    [InlineData("serves", "convert:Row<Small, 1>:Row<Wide, any>")]
+    [InlineData("does not fit", "convert:Row<Small, 1>:Row<Wide, any> convert:Row<Wide, 1>:Row<Wide, any> fit:a:Wide")]
+    public void ATypedLiteralThatIsNotRetypedIsReturnedItself(string form, string expected)
+    {
+        var literal = Literal("literal", Small, Number("a"));
+        var facts = new Facts(events) { Refused = form == "does not fit" ? "convert:Row<Small, 1>:Row<Wide, any> fit:a:Wide" : "" };
+
+        Assert.Same(literal, ArrayLiteralTargeting.Settle(literal, form == "no target" ? null : Array(Wide, Any), facts, new Builder(events)));
+        Assert.Equal(expected, Events);
     }
 
     [Fact]
-    [Trait("Tier", "2")]
-    public void RetargetingEntersEveryLevelAndKeepsTheLengthAndTheAnchors()
+    public void RetargetingBuildsEveryElementBeforeItsArrayAndKeepsTheRestOfTheType()
     {
-        var box = HandBuiltModel.Class("Box");
-        _ = HandBuiltModel.Conversion(box, f.Integer, box);
-        var number = Read(f.Integer);
-        var inner = Literal(f.Integer, number);
-        var literal = Literal(f.Array(f.Integer), inner, Literal(f.Integer));
+        var outer = Mixed("outer", Mixed("inner", Number("a")), Mixed("empty"));
+        var builder = new Builder(events);
 
-        var settled = Assert.IsType<ArrayLiteralExpression>(Settle(literal, f.Array(f.Array(box))));
+        _ = ArrayLiteralTargeting.Settle(outer, Array(Array(Wide, Any), Any), new Facts([]), builder);
 
-        Assert.True(settled.IsTargetTyped);
-        Assert.Same(literal.Node, settled.Node);
-        Assert.Same(f.Array(box), settled.ElementType);
-        Assert.Same(Sized(f.Array(box), 2), settled.Type);
-        var nested = Assert.IsType<ArrayLiteralExpression>(settled.Elements[0]);
-        Assert.Same(inner.Node, nested.Node);
-        Assert.Same(Sized(box, 1), nested.Type);
-        Assert.Same(number, Assert.IsType<ImplicitConversionExpression>(Assert.Single(nested.Elements)).Operand);
-        Assert.Same(Sized(box, 0), settled.Elements[1].Type);
-        Assert.Empty(f.Errors);
+        Assert.Equal(
+            "enter:a:Wide retarget:inner:Wide:Row<Wide, 1> retarget:empty:Wide:Row<Wide, 0> "
+            + "retarget:outer:Row<Wide, any>:Row<Row<Wide, any>, 2>", Events);
     }
 
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData("no target")]
-    [InlineData("its own type")]
-    [InlineData("a type it does not fit")]
-    public void ATypedLiteralThatIsNotRetypedStaysTheSameNode(string form)
+    private static ConstructedType Array(IMistType element, IMistType length)
     {
-        var literal = Literal(f.Integer, Number());
-        var target = form switch
-        {
-            "no target" => null,
-            "its own type" => f.Array(f.Integer),
-            _ => f.Array(f.Text),
-        };
-
-        Assert.Same(literal, Settle(literal, target));
-        Assert.Empty(f.Errors);
+        return new ConstructedType(Row, [element, length]);
     }
 
-    [Theory]
-    [Trait("Tier", "2")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ALiteralWithoutATypeIsReportedOnceWhereItsOwnElementsDisagree(bool nested)
+    private static Value Number(string name)
     {
-        var mixed = Mixed(Number(), Read(f.Text));
-        var beside = Literal(f.Integer, Number());
-        var literal = nested ? Mixed(mixed, beside) : mixed;
+        return new Value(name, Small);
+    }
 
-        var failed = Assert.IsType<ErrorExpression>(Settle(literal, nested ? f.Array(f.Array(f.Integer)) : f.Array(f.Integer)));
+    private static Value Literal(string name, IMistType element, params Value[] elements)
+    {
+        return new Value(name, Array(element, HandBuiltModel.Class($"{elements.Length}"))) { Elements = elements };
+    }
 
-        Assert.Equal(["MIST0376"], f.Errors);
-        Assert.Same(literal.Node, failed.Node);
-        if(nested)
+    private static Value Mixed(string name, params Value[] elements)
+    {
+        return new Value(name, Literal(name, ErrorType.Instance, elements).Type) { Elements = elements, LacksType = true };
+    }
+
+    private sealed class Value(string name, IMistType type) : IFailureValue
+    {
+        public string Name { get; } = name;
+
+        public IMistType Type { get; } = type;
+
+        public IReadOnlyList<Value>? Elements { get; init; }
+
+        public IReadOnlyList<IFailureValue> Children { get; init; } = [];
+
+        public bool LacksType { get; init; }
+
+        public bool Failed { get; init; }
+    }
+
+    private sealed class Facts(List<string> events) : IArrayLiteralFacts
+    {
+        public string Refused { get; init; } = "";
+
+        public IReadOnlyList<IFailureValue>? Elements(IFailureValue value)
         {
-            Assert.Equal(mixed.Elements, Assert.IsType<ErrorExpression>(failed.Children[0]).Children);
-            Assert.Same(beside, failed.Children[1]);
+            return ((Value)value).Elements;
         }
-        else
+
+        public IConstructedType Array(IFailureValue literal)
         {
-            Assert.Equal(mixed.Elements, failed.Children);
+            return (ConstructedType)literal.Type;
+        }
+
+        public IMistType ElementType(IFailureValue literal)
+        {
+            return ((ConstructedType)literal.Type).TypeArguments[0];
+        }
+
+        public bool LacksType(IFailureValue literal)
+        {
+            return ((Value)literal).LacksType;
+        }
+
+        public bool IsFailed(IFailureValue value)
+        {
+            events.Add($"failed?{((Value)value).Name}");
+            return ((Value)value).Failed;
+        }
+
+        public bool IsFailedType(IMistType entity)
+        {
+            return ReferenceEquals(entity, ErrorType.Instance);
+        }
+
+        public IMistType? Slot(IMistType target)
+        {
+            return (target as ConstructedType)?.TypeArguments[0];
+        }
+
+        public IMistType Entry(IMistType slot, IFailureValue element)
+        {
+            return ReferenceEquals(slot, Lent) ? Small : slot;
+        }
+
+        public IMistType Close(IConstructedType array, IReadOnlyList<IMistType> arguments)
+        {
+            return new ConstructedType(array.Definition, arguments);
+        }
+
+        public bool Converts(IMistType source, IMistType target)
+        {
+            return Answer($"convert:{source.Name}:{target.Name}");
+        }
+
+        public bool Same(IMistType left, IMistType right)
+        {
+            return ReferenceEquals(left, right);
+        }
+
+        public bool FitsElement(IFailureValue element, IMistType entry)
+        {
+            return Answer($"fit:{((Value)element).Name}:{entry.Name}");
+        }
+
+        private bool Answer(string question)
+        {
+            events.Add(question);
+            return !Refused.Contains(question, StringComparison.Ordinal);
         }
     }
 
-    private Expression Settle(ArrayLiteralExpression literal, IMistType? target)
+    private sealed class Builder(List<string> events) : IArrayLiteralBuilder
     {
-        return ArrayArguments.Settle(literal, target, f.Fragments.Binding, f.Fragments.Builder);
-    }
-
-    private LiteralExpression Number()
-    {
-        return HandBuiltModel.Literal(f.Integer, 1);
-    }
-
-    private static LocalReferenceExpression Read(IMistType type)
-    {
-        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("read", type));
-    }
-
-    private ArrayLiteralExpression Literal(IMistType element, params Expression[] elements)
-    {
-        return new ArrayLiteralExpression(HandBuiltModel.Node(), element, elements, Sized(element, elements.Length));
-    }
-
-    private ArrayLiteralExpression Mixed(params Expression[] elements)
-    {
-        return new ArrayLiteralExpression(HandBuiltModel.Node(), ErrorType.Instance, elements, Sized(ErrorType.Instance, elements.Length))
+        public IFailureValue Retarget(IFailureValue literal, IMistType slot, IReadOnlyList<IFailureValue> elements, IMistType array)
         {
-            HasNoCommonType = true,
-        };
+            events.Add($"retarget:{((Value)literal).Name}:{slot.Name}:{array.Name}");
+            return new Value(((Value)literal).Name, array) { Children = elements };
+        }
+
+        public IFailureValue Convert(IFailureValue element, IMistType entry)
+        {
+            events.Add($"enter:{((Value)element).Name}:{entry.Name}");
+            return element;
+        }
+
+        public void Report(IFailureValue literal, IReadOnlyList<IFailureValue> elements)
+        {
+            events.Add($"report:{((Value)literal).Name}");
+        }
+
+        public IFailureValue Fail(IFailureValue literal, IReadOnlyList<IFailureValue> elements)
+        {
+            events.Add($"fail:{((Value)literal).Name}");
+            return new Value(((Value)literal).Name, ErrorType.Instance) { Children = elements, Failed = true };
+        }
     }
 
-    private IMistType Sized(IMistType element, int length)
+    private sealed class Syntax(
+        ExpressionNode whole, ArrayLiteralExpressionPrimaryNode literal, Func<ExpressionNode, string> name, string waiting,
+        List<string> events) : IArrayLiteralSyntax
     {
-        return f.Fragments.Builder.Resolver.ConstructArray(element, length);
+        public ArrayLiteralExpressionPrimaryNode? Literal(ExpressionNode expression)
+        {
+            return ReferenceEquals(expression, whole) ? literal : null;
+        }
+
+        public bool NeedsTarget(ExpressionNode expression)
+        {
+            events.Add(name(expression));
+            return name(expression) == waiting;
+        }
+
+        public bool NeedsParameterTypes(LambdaExpressionNode lambda)
+        {
+            return false;
+        }
     }
 
-    private sealed class Call(IReadOnlyList<Expression> arguments, bool selected, bool ambiguous) : IArrayLiteralCall
+    private sealed class Call(IReadOnlyList<Value> arguments, bool selected, bool ambiguous, List<string> events) : IArrayLiteralCall
     {
         public bool Selected => selected;
 
@@ -299,19 +407,15 @@ public sealed class ArrayLiteralDecisionTests
 
         public int Waiting { get; init; } = -1;
 
-        public int Retypings { get; private set; }
-
-        public int Probes { get; private set; }
-
         public bool AwaitsElements(int argument)
         {
-            Probes++;
+            events.Add($"awaits?{argument}");
             return argument == Waiting;
         }
 
         public IArrayLiteralCall Retyped()
         {
-            Retypings++;
+            events.Add("retype");
             return Again!;
         }
     }

@@ -117,7 +117,7 @@ internal static class ArrayLiteralTrials
         return false;
     }
 
-    private static bool HoldsFailure(IReadOnlyList<IFailureValue> arguments, IArrayLiteralFacts facts)
+    public static bool HoldsFailure(IReadOnlyList<IFailureValue> arguments, IArrayLiteralFacts facts)
     {
         for(var i = 0; i < arguments.Count; i++)
         {

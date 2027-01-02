@@ -1,0 +1,242 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Members;
+
+public sealed class WrittenModifiers
+{
+    private readonly SyntaxNode node;
+    private readonly bool isAbsent;
+    private Accessibility access;
+    private int accessCount;
+    private int disciplineCount;
+    private bool isReadonly;
+    private bool isPure;
+    private bool isLocal;
+
+    public bool IsSealed { get; private set; }
+    public bool IsStatic { get; private set; }
+    public bool IsStampable { get; private set; }
+    public bool IsAsync { get; private set; }
+    public bool IsIntrinsic { get; private set; }
+    public bool IsOwned { get; private set; }
+    public bool IsRef { get; private set; }
+    public SubstructuralDiscipline Discipline { get; private set; }
+
+    public WrittenModifiers(SyntaxNode node, ImmutableArray<ModifierNode> modifiers)
+    {
+        this.node = node;
+        this.isAbsent = modifiers.IsDefault;
+        this.access = Accessibility.Public;
+        this.Discipline = SubstructuralDiscipline.None;
+        if (modifiers.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        foreach (var modifier in modifiers)
+        {
+            if (!this.ReadAccess(modifier) && !this.ReadDiscipline(modifier))
+            {
+                this.ReadFlag(modifier);
+            }
+        }
+    }
+
+    public ModifierJudgment Declared(IMistType? declaringType)
+    {
+        var findings = new List<ModifierFinding>();
+        if (!this.isAbsent)
+        {
+            if (this.disciplineCount > 1)
+            {
+                findings.Add(new ModifierFinding(ModifierRefusal.ConflictingDisciplines));
+            }
+
+            if (this.IsStampable && (this.IsRef || !DeclaresStruct(this.node)))
+            {
+                findings.Add(new ModifierFinding(ModifierRefusal.StampableOffStruct));
+            }
+
+            this.JudgePurity(findings);
+        }
+
+        return new ModifierJudgment(
+            this.AccessibilityIn(declaringType), this.isReadonly || this.isPure, this.isPure, this.isLocal, false, findings);
+    }
+
+    public ModifierJudgment Inherited(IGenericDeclaration host)
+    {
+        var returnsReadonlyRef = this.node is MethodDeclarationNode && this.IsRef && this.isReadonly && this.QualifiesReturn(host);
+        var endsReadonly = (this.isReadonly || this.isPure) && !returnsReadonlyRef;
+        if (host is IMemberType owner)
+        {
+            return this.InheritedFrom(owner, endsReadonly, returnsReadonlyRef);
+        }
+
+        return new ModifierJudgment(
+            this.AccessibilityIn(void), endsReadonly, this.isPure, this.isLocal, returnsReadonlyRef, new List<ModifierFinding>());
+    }
+
+    private ModifierJudgment InheritedFrom(IMemberType owner, bool endsReadonly, bool returnsReadonlyRef)
+    {
+        var findings = new List<ModifierFinding>();
+        if (owner.Modifiers.IsPure && this.node is not FieldDeclarationNode)
+        {
+            if (this.isLocal && !this.isPure)
+            {
+                findings.Add(new ModifierFinding(ModifierRefusal.PureAndLocal));
+            }
+            else if (!this.isPure && !returnsReadonlyRef && this.isReadonly)
+            {
+                findings.Add(new ModifierFinding(ModifierRefusal.ReadonlyImpliedByPure));
+            }
+
+            return new ModifierJudgment(this.AccessibilityIn(owner), true, true, this.isLocal, returnsReadonlyRef, findings);
+        }
+
+        var endsLocal = this.isLocal || (owner.Modifiers.IsLocal && !this.IsStatic && !this.isPure && InheritsLocal(this.node));
+        return new ModifierJudgment(
+            this.AccessibilityIn(owner), endsReadonly || owner.Modifiers.IsReadonly, this.isPure, endsLocal, returnsReadonlyRef, findings);
+    }
+
+    private bool ReadAccess(ModifierNode modifier)
+    {
+        if (modifier is PublicModifierModifierNode) { this.access = Accessibility.Public; }
+        else if (modifier is PrivateModifierModifierNode) { this.access = Accessibility.Private; }
+        else if (modifier is ProtectedModifierModifierNode) { this.access = Accessibility.Protected; }
+        else if (modifier is InternalModifierModifierNode) { this.access = Accessibility.Internal; }
+        else { return false; }
+
+        this.accessCount = this.accessCount + 1;
+        return true;
+    }
+
+    private bool ReadDiscipline(ModifierNode modifier)
+    {
+        if (modifier is AffineModifierModifierNode) { this.Discipline = SubstructuralDiscipline.Affine; }
+        else if (modifier is LinearModifierModifierNode) { this.Discipline = SubstructuralDiscipline.Linear; }
+        else if (modifier is RelevantModifierModifierNode) { this.Discipline = SubstructuralDiscipline.Relevant; }
+        else { return false; }
+
+        this.disciplineCount = this.disciplineCount + 1;
+        return true;
+    }
+
+    private void ReadFlag(ModifierNode modifier)
+    {
+        if (modifier is SealedModifierModifierNode) { this.IsSealed = true; }
+        else if (modifier is StaticModifierModifierNode) { this.IsStatic = true; }
+        else if (modifier is ReadonlyModifierModifierNode) { this.isReadonly = true; }
+        else if (modifier is PureModifierModifierNode) { this.isPure = true; }
+        else if (modifier is LocalModifierModifierNode) { this.isLocal = true; }
+        else if (modifier is StampableModifierModifierNode) { this.IsStampable = true; }
+        else if (modifier is AsyncModifierModifierNode) { this.IsAsync = true; }
+        else if (modifier is IntrinsicModifierModifierNode) { this.IsIntrinsic = true; }
+        else if (modifier is OwnedModifierModifierNode) { this.IsOwned = true; }
+        else if (modifier is RefModifierModifierNode) { this.IsRef = true; }
+    }
+
+    private void JudgePurity(List<ModifierFinding> findings)
+    {
+        if (this.isPure && this.isLocal)
+        {
+            findings.Add(new ModifierFinding(ModifierRefusal.PureAndLocal));
+        }
+
+        if (this.isPure && this.isReadonly)
+        {
+            findings.Add(new ModifierFinding(ModifierRefusal.ReadonlyImpliedByPure));
+        }
+
+        if (this.isPure && Misplaced(this.node, false) is string purePlace)
+        {
+            findings.Add(new ModifierFinding(ModifierRefusal.MisplacedPurity, "pure", purePlace, AliasHint(this.node)));
+        }
+
+        if (!this.isLocal)
+        {
+            return;
+        }
+
+        if (Misplaced(this.node, true) is string localPlace)
+        {
+            findings.Add(new ModifierFinding(ModifierRefusal.MisplacedPurity, "local", localPlace, ""));
+        }
+        else if (this.IsStatic || this.node is ConstructorDeclarationNode)
+        {
+            findings.Add(new ModifierFinding(ModifierRefusal.LocalWithoutInstance));
+        }
+    }
+
+    private bool QualifiesReturn(IGenericDeclaration host)
+    {
+        return host is IClassType || host is IExtensionBlock || (host is IStructType && this.IsStatic);
+    }
+
+    /// A constructor defaults to public where every other member of a class or struct is private, a departure from C#.
+    /// Several access modifiers answer Public, and no rule here refuses them.
+    private Accessibility AccessibilityIn(IMistType? declaringType)
+    {
+        if (this.accessCount == 1) { return this.access; }
+        if (this.accessCount > 1 || this.node is ConstructorDeclarationNode) { return Accessibility.Public; }
+        if (declaringType is void) { return Accessibility.Internal; }
+        if (declaringType is IAbstractType || declaringType is IEnumType) { return Accessibility.Public; }
+        return Accessibility.Private;
+    }
+
+    private static bool DeclaresStruct(SyntaxNode node)
+    {
+        return node is TypeBodyDeclarationNode body && body.Keyword is StructKeywordTypeKeywordNode;
+    }
+
+    private static bool InheritsLocal(SyntaxNode node)
+    {
+        return node is MethodDeclarationNode
+            || node is BlockPropertyPropertyDeclarationNode
+            || node is ExpressionBodiedPropertyPropertyDeclarationNode
+            || node is IndexerDeclarationNode;
+    }
+
+    private static string? Misplaced(SyntaxNode node, bool isLocal)
+    {
+        if (node is TypeBodyDeclarationNode || node is ConstructorDeclarationNode || node is LocalFunctionDeclarationNode || InheritsLocal(node))
+        {
+            return void;
+        }
+
+        if (node is OperatorDeclarationNode)
+        {
+            if (isLocal) { return "an operator"; }
+            return void;
+        }
+
+        if (node is CastOperatorDeclarationNode)
+        {
+            if (isLocal) { return "a cast operator"; }
+            return void;
+        }
+
+        if (node is FieldDeclarationNode) { return "a field"; }
+        if (node is TypeAliasDeclarationNode) { return "a type alias"; }
+        if (node is NewtypeDeclarationNode) { return "a newtype"; }
+        if (node is EnumDeclarationNode) { return "an enum"; }
+        if (node is AssociatedTypeSlotDeclarationNode) { return "an associated type"; }
+        return "this declaration";
+    }
+
+    private static string AliasHint(SyntaxNode node)
+    {
+        if (node is FieldDeclarationNode || node is TypeAliasDeclarationNode)
+        {
+            return " A pure function type is written after the type's name, 'type Step = pure func<int, int>;', and a field names the alias.";
+        }
+
+        return "";
+    }
+}

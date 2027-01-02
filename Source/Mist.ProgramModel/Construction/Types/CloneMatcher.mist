@@ -1,0 +1,376 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Types;
+
+public abstract ICloneFacts
+{
+    object? Parent(object scope);
+    bool IsCloneScope(object scope);
+    IMistType Source(object scope);
+    IMistType? Target(object scope);
+    IReadOnlyList<IMistType>? Pattern(object scope);
+    IReadOnlyList<IMistType> Parameters(IMistType clone);
+    bool IsParameter(IMistType entity);
+    IConstructedType? Construction(IMistType entity);
+    IUnionType? Union(IMistType entity);
+    INamedTupleType? Named(IMistType entity);
+    ITupleType? Tuple(IMistType entity);
+    IFunctionType? Signature(IMistType entity);
+    IReadOnlyList<IMistType>? PackElements(IMistType entity);
+    IMistType Domain(IMistType pack);
+    IMistType Construct(object interner, IMistType definition, IReadOnlyList<IMistType> arguments, IMistType? enclosing);
+    IMistType MakeUnion(object interner, IReadOnlyList<IMistType> parts);
+    IMistType NameTuple(IMistType underlying, INamedTupleType original);
+    IMistType MakeTuple(object interner, IReadOnlyList<IMistType> elements);
+    IMistType MakeFunction(object interner, IReadOnlyList<IMistType> inputs, IMistType result, bool isPure);
+    IMistType Lift(object interner, IMistType domain, IReadOnlyList<IMistType> elements);
+}
+
+internal readonly struct CloneBinding
+{
+    public IMistType? Argument { get; }
+    public bool IsRepeated { get; }
+
+    public CloneBinding(IMistType? argument, bool repeated)
+    {
+        this.Argument = argument;
+        this.IsRepeated = repeated;
+    }
+
+    public CloneBinding Repeated()
+    {
+        return new CloneBinding(this.Argument, true);
+    }
+}
+
+public sealed class CloneMatcher
+{
+    private readonly ICloneFacts facts;
+    private readonly func<IMistType, IMistType, bool> same;
+
+    public CloneMatcher(ICloneFacts facts)
+    {
+        this.facts = facts;
+        this.same = this.Same;
+    }
+
+    public IMistType? Rename(object scope, IMistType definition, IReadOnlyList<IMistType> arguments, object interner)
+    {
+        object? reached = scope;
+        while (reached is not void)
+        {
+            if (this.facts.IsCloneScope(reached))
+            {
+                if (this.facts.Target(reached) is IMistType clone && this.facts.Pattern(reached) is IReadOnlyList<IMistType> pattern
+                    && Object.ReferenceEquals(this.facts.Source(reached), definition))
+                {
+                    return this.Match(clone, pattern, arguments, interner);
+                }
+
+                return void;
+            }
+
+            reached = this.facts.Parent(reached);
+        }
+
+        return void;
+    }
+
+    private IMistType? Match(IMistType clone, IReadOnlyList<IMistType> pattern, IReadOnlyList<IMistType> arguments, object interner)
+    {
+        if (pattern.Count != arguments.Count)
+        {
+            return void;
+        }
+
+        var parameters = this.facts.Parameters(clone);
+        var bindings = new List<CloneBinding>(parameters.Count);
+        for (var i = 0; i < parameters.Count; i = i + 1)
+        {
+            bindings.Add(new CloneBinding(void, false));
+        }
+
+        if (!this.AllMatch(pattern, arguments, parameters, bindings))
+        {
+            return void;
+        }
+
+        if (parameters.Count == 0)
+        {
+            return clone;
+        }
+
+        var closing = new List<IMistType>(parameters.Count);
+        for (var i = 0; i < parameters.Count; i = i + 1)
+        {
+            var binding = bindings[i];
+            if (binding.Argument is IMistType argument)
+            {
+                if (binding.IsRepeated)
+                {
+                    closing.Add(this.Normalize(argument, interner));
+                }
+                else
+                {
+                    closing.Add(argument);
+                }
+            }
+            else
+            {
+                closing.Add(parameters[i]);
+            }
+        }
+
+        return this.facts.Construct(interner, clone, closing, void);
+    }
+
+    private bool AllMatch(IReadOnlyList<IMistType> pattern, IReadOnlyList<IMistType> arguments,
+        IReadOnlyList<IMistType> parameters, List<CloneBinding> bindings)
+    {
+        if (pattern.Count != arguments.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < pattern.Count; i = i + 1)
+        {
+            if (!this.Matches(pattern[i], arguments[i], parameters, bindings))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool Matches(IMistType expected, IMistType actual, IReadOnlyList<IMistType> parameters, List<CloneBinding> bindings)
+    {
+        if (this.facts.IsParameter(expected))
+        {
+            for (var i = 0; i < parameters.Count; i = i + 1)
+            {
+                if (Object.ReferenceEquals(expected, parameters[i]))
+                {
+                    var binding = bindings[i];
+                    if (binding.Argument is IMistType first)
+                    {
+                        if (!this.Same(first, actual))
+                        {
+                            return false;
+                        }
+
+                        bindings[i] = binding.Repeated();
+                    }
+                    else
+                    {
+                        bindings[i] = new CloneBinding(actual, false);
+                    }
+
+                    return true;
+                }
+            }
+        }
+
+        if (this.facts.Construction(expected) is IConstructedType a && this.facts.Construction(actual) is IConstructedType b)
+        {
+            return Object.ReferenceEquals(a.Definition, b.Definition)
+                && this.AllMatch(a.TypeArguments, b.TypeArguments, parameters, bindings);
+        }
+
+        return this.Same(expected, actual);
+    }
+
+    public bool Same(IMistType left, IMistType right)
+    {
+        if (Object.ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is IUnionType || right is IUnionType)
+        {
+            var first = Constituents(left);
+            var second = Constituents(right);
+            return TypePairing.CoveredBy(first, second, this.same, false)
+                && TypePairing.CoveredBy(second, first, this.same, false);
+        }
+
+        if (this.facts.IsParameter(left) || this.facts.IsParameter(right))
+        {
+            return false;
+        }
+
+        if (this.facts.Construction(left) is IConstructedType a && this.facts.Construction(right) is IConstructedType b)
+        {
+            return Object.ReferenceEquals(a.Definition, b.Definition)
+                && TypePairing.Construction(a, b, this.same, void, true);
+        }
+
+        if (left is ITupleType tuple && right is ITupleType other)
+        {
+            return TypePairing.Tuple(tuple, other, this.same);
+        }
+
+        if (left is IFunctionType f && right is IFunctionType g)
+        {
+            return f.IsPure == g.IsPure && TypePairing.Signature(f, g, this.same, true);
+        }
+
+        if (this.facts.PackElements(left) is IReadOnlyList<IMistType> x && this.facts.PackElements(right) is IReadOnlyList<IMistType> y)
+        {
+            return this.Same(this.facts.Domain(left), this.facts.Domain(right)) && TypePairing.Pack(x, y, this.same);
+        }
+
+        return StringComparer.Ordinal.Equals(left.FullyQualifiedName, right.FullyQualifiedName);
+    }
+
+    private static IReadOnlyList<IMistType> Constituents(IMistType entity)
+    {
+        if (entity is IUnionType union)
+        {
+            return union.Constituents;
+        }
+
+        var single = new List<IMistType>(1);
+        single.Add(entity);
+        return single;
+    }
+
+    private IMistType Normalize(IMistType entity, object interner)
+    {
+        if (this.facts.Union(entity) is IUnionType union)
+        {
+            return this.NormalizeUnion(union, interner);
+        }
+
+        if (this.facts.Construction(entity) is IConstructedType constructed)
+        {
+            var arguments = this.NormalizeParts(constructed.TypeArguments, interner);
+            IMistType? enclosing = void;
+            if (constructed.Enclosing is IConstructedType owner)
+            {
+                enclosing = this.Normalize(owner, interner);
+            }
+
+            if (!Object.ReferenceEquals(arguments, constructed.TypeArguments) || !Object.ReferenceEquals(enclosing, constructed.Enclosing))
+            {
+                return this.facts.Construct(interner, constructed.Definition, arguments, enclosing);
+            }
+        }
+        else if (this.facts.Named(entity) is INamedTupleType named)
+        {
+            var underlying = this.Normalize(named.Underlying, interner);
+            if (!Object.ReferenceEquals(underlying, named.Underlying))
+            {
+                return this.facts.NameTuple(underlying, named);
+            }
+        }
+        else if (this.facts.Tuple(entity) is ITupleType tuple)
+        {
+            var elements = this.NormalizeParts(tuple.ElementTypes, interner);
+            if (!Object.ReferenceEquals(elements, tuple.ElementTypes))
+            {
+                return this.facts.MakeTuple(interner, elements);
+            }
+        }
+        else if (this.facts.Signature(entity) is IFunctionType signature)
+        {
+            var inputs = this.NormalizeParts(signature.ParameterTypes, interner);
+            var result = this.Normalize(signature.ReturnType, interner);
+            if (!Object.ReferenceEquals(inputs, signature.ParameterTypes) || !Object.ReferenceEquals(result, signature.ReturnType))
+            {
+                return this.facts.MakeFunction(interner, inputs, result, signature.IsPure);
+            }
+        }
+        else if (this.facts.PackElements(entity) is IReadOnlyList<IMistType> packed)
+        {
+            var normalized = this.NormalizeParts(packed, interner);
+            if (!Object.ReferenceEquals(normalized, packed))
+            {
+                return this.facts.Lift(interner, this.facts.Domain(entity), normalized);
+            }
+        }
+
+        return entity;
+    }
+
+    private IReadOnlyList<IMistType> NormalizeParts(IReadOnlyList<IMistType> parts, object interner)
+    {
+        List<IMistType>? changed = void;
+        for (var i = 0; i < parts.Count; i = i + 1)
+        {
+            var part = this.Normalize(parts[i], interner);
+            if (!Object.ReferenceEquals(part, parts[i]))
+            {
+                if (changed is void)
+                {
+                    changed = new List<IMistType>(parts);
+                }
+
+                if (changed is List<IMistType> writable)
+                {
+                    writable[i] = part;
+                }
+            }
+        }
+
+        if (changed is List<IMistType> result)
+        {
+            return result;
+        }
+
+        return parts;
+    }
+
+    private IMistType NormalizeUnion(IUnionType union, object interner)
+    {
+        var parts = this.NormalizeParts(union.Constituents, interner);
+        var distinct = new List<IMistType>(parts.Count);
+        for (var i = 0; i < parts.Count; i = i + 1)
+        {
+            var part = parts[i];
+            var index = 0;
+            while (index < distinct.Count && !this.Same(distinct[index], part))
+            {
+                index = index + 1;
+            }
+
+            if (index == distinct.Count)
+            {
+                distinct.Add(part);
+            }
+            else if (this.facts.Named(distinct[index]) is INamedTupleType named && !this.SameNames(named, part))
+            {
+                distinct[index] = named.Underlying;
+            }
+        }
+
+        if (distinct.Count == parts.Count && Object.ReferenceEquals(parts, union.Constituents))
+        {
+            return union;
+        }
+
+        return this.facts.MakeUnion(interner, distinct);
+    }
+
+    private bool SameNames(INamedTupleType named, IMistType part)
+    {
+        if (this.facts.Named(part) is INamedTupleType other && named.ElementNames.Count == other.ElementNames.Count)
+        {
+            for (var i = 0; i < named.ElementNames.Count; i = i + 1)
+            {
+                if (!StringComparer.Ordinal.Equals(named.ElementNames[i], other.ElementNames[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+}

@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -23,15 +24,16 @@ internal readonly record struct CallForm(
 {
     public static CallForm Empty => new(false, 0, 0, null, []);
 
+    private CallShape Shape => new(Expanded, Collected, Omitted, Collection, HasValuePack);
+
     public bool? TakesCollectionWhole(int index)
     {
-        return Collection is not null && index < Arguments.Count && Arguments[index].Parameter.IsFlattened
-            ? !Expanded : null;
+        return CallPairing.TakesCollectionWhole(Shape, Collection is not null && index < Arguments.Count ? Arguments[index].Parameter : null, ValuePack.Facts);
     }
 
     public static CallForm Of(IReadOnlyList<Parameter> parameters, IReadOnlyList<Expression> arguments)
     {
-        return Create(parameters, parameters, arguments.Count, (i, collection) => IsElement(arguments[i], collection), arguments);
+        return Create(parameters, parameters, new CallArguments(arguments.Count, arguments));
     }
 
     public static CallForm Close(
@@ -39,9 +41,7 @@ internal readonly record struct CallForm(
         Func<Expression, IMistType, bool>? isAlsoWhole = null)
     {
         var parameters = ValuePack.Expand(declared, substitution, interner);
-        return Create(declared, parameters, arguments.Count,
-            (i, collection) => IsElement(arguments[i], collection) && isAlsoWhole?.Invoke(arguments[i], collection) != true,
-            arguments, interner);
+        return Create(declared, parameters, new CallArguments(arguments.Count, arguments, interner, isAlsoWhole));
     }
 
     public static CallForm ForBinding(
@@ -49,103 +49,124 @@ internal readonly record struct CallForm(
     {
         var parameters = ValuePack.Expand(declared, substitution, interner);
         return ValuePack.AcceptsCount(parameters, written.Count)
-            ? Create(declared, parameters, written.Count, (i, _) => written[i] is LambdaFormExpressionNode
-                || ArgumentBinder.PrimaryOf(ArgumentBinder.Unparenthesized(written[i])) is TupleLiteralExpressionPrimaryNode)
+            ? Create(declared, parameters, new CallArguments(written.Count, written: written))
             : Empty;
     }
 
-    private static CallForm Create(
-        IReadOnlyList<Parameter> declared, IReadOnlyList<Parameter> parameters, int count, Func<int, IMistType, bool> takesElement,
-        IReadOnlyList<Expression>? arguments = null, TypeInterner? interner = null)
+    private static CallForm Create(IReadOnlyList<Parameter> declared, IReadOnlyList<Parameter> parameters, CallArguments site)
     {
-        var flattened = ValuePack.FlattenedSlot(parameters) ?? -1;
-        var element = flattened < 0 ? null : ValuePack.ElementOf(parameters[flattened]);
-        var collection = element is null ? null : parameters[flattened].Type;
-        var either = collection is not null && count == parameters.Count;
-        var expanded = collection is not null && (!either || takesElement(flattened, collection));
-        var collected = collection is null ? 0 : Math.Max(0, count - (parameters.Count - 1));
-        var matches = new List<ArgumentMatch>(count);
-
-        for(var i = 0; i < count; i++)
-        {
-            var position = ValuePack.SlotOf(parameters, count, i);
-            if(position >= parameters.Count)
-            {
-                break;
-            }
-
-            var parameter = parameters[position];
-            var original = ValuePack.SlotOf(declared, count, i);
-            var target = expanded && position == flattened ? element! : parameter.Type;
-            if(interner is not null)
-            {
-                target = ClrInboundLifting.Parameter(parameter, target, arguments![i].Type, interner);
-            }
-
-            matches.Add(new ArgumentMatch(original, declared[original], parameter, target));
-        }
-
-        return new CallForm(expanded, collected, ValuePack.OmittedDefaults(parameters, count), collection, matches,
-            HasValuePack: collection is null && ValuePack.FlattenedSlot(declared) is not null);
+        var shape = CallPairing.Create(declared, parameters, site.Count, site, ValuePack.Facts, ParamsCollection.Facts);
+        return new CallForm(shape.Expanded, shape.Collected, shape.Omitted, shape.Collection, site.Matches, shape.HasValuePack);
     }
 
     public CallForm ForLoneCandidate(IReadOnlyList<Expression> arguments, TypeInterner interner)
     {
-        if(!Expanded || Collected != 1 || Collection is not { } whole)
+        if(CallPairing.LoneCollection(Shape) is not { } whole)
         {
             return this;
         }
 
-        // Until the last candidate closes, a literal's own element type only provisionally determines expansion.
-        for(var i = 0; i < Arguments.Count; i++)
-        {
-            var match = Arguments[i];
-            if(match.Parameter.IsFlattened && arguments[i] is ArrayLiteralExpression literal
-                && (!ArrayLiteralConversion.IsNeeded(literal, whole, interner) || ArrayLiteralConversion.Fits(literal, whole, interner)))
-            {
-                var matches = Arguments.ToArray();
-                matches[i] = match with { Target = whole };
-                return this with { Expanded = false, Arguments = matches };
-            }
-        }
-
-        return this with { UncheckedElement = true };
+        var site = new LoneCandidate(this, arguments, interner);
+        CallPairing.ForLoneCandidate(whole, site, ValuePack.Facts);
+        return site.Form;
     }
 
     public static int Prefer(CallForm left, CallForm right)
     {
-        if(left.Expanded != right.Expanded)
-        {
-            return left.Expanded ? 1 : -1;
-        }
-
-        if(left.Expanded)
-        {
-            if(left.Collected != right.Collected)
-            {
-                return left.Collected < right.Collected ? -1 : 1;
-            }
-
-            if(ParamsCollection.Compare(left.Collection!, right.Collection!) is var collection and not 0)
-            {
-                return collection;
-            }
-        }
-
-        var leftSuppliesAll = left.Omitted == 0;
-        var rightSuppliesAll = right.Omitted == 0;
-
-        return leftSuppliesAll == rightSuppliesAll ? 0 : leftSuppliesAll ? -1 : 1;
+        return CallPairing.Prefer(left.Shape, right.Shape, ParamsCollection.Facts);
     }
 
-    private static bool IsElement(Expression argument, IMistType collection)
+    private sealed class CallArguments(
+        int count, IReadOnlyList<Expression>? arguments = null, TypeInterner? interner = null,
+        Func<Expression, IMistType, bool>? isAlsoWhole = null, IReadOnlyList<ExpressionNode>? written = null) : ICallArguments
     {
-        return argument switch
+        public int Count { get; } = count;
+        public List<ArgumentMatch> Matches { get; } = new(count);
+        public bool Written => written is not null;
+        public bool LiftInbound => interner is not null;
+
+        public bool Lambda(int index)
         {
-            UnboundLambdaExpression => true,
-            MethodGroupExpression or UnboundContextualExpression => false,
-            _ => !ConversionRelation.IsImplicit(argument.Type, collection) && !ConstantConversion.Fits(argument, collection),
-        };
+            return written is null ? arguments![index] is UnboundLambdaExpression : written[index] is LambdaFormExpressionNode;
+        }
+
+        public bool TupleLiteral(int index)
+        {
+            return ArgumentBinder.PrimaryOf(ArgumentBinder.Unparenthesized(written![index])) is TupleLiteralExpressionPrimaryNode;
+        }
+
+        public bool MethodGroup(int index)
+        {
+            return arguments![index] is MethodGroupExpression;
+        }
+
+        public bool Contextual(int index)
+        {
+            return arguments![index] is UnboundContextualExpression;
+        }
+
+        public IMistType ArgumentType(int index)
+        {
+            return arguments![index].Type;
+        }
+
+        public bool ConstantFits(int index, IMistType target)
+        {
+            return ConstantConversion.Fits(arguments![index], target);
+        }
+
+        public bool AlsoWhole(int index, IMistType target)
+        {
+            return isAlsoWhole?.Invoke(arguments![index], target) == true;
+        }
+
+        public IMistType Lift(int index, IParameter parameter, IMistType target)
+        {
+            return ClrInboundLifting.Parameter((Parameter)parameter, target, arguments![index].Type, interner!);
+        }
+
+        public void Match(int original, IParameter declared, IParameter parameter, IMistType target)
+        {
+            Matches.Add(new ArgumentMatch(original, (Parameter)declared, (Parameter)parameter, target));
+        }
+    }
+
+    private sealed class LoneCandidate(CallForm form, IReadOnlyList<Expression> arguments, TypeInterner interner) : ILoneCandidate
+    {
+        public CallForm Form { get; private set; } = form;
+        public int Count => Form.Arguments.Count;
+
+        public IParameter ParameterAt(int index)
+        {
+            return Form.Arguments[index].Parameter;
+        }
+
+        public bool ArrayLiteral(int index)
+        {
+            return arguments[index] is ArrayLiteralExpression;
+        }
+
+        public bool NeedsConversion(int index, IMistType target)
+        {
+            return ArrayLiteralConversion.IsNeeded((ArrayLiteralExpression)arguments[index], target, interner);
+        }
+
+        public bool Fits(int index, IMistType target)
+        {
+            return ArrayLiteralConversion.Fits((ArrayLiteralExpression)arguments[index], target, interner);
+        }
+
+        public void Retarget(int index, IMistType target)
+        {
+            var matches = Form.Arguments.ToArray();
+            matches[index] = matches[index] with { Target = target };
+            Form = Form with { Expanded = false, Arguments = matches };
+        }
+
+        public void MarkUnchecked()
+        {
+            Form = Form with { UncheckedElement = true };
+        }
     }
 }
 

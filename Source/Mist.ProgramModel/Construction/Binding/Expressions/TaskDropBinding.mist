@@ -1,0 +1,70 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+public abstract ITaskDropSteps
+{
+    IMistType? Target { get; }
+    bool IsAsync { get; }
+    bool IsOutsideBody { get; }
+    bool IsInLambda { get; }
+    bool IsConditionalCall(IFailureValue invocation);
+    IMistType? OptionalInner(IMistType subject);
+    MemberAnswer Resolve(IMistType owner, string name);
+    bool HasMethods(LookupResult found);
+    IFailureValue Missing();
+    IFailureValue Call(IFailureValue held, string name, MemberAnswer answer, IMistType? present, bool isImplicit);
+}
+
+/// <summary>
+/// A position wanting the task suppresses the inserted drop as surely as an async context does,
+/// since an unwrapped call there would have a type the position rejects.
+/// </summary>
+public static class TaskDropBinding
+{
+    public static IFailureValue Insert(IFailureValue invocation, ITaskDropSteps steps)
+    {
+        if (KeepsTask(steps.IsConditionalCall(invocation), steps))
+        {
+            return invocation;
+        }
+
+        return Bind(invocation, true, steps);
+    }
+
+    public static IFailureValue Bind(IFailureValue held, bool isImplicit, ITaskDropSteps steps)
+    {
+        var present = steps.OptionalInner(held.Type);
+        var answer = steps.Resolve(TaskRecognition.Unaliased(present ?? held.Type), "Drop");
+        if (!steps.HasMethods(answer.Found))
+        {
+            return steps.Missing();
+        }
+
+        return steps.Call(held, "Drop", answer, present, isImplicit);
+    }
+
+    private static bool KeepsTask(bool isConditional, ITaskDropSteps steps)
+    {
+        if (steps.IsAsync || (isConditional && steps.IsOutsideBody && !steps.IsInLambda))
+        {
+            return true;
+        }
+
+        if (steps.Target is IMistType target)
+        {
+            var wanted = target;
+            if (isConditional)
+            {
+                wanted = steps.OptionalInner(target) ?? target;
+            }
+
+            return TaskRecognition.IsTask(TaskRecognition.Unaliased(wanted));
+        }
+
+        return false;
+    }
+}

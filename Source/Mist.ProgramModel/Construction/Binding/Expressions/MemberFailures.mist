@@ -1,0 +1,74 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+public abstract IHiddenMemberSteps
+{
+    bool IsClosedWithUnknown(IConstructedType owner);
+    HiddenMember? Hidden(LookupResult found, IConstructedType owner);
+    void ReportHidden(HiddenMember hidden, IConstructedType owner);
+}
+
+public abstract IWithheldBinding
+{
+    IFailureValue Value { get; }
+    int Count { get; }
+    void Commit();
+    void Discard();
+}
+
+public abstract IReceiverFailureSteps
+{
+    bool NeedsAnalysis(IFailureValue receiver);
+    IWithheldBinding Withhold(func<IFailureValue> bind);
+    IFailureValue Deferred(IWithheldBinding withheld, IReadOnlyList<IFailureValue> children, IFailureValue fallback);
+}
+
+public static class MemberFailures
+{
+    public static IFailureValue Retain(
+        IFailureValue receiver, func<IFailureValue> bind, IReadOnlyList<IFailureValue>? arguments, IReceiverFailureSteps steps)
+    {
+        if (!steps.NeedsAnalysis(receiver))
+        {
+            return bind();
+        }
+
+        var withheld = steps.Withhold(bind);
+        if (withheld.Count == 1)
+        {
+            withheld.Discard();
+            return steps.Deferred(withheld, Children(receiver, arguments), receiver);
+        }
+
+        withheld.Commit();
+        return withheld.Value;
+    }
+
+    public static bool Hides(IConstructedType? constructed, LookupResult found, IHiddenMemberSteps steps)
+    {
+        if (constructed is IConstructedType owner && (found is FieldResult || found is PropertyResult)
+            && steps.IsClosedWithUnknown(owner) && steps.Hidden(found, owner) is HiddenMember hidden)
+        {
+            steps.ReportHidden(hidden, owner);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static IReadOnlyList<IFailureValue> Children(IFailureValue receiver, IReadOnlyList<IFailureValue>? arguments)
+    {
+        var children = new List<IFailureValue>();
+        children.Add(receiver);
+        if (arguments is IReadOnlyList<IFailureValue> bound)
+        {
+            children.AddRange(bound);
+        }
+
+        return children;
+    }
+}

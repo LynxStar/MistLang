@@ -352,19 +352,7 @@ internal static partial class PostfixBinder
     private static Expression AutoDrop(
         InvocationExpression invocation, BindingContext ctx, BuilderContext context)
     {
-        // A POSITION WANTING THE TASK suppresses the insertion as surely as an async context does:
-        // `Task<int> t = f();` asks for what f returns, and unwrapping it there would answer with a
-        // type the position rejected.
-        var isConditional = invocation.Receiver is MemberAccessExpression { IsConditional: true };
-        var wanted = isConditional && ctx.TargetType is { } optional
-            ? OptionalUnion.InnerType(optional) ?? optional
-            : ctx.TargetType;
-        if(ctx.IsAsyncContext || (isConditional && ctx is { IsOutsideBody: true, InLambda: false }) || (wanted is not null && TaskResult.IsTask(TaskResult.Unaliased(wanted))))
-        {
-            return invocation;
-        }
-
-        return BindDrop(invocation.Node, invocation, isImplicit: true, ctx, context);
+        return (Expression)TaskDropBinding.Insert(invocation, new TaskDropSteps(invocation.Node, ctx, context));
     }
 
     /// <summary>
@@ -378,22 +366,7 @@ internal static partial class PostfixBinder
     internal static Expression BindDrop(
         Storm.Runtime.SyntaxNode node, Expression task, bool isImplicit, BindingContext ctx, BuilderContext context)
     {
-        var present = OptionalUnion.InnerType(task.Type);
-        var (found, constructed, _) = MemberResolution.Resolve(
-            TaskResult.Unaliased(present ?? task.Type), "Drop", MemberVisibility.InstanceOnly, node, context, ctx.Scope);
-
-        if(found is not MethodGroupResult { Methods.Count: > 0 } group)
-        {
-            return new ErrorExpression(node);
-        }
-
-        var callee = new MethodGroupExpression(node, task, "Drop", group.Methods, constructed, isConditional: present is not null)
-        {
-            Paths = group.Paths,
-            BoundReceiverType = present,
-        };
-
-        return BindInvocation(node, callee, arguments: null, typeArguments: null, ctx, context, isImplicit);
+        return (Expression)TaskDropBinding.Bind(task, isImplicit, new TaskDropSteps(node, ctx, context));
     }
 
     /// <summary>
@@ -405,49 +378,7 @@ internal static partial class PostfixBinder
     private static Expression BindConditionalAccessCore(
         Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)
     {
-        if(!OptionalUnion.AdmitsConditionalAccess(receiver.Type))
-        {
-            return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, isConditional: true);
-        }
-
-        if(memberName == "Drop" && receiver is InvocationExpression { IsImplicit: true } inserted && TaskResult.Dropped(inserted) is { } task)
-        {
-            receiver = task;
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var projected = OptionalLifting.NonVoidPortion(receiver.Type, interner);
-
-        var (found, constructed, reported) = MemberResolution.Resolve(
-            projected, memberName, MemberVisibility.InstanceOnly, node, context, ctx.Scope);
-
-        if(found is MethodGroupResult { Methods.Count: > 0 } group)
-        {
-            return new MethodGroupExpression(
-                node, receiver, memberName, group.Methods, constructed, isConditional: true)
-            {
-                Paths = group.Paths,
-                LessSpecific = group.LessSpecific ?? [],
-                BoundReceiverType = projected,
-                CallerConditions = AccessSite.Conditions(ctx.Scope),
-            };
-        }
-
-        if(HiddenOn(constructed, found, StorageAccess.Read, node, context))
-        {
-            return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, isConditional: true, member: found, isFailed: true);
-        }
-
-        var substitution = TypeSubstitution.ForMember(constructed, found, interner, projected);
-        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
-        var resolved = substitution.Apply(MemberTypeOf(found, constructed, projected), interner);
-
-        var lifted = OptionalLifting.Lift(
-            resolved, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
-
-        return new MemberAccessExpression(
-            node, receiver, MemberResolution.StorageName(found, memberName), lifted, isConditional: true, member: found, isFailed: reported)
-        { BoundReceiverType = projected, PresentType = resolved };
+        return (Expression)ConditionalAccess.Bind(receiver, memberName, new ConditionalAccessSteps(node, ctx, context));
     }
 
     private static Expression BindMemberAccessCore(Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)

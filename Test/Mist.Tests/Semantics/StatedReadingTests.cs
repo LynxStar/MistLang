@@ -57,4 +57,70 @@ public sealed class StatedReadingTests
         Assert.Equal(selectType ? [named] : Array.Empty<ClassType>(), namings.Select(naming => naming.Named));
         Assert.Empty(f.Diagnostics.Admitted);
     }
+    [Theory]
+    [InlineData("Missing", false, 1)]
+    [InlineData("Missing", true, 1)]
+    [InlineData("Count", false, 0)]
+    public void ARefusedListReportsOnceAndLeavesNothingElseBehind(string written, bool repeat, int reports)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        f.Register(HandBuiltModel.Class("Count"));
+        var byValue = Slotted(f, integer);
+        var byType = f.Function("Pick", integer);
+        _ = BindingFragments.Parameter(byType, "T");
+
+        var bound = Bind(f, [byValue, byType], $"<{written}>");
+        Assert.Empty(f.Diagnostics.Admitted);
+        bound.SettleStated(null);
+        if(repeat)
+        {
+            bound.SettleStated(null);
+        }
+
+        Assert.Equal(reports, f.Diagnostics.Admitted.Count);
+        Assert.Empty(f.Built.Model.TypeNamings.Namings);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASpreadListReportsWhenItIsReadAndNotAgainWhenItSettles(bool selected)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var domain = new ConstructedType(f.Built.Type("Array<,>"), [f.Built.Type("Type"), f.Built.Interner.GetOrCreateUnknownValue(integer)]);
+        f.Register(new TypeParameter("Ts", 0, f.Types, null) { PackKind = TypePackKind.Unbracketed, IsDependent = true, Domain = domain });
+        var byValue = Slotted(f, integer);
+        _ = BindingFragments.Parameter(byValue, "T");
+        var packed = f.Function("Pick", integer);
+        var pack = BindingFragments.Parameter(packed, "Us");
+        pack.PackKind = TypePackKind.Unbracketed;
+        pack.IsDependent = true;
+        pack.Domain = domain;
+
+        var bound = Bind(f, [byValue, packed], "<Missing, Ts...>");
+        var original = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Same(packed, Assert.Single(bound.Candidates));
+        bound.SettleStated(selected ? packed : null);
+
+        Assert.Same(original, Assert.Single(f.Diagnostics.Admitted));
+    }
+
+    private static Method Slotted(BindingFragments f, ClassType integer)
+    {
+        var method = f.Function("Pick", integer);
+        var slot = BindingFragments.Parameter(method, "N");
+        slot.IsDependent = true;
+        slot.Domain = integer;
+        return method;
+    }
+
+    private static MethodGroupExpression Bind(BindingFragments f, IReadOnlyList<Method> candidates, string stated)
+    {
+        var node = HandBuiltModel.Node();
+        return Assert.IsType<MethodGroupExpression>(StatedMethodArguments.Bind(
+            new MethodGroupExpression(node, null, "Pick", candidates, null),
+            ParsedSyntax.Parse(stated, MistParser.WithPositions.ParseTypeArgumentList), "Pick", node, f.Binding, f.Builder));
+    }
 }

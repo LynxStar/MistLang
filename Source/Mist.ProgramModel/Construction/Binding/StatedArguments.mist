@@ -1,0 +1,136 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public enum StatedMember
+{
+    Keep,
+    Refuse,
+    Bind
+}
+
+public sealed class StatedBinding
+{
+    public IReadOnlyList<IMethod> Candidates { get; }
+    public IReadOnlyList<IMethod> LessSpecific { get; }
+    public IReadOnlyList<IMistType>? Arguments { get; }
+    public int? RefusedSpread { get; }
+
+    public StatedBinding(
+        IReadOnlyList<IMethod> candidates, IReadOnlyList<IMethod> lessSpecific, IReadOnlyList<IMistType>? arguments, int? refusedSpread)
+    {
+        this.Candidates = candidates;
+        this.LessSpecific = lessSpecific;
+        this.Arguments = arguments;
+        this.RefusedSpread = refusedSpread;
+    }
+}
+
+public static class StatedArguments
+{
+    public static StatedMember Member(bool failed, bool isGroup)
+    {
+        if (failed)
+        {
+            return StatedMember.Keep;
+        }
+
+        if (isGroup)
+        {
+            return StatedMember.Bind;
+        }
+
+        return StatedMember.Refuse;
+    }
+
+    public static StatedBinding Bind(
+        IReadOnlyList<IMethod> candidates, IReadOnlyList<IMethod> lessSpecific, int written, IStatedFacts facts, IStatedReadings readings)
+    {
+        var separate = StatedShapes.Resolve(candidates, written, facts, readings);
+        var common = Common(candidates, separate, facts, readings);
+        var chosen = candidates;
+        if (separate.Count > 0)
+        {
+            chosen = StatedCandidates.Taking(candidates, common, facts, readings);
+        }
+
+        if (common is IStatedReading shared)
+        {
+            if (StatedCandidates.RefusedSpread(chosen, shared.Arguments, facts) is int refused)
+            {
+                return new StatedBinding(chosen, new List<IMethod>(), shared.Arguments, refused);
+            }
+
+            chosen = StatedCandidates.AcceptingSpreads(chosen, shared.Arguments, facts);
+        }
+
+        var arguments = Stated(common, separate, readings);
+        var packed = BindPacks(chosen, common, facts, readings);
+        if (packed || separate.Count > 0)
+        {
+            return new StatedBinding(chosen, new List<IMethod>(), arguments, void);
+        }
+
+        return new StatedBinding(chosen, StatedCandidates.Widening(lessSpecific, written, facts), arguments, void);
+    }
+
+    private static IStatedReading? Common(
+        IReadOnlyList<IMethod> candidates, IReadOnlyList<IMethod> separate, IStatedFacts facts, IStatedReadings readings)
+    {
+        if (separate.Count == 0)
+        {
+            return readings.Resolve();
+        }
+
+        if (!StatedShapes.NeedsShared(candidates, separate, facts, readings))
+        {
+            return void;
+        }
+
+        var shared = readings.TryShared();
+        if (StatedShapes.HoldsSpread(shared.Arguments, facts))
+        {
+            readings.ReplayShared();
+        }
+
+        return shared;
+    }
+
+    private static IReadOnlyList<IMistType>? Stated(
+        IStatedReading? common, IReadOnlyList<IMethod> separate, IStatedReadings readings)
+    {
+        if (common is IStatedReading shared)
+        {
+            return shared.Arguments;
+        }
+
+        foreach (var candidate in separate)
+        {
+            if (readings.Of(candidate) is IStatedReading own)
+            {
+                return own.Arguments;
+            }
+        }
+
+        return void;
+    }
+
+    private static bool BindPacks(
+        IReadOnlyList<IMethod> candidates, IStatedReading? common, IStatedFacts facts, IStatedReadings readings)
+    {
+        var any = false;
+        foreach (var candidate in candidates)
+        {
+            if (facts.AbsorbingSlot(candidate) is int absorbing && (readings.Of(candidate) ?? common) is IStatedReading reading
+                && readings.Pack(candidate, absorbing, reading.Arguments) is IReadOnlyList<IMistType> bound)
+            {
+                readings.Keep(candidate, readings.Packed(reading, bound));
+                any = true;
+            }
+        }
+
+        return any;
+    }
+}

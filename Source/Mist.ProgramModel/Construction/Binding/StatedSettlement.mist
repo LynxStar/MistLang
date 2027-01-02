@@ -1,0 +1,50 @@
+using Mist.ProgramModel.Contracts;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public static class StatedSettlement
+{
+    public static void Settle(IMethod? selected, IStatedAttempts attempts)
+    {
+        if (selected is IMethod winner)
+        {
+            Accept(attempts.Of(winner), attempts);
+        }
+        else if (!attempts.SharedSpreads)
+        {
+            Refuse(attempts);
+        }
+    }
+
+    private static void Accept(IStatedAttempt? own, IStatedAttempts attempts)
+    {
+        if ((own ?? attempts.Shared) is IStatedAttempt chosen && !chosen.IsDecided)
+        {
+            chosen.Apply(own is not void || !attempts.SharedSpreads);
+        }
+    }
+
+    // A silent reading means the refusal is the call's to report, not the list's.
+    private static void Refuse(IStatedAttempts attempts)
+    {
+        var own = attempts.All();
+        foreach (var attempt in own)
+        {
+            if (attempt.IsSilent)
+            {
+                return;
+            }
+        }
+
+        var failure = attempts.Shared;
+        if (failure is void && own.Count > 0)
+        {
+            failure = own[0];
+        }
+
+        if (failure is IStatedAttempt reported && !reported.IsDecided)
+        {
+            reported.Commit();
+        }
+    }
+}

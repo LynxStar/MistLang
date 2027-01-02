@@ -89,13 +89,7 @@ internal abstract class MemberTypeBuilder
 
     internal static OwnershipKind ResolveOwnership(OwnershipSpecifierNode? specifier)
     {
-        return specifier switch
-        {
-            OwnedSpecifierOwnershipSpecifierNode => OwnershipKind.Owned,
-            BorrowedSpecifierOwnershipSpecifierNode => OwnershipKind.Borrowed,
-            FrozenSpecifierOwnershipSpecifierNode => OwnershipKind.Frozen,
-            _ => OwnershipKind.Unrestricted
-        };
+        return FieldPlan.Written(specifier);
     }
 
     /// <summary>

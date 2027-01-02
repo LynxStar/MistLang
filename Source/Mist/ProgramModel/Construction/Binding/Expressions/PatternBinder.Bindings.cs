@@ -2,7 +2,6 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -11,11 +10,6 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 internal static partial class PatternBinder
 {
-    /// <summary>
-    /// The grammar puts the discard in the SAME slot as a name, so <c>int _</c> arrives as a type
-    /// pattern carrying a discard token, never as a discard pattern, and the token's kind is the only
-    /// thing separating the two readings.
-    /// </summary>
     private static LocalVariable? Declare(
         SyntaxNode node,
         Token name,
@@ -24,10 +18,7 @@ internal static partial class PatternBinder
         BindingContext ctx,
         BuilderContext context, bool scrutineeFailed, TypeParameter? narrowedPack = null, bool moves = false)
     {
-        return name.Kind == (int)TokenKind.DISCARD
-            ? null
-            : DeclareNamed(node, name.Lexeme, type, bindingsPermitted, ctx, context, scrutineeFailed, name.Span, narrowedPack, moves)
-            ;
+        return DeclareNamed(node, name.Lexeme, type, bindingsPermitted, ctx, context, scrutineeFailed, name.Span, narrowedPack, moves, name.Kind);
     }
 
     private static Pattern BindMovingTypeTest(
@@ -38,7 +29,7 @@ internal static partial class PatternBinder
         BindingContext ctx,
         BuilderContext context, bool scrutineeFailed)
     {
-        var receives = moving.Name is { } name && name.Kind != (int)TokenKind.DISCARD;
+        var receives = PatternBindingPlan.Receives(moving.Name?.Kind);
 
         if(!receives)
         {
@@ -46,7 +37,7 @@ internal static partial class PatternBinder
         }
 
         return BindNamedTypeTest(
-            node, moving.Type, moving.Name, movesScrutinee: true, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed || !receives);
+            node, moving.Type, moving.Name, movesScrutinee: true, scrutineeType, bindingsPermitted, ctx, context, PatternBindingPlan.MovingFailed(scrutineeFailed, receives));
     }
 
     private static LocalVariable? DeclareNamed(
@@ -55,16 +46,28 @@ internal static partial class PatternBinder
         IMistType type,
         bool bindingsPermitted,
         BindingContext ctx,
-        BuilderContext context, bool scrutineeFailed, SourceSpan? nameSpan = null, TypeParameter? narrowedPack = null, bool moves = false)
+        BuilderContext context, bool scrutineeFailed, SourceSpan? nameSpan = null, TypeParameter? narrowedPack = null, bool moves = false,
+        int kind = (int)TokenKind.IDENTIFIER)
     {
-        if(!bindingsPermitted)
+        var plan = new PatternBindingPlan(kind, bindingsPermitted, moves, scrutineeFailed, ctx.IsErrorPattern, narrowedPack);
+        if(plan.Refuse)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternBindingNotEstablished, node, null, new NameValue(name));
+        }
 
+        if(!plan.Declare)
+        {
             return null;
         }
 
-        var local = new LocalVariable(name, type) { Ownership = moves ? OwnershipKind.Owned : OwnershipKind.Unrestricted, IsKnownResultError = ctx.IsErrorPattern, IsFailed = scrutineeFailed, NarrowedPack = narrowedPack, IsPatternBound = true };
+        var local = new LocalVariable(name, type)
+        {
+            Ownership = plan.Ownership,
+            IsKnownResultError = plan.IsKnownResultError,
+            IsFailed = plan.IsFailed,
+            NarrowedPack = (TypeParameter?)plan.NarrowedPack,
+            IsPatternBound = true,
+        };
         ctx.Scope.DeclareLocal(local, node, context.Diagnostics, nameSpan);
 
         return local;

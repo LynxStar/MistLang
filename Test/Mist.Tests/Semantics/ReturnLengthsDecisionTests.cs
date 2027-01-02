@@ -123,6 +123,26 @@ public sealed class ReturnLengthsDecisionTests
     }
 
     [Fact]
+    public void DistinctHeldObjectsNamingTheSameParameterOwnDistinctCapturesInFirstUseOrder()
+    {
+        var n = new Parameter("n", int32, Readonly);
+        var first = Held(n);
+        var second = Held(n);
+        var returned = new ConstructedType(HandBuiltModel.Class("Triple<,,>"), [second, first, second]);
+        var argument = f.Local("count", int32);
+
+        var (closed, captures) = ReturnLengths.Close(returned, [argument], Sized(returned, n), [], f.Builder);
+
+        Assert.Equal(2, captures.Count);
+        Assert.All(captures, capture => Assert.Same(argument, capture.Initializer));
+        Assert.NotSame(captures[0].Value, captures[1].Value);
+        var parts = Assert.IsType<ConstructedType>(closed).TypeArguments;
+        Assert.Same(captures[0].Value, parts[0]);
+        Assert.Same(captures[1].Value, parts[1]);
+        Assert.Same(parts[0], parts[2]);
+    }
+
+    [Fact]
     public void AReturnLengthClosesInAnArgumentButLeavesTheEnclosingOwnerAlone()
     {
         var n = new Parameter("n", int32, Readonly);

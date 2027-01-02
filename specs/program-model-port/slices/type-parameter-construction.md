@@ -35,7 +35,7 @@ constructors and bound values are borrowed for one call.
 Nothing on the path copies a record. `bound with { Arguments }` stays in the adapter, where the bound arguments are.
 
 Conversion evidence has three certainties, and this path reads only whether it is proven. `ITargetedTrial.Proves` answers
-that from `OperandFacts`, so a possible conversion still takes no signature. The reasons the C# check recorded for a
+that from the interner's description of the bound value, so a possible conversion still takes no signature. The reasons the C# check recorded for a
 fixed or failed argument were never read and are gone.
 
 ## Routing
@@ -50,7 +50,7 @@ fixed or failed argument were never read and are gone.
 | No winner | `Ambiguous` for a tie, otherwise `Refused` |
 
 A `ref` argument and a method group are never bound again. A trial that reported an error or gave a failed value proves
-nothing. Nested `new T(...)` arguments are bound once for each target object, not once for each signature.
+nothing. Nested `new T(...)` arguments are tried once for each target object, not once for each signature.
 
 ## Bridges
 
@@ -60,3 +60,31 @@ nothing. Nested `new T(...)` arguments are bound once for each target object, no
 | `ConstructorConstraintSelection.cs` | Keeps the callers' signatures, makes the constructors selection reads, and reports | Members, type relations and diagnostics are Mist's |
 | `Expressions/TypeParameterConstruction.cs` | Binds and settles the arguments, and asks the flags choice first | The argument and flags binders are Mist's |
 | `Expressions/ConstructionCall.cs` | Reads bound arguments, calls selection under its enum scope and wraps an attempt | Expressions, selection and `BindingAttempt` are Mist's |
+
+## Cost
+
+Bytes per bound `new T(...)` on Apple arm64, .NET 10, Debug assemblies with tiered compilation off, from
+`GC.GetAllocatedBytesForCurrentThread` over 3,000 calls after 1,000 warmups. Each row binds the arguments, decides and
+settles. The Mist column runs every ported helper on the way, not this slice alone.
+
+| Construction | Before | Seed twin | Mist |
+|---|---:|---:|---:|
+| One signature that fits | 14,256 | 14,088 | 15,040 |
+| Three signatures, one fits | 25,888 | 25,480 | 26,432 |
+| One signature, refused | 35,968 | 35,592 | 38,688 |
+| A lambda bound again | 44,168 | 43,664 | 44,648 |
+| A lambda two signatures share, beside a value | 77,264 | 76,608 | 78,592 |
+| `new T(new T(new T(lambda)))` | 117,088 | 115,840 | 120,768 |
+
+Lists are bounded by the constraints of one parameter and the written arguments.
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| Signature order and identity, offers, the search for a constructor, fit and the refusal's texts | `ConstructorConstraintRuleTests`, Tier 1 |
+| Routing, one trial per position and target, and the winner's trials alone applied in silence | `ConstructionTrialDecisionTests`, Tier 1, on a stated call |
+| The selected assembly holds the rules | `ConstructionTrialDecisionTests` compares it with the one the build selected |
+| Identity of parameters and the real overloads | `ConstructorConstraintSelectionTests`, Tier 1 |
+| Conversions, targeting, ranking, ties, refusals and prior failures through the binder | `TypeParameterConstructionSelectionTests`, `TypeParameterConstructionBindingTests`, `TypeParameterConstructionClosingTests`, `TypeParameterCreationBindingTests`, Tier 2 |
+| Everything else is unchanged | The full suite on both builds |

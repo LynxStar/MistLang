@@ -22,9 +22,10 @@ lookup ends.
 | `MergeMethods` returning `(List<Method>, Dictionary<Method, IReadOnlyList<ConstructedType>>?)` | tuple | `IReadOnlyList<MergedMethod> Merge(...)`; `class MergedMethod`: `Method`, `Path` | Caller owns the list; entities and paths are borrowed | The winning entity and the path object it was added with, in the order its signature was first met | Empty when nothing stands | Eager, as before. One object for each overload kept. The adapter fills the `Dictionary` that `MethodGroupResult` still carries |
 | The key `(string Signature, int? Closing, string? Alternate)` and its value | tuples in a `Dictionary` | `class StandingMethod`, held in a list for each signature | The merge owns it | Signature by ordinal text, then closing number and alternate by value | A signature that names an unresolved type gets a text no other has, so it is always kept | One object for each overload kept and one list for each signature |
 | `DefaultOverloadClosings` returning `Dictionary<MethodCandidate, (IMistType, int?)>?` | tuple, nullable | `class DefaultOrigin`: `Closing`, `Index`, in a dictionary by candidate; absent when no default needs its closing | The merge owns it; closings are borrowed | Closings by `AreSameClosing`, numbered in the order met | Absent, not empty | Only for a concrete receiver with an abstract default, as before |
-| `FilledSignatures`, `NativeSlotsByFiller` | LINQ | Loops over the candidates | The merge owns the sets | Signatures by ordinal text, methods and types by reference | None | The same questions in the same order |
+| The receiver tests (`is null`, `ConcreteType`, `TypeParameter or AbstractType`) | type patterns | `enum LookupReceiverKind`: `None`, `Concrete`, `Open`, `Other` | Value | Value | None | Read once for each merge. The C# read it up to three times |
+| `FilledSignatures`, `NativeSlotsByFiller` | LINQ | Loops over the candidates, and `class NativeFill`: `Filler`, `Slot` | The merge owns the sets | Signatures by ordinal text, methods and types by reference | None | The same questions in the same order |
 | `NativeSlotFills.HiddenProjectedMethods` | iterator | `IReadOnlyList<IMethod> HiddenBy(candidate)` | Caller owns the list; methods are borrowed | By reference | Empty for none | The merge always read it to the end, so materializing it asks nothing more |
-| `OverloadSignature.Conditions` | iterator | `IReadOnlyList<string> ConditionsOf(candidate)`, `ConditionsAlongPath(candidate)` | Caller owns the list | Ordinal text, sorted | Empty for none | The sort already read every condition |
+| `OverloadSignature.Conditions` | iterator | `IReadOnlyList<string> ConditionsOf(candidate)`, `ConditionsAlongPath(candidate)` | Caller owns the list | Ordinal text, sorted | Empty for none | Where the C# only asked whether there is a condition, the sorted list is now made. That is asked only of abstract slots that share a signature |
 
 ## What the merge asks for
 
@@ -72,3 +73,28 @@ the merge unchanged.
 | `Model/Scopes/CandidateSet.cs` | Splits what lookup adds between the two Mist helpers, and reads the merge back as a `MethodGroupResult` | `MethodGroupResult` and its callers are Mist's |
 
 `CandidateSet` keeps its constructor, `Add`, `AddTypeNames`, `IsEmpty` and `Resolve`, so no caller changes.
+
+## Cost
+
+Measured on Windows x64 with .NET 10.0.14 over Debug assemblies: the best of five rounds of 20,000 to 300,000 lookups
+after warm-up, old and new code in one process. Each row builds a `CandidateSet` and resolves it.
+
+| Lookup | Before | Seed twin | Mist |
+|---|---|---|---|
+| One method | 1.4 to 1.6 us, 3,032 B | 1.5 us, 3,240 B | 1.4 us, 3,280 B |
+| Eight overloads in one type | 13.1 to 13.3 us, 18,944 B | 13.7 us, 20,472 B | 13.7 us, 21,384 B |
+| One signature on three base classes | 3.4 us, 5,712 B | 3.5 us, 6,080 B | 3.5 us, 6,360 B |
+| One default at two closings | 7.2 us, 13,296 B | 7.1 us, 13,704 B | 7.2 us, 14,256 B |
+
+Rendering signatures is most of the time. The materialized rows and lists cost 7 to 13 percent more memory in Mist.
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| Group order, ties, the farthest class, the winner's own path, an empty group's depth | `MethodGroupMergeTests`, Tier 2 |
+| A declaration kept once for each closing, with the copy's path; rivals with conditions; the nearest fill of a native slot | `MethodGroupMergeTests`, Tier 2, each with the case that must not keep both |
+| Abstract and `Clone` precedence, paths, unresolved signatures, a field between overloads | `CandidateSetDecisionTests`, `CandidateSetSameSignaturePathTests`, `CandidateSetOverloadPathTests`, `CandidateSetMixedDepthOverloadTests`, Tier 1 |
+| Filled slots, defaults that name their closing, conditioned rivals | `InheritedSlotLookupTests`, `ConstrainedRivalSelectionTests`, Tier 2; `ConformerOverloadLookupTests`, Tier 1 |
+| The merge exists only in the selected assembly | `MethodGroupMergeTests.TheMergeExistsOnlyInTheSelectedTarget` |
+| Everything else is unchanged | The full suite on both builds |

@@ -10,26 +10,28 @@ using static Mist.Tests.Helpers.GenericDefaultShapes;
 
 namespace Mist.Tests.Construction;
 
-[Trait("Tier", "1")]
 public sealed class DefaultDependenciesTests
 {
     private readonly GenericDefaultShapes shapes = new();
     private readonly CountingSources sources = new();
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnAnswerCutShortByACycleIsReadAgainAndACompleteOneIsNot()
     {
-        var leaf = shapes.Box(name: "Leaf");
-        var first = shapes.Box(name: "First");
+        var leaf = shapes.Type("Leaf");
+        var first = shapes.Type("First");
         var second = shapes.Type("Second");
-        _ = Slot(first, "Next", Construct(second, first.TypeParametersList[0]));
-        _ = Slot(second, "Next", Construct(first, Parameter(second)));
+        var value = Parameter(first);
+        var next = Parameter(second);
+        sources.Set(leaf, Parameter(leaf));
+        sources.Set(first, value, Construct(second, value));
+        sources.Set(second, Construct(first, next));
         var owner = shapes.Type("Owner");
         var parameter = Parameter(owner);
-        _ = Slot(owner, "A", Construct(first, shapes.Integer));
-        _ = Slot(owner, "B", Construct(second, parameter));
-        _ = Slot(owner, "C", Construct(leaf, shapes.Integer));
-        _ = Slot(owner, "D", Construct(leaf, shapes.String));
+        _ = Parameter(owner, "Unused");
+        sources.Set(owner, Construct(first, shapes.Integer), Construct(second, parameter),
+            Construct(leaf, shapes.Integer), Construct(leaf, shapes.String));
         var dependencies = new DefaultDependencies(sources);
 
         Assert.Equal([parameter], dependencies.ZeroNeeded(owner), ReferenceEqualityComparer.Instance);
@@ -38,6 +40,7 @@ public sealed class DefaultDependenciesTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ParametersComeInScopeOrderAndElementsInIndexOrderWhateverStorageDeclaresFirst()
     {
         var outer = shapes.Type("Outer");
@@ -52,13 +55,14 @@ public sealed class DefaultDependenciesTests
         }
 
         IMistType[] expected = [enclosing, before, pack.ElementAt(0), pack.ElementAt(1), pack.ElementAt(2), after];
-        Assert.Equal(expected, new DefaultDependencies(sources).ZeroNeeded(inner), ReferenceEqualityComparer.Instance);
+        Assert.Equal(expected, new DefaultDependencies(DefaultSources.Instance).ZeroNeeded(inner), ReferenceEqualityComparer.Instance);
 
         _ = Slot(inner, "All", new TupleType([new SpreadType(pack)]));
-        Assert.Equal([enclosing, before, pack, after], new DefaultDependencies(sources).ZeroNeeded(inner), ReferenceEqualityComparer.Instance);
+        Assert.Equal([enclosing, before, pack, after], new DefaultDependencies(DefaultSources.Instance).ZeroNeeded(inner), ReferenceEqualityComparer.Instance);
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("itself", true)]
     [InlineData("another", true)]
     [InlineData("base", true)]
@@ -106,18 +110,19 @@ public sealed class DefaultDependenciesTests
             });
         }
 
-        Assert.Equal(expected, new DefaultDependencies(sources).ReachesItself(node));
+        Assert.Equal(expected, new DefaultDependencies(DefaultSources.Instance).ReachesItself(node));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ATailIntoACycleDoesNotReturnAndLeavesTheCycleUndecided()
     {
         var first = shapes.Type("First");
         var second = shapes.Type("Second");
-        _ = Slot(first, "Next", second);
-        _ = Slot(second, "Next", first);
+        sources.Set(first, second);
+        sources.Set(second, first);
         var tail = shapes.Type("Tail");
-        _ = Slot(tail, "Next", first);
+        sources.Set(tail, first);
         var dependencies = new DefaultDependencies(sources);
 
         Assert.False(dependencies.ReachesItself(tail));
@@ -126,22 +131,33 @@ public sealed class DefaultDependenciesTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void TheWalkStopsAtTheFirstPathBack()
     {
         var node = shapes.Type("Node");
         var later = shapes.Type("Later");
-        _ = Slot(node, "Next", new TupleType([node, later]));
-        _ = Slot(node, "Later", later);
+        sources.Set(node, new TupleType([node, later]), later);
+        sources.Set(later);
 
         Assert.True(new DefaultDependencies(sources).ReachesItself(node));
         Assert.Equal(0, sources.ReadsOf(later));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ADeclarationSharedByManyPathsIsWalkedOnce()
     {
-        var bottom = shapes.Box(isStruct: true);
-        var top = (ConcreteType)SharedChain(bottom, 30, shapes.Integer, tupleArgument: false).Definition;
+        var bottom = shapes.Type("Bottom", isStruct: true);
+        sources.Set(bottom, Parameter(bottom));
+        var top = bottom;
+        for(var depth = 1; depth <= 30; depth++)
+        {
+            var parent = shapes.Type($"P{depth}", isStruct: true);
+            var child = Construct(top, Parameter(parent));
+            sources.Set(parent, child, child);
+            top = parent;
+        }
+
         var dependencies = new DefaultDependencies(sources);
 
         Assert.False(dependencies.ReachesItself(top));
@@ -152,6 +168,7 @@ public sealed class DefaultDependenciesTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void TheSelectedAssemblyDecidesAndTheCompilerHoldsNoTwinBesideIt()
     {
         var target = typeof(DefaultDependenciesTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -171,7 +188,13 @@ public sealed class DefaultDependenciesTests
 
     private sealed class CountingSources : IDefaultSources
     {
+        private readonly Dictionary<IConcreteType, IMistType[]> sources = new(ReferenceEqualityComparer.Instance);
         private readonly List<IConcreteType> reads = [];
+
+        public void Set(IConcreteType declaration, params IMistType[] types)
+        {
+            sources.Add(declaration, types);
+        }
 
         public int ReadsOf(IConcreteType declaration)
         {
@@ -181,32 +204,40 @@ public sealed class DefaultDependenciesTests
         public IEnumerable<IMistType> ZeroSources(IConcreteType declaration)
         {
             reads.Add(declaration);
-            return DefaultSources.Instance.ZeroSources(declaration);
+            return sources[declaration];
         }
 
         public ITupleType? NewtypeShape(IMistType type)
         {
-            return DefaultSources.Instance.NewtypeShape(type);
+            return null;
         }
 
         public IReadOnlyList<IMistType>? PackElements(IMistType type)
         {
-            return DefaultSources.Instance.PackElements(type);
+            return null;
         }
 
         public IMistType? SpreadOperand(IMistType type)
         {
-            return DefaultSources.Instance.SpreadOperand(type);
+            return null;
         }
 
         public ITypeParameter? PackOf(ITypeParameter parameter)
         {
-            return DefaultSources.Instance.PackOf(parameter);
+            return null;
         }
 
         public IDefaultClosing Closing(IConstructedType construction)
         {
-            return DefaultSources.Instance.Closing(construction);
+            return new StubClosing(construction.TypeArguments);
+        }
+    }
+
+    private sealed class StubClosing(IReadOnlyList<IMistType> arguments) : IDefaultClosing
+    {
+        public IMistType ArgumentFor(ITypeParameter parameter)
+        {
+            return arguments[parameter.Ordinal];
         }
     }
 }

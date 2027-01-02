@@ -87,9 +87,10 @@ about 100 B for each type the cycle walk follows, since the C# backend compares 
 
 | Claim | Where |
 |---|---|
-| Identity, scope order, element order, a cut answer read again, a complete one read once | `DefaultDependenciesTests`, Tier 1 |
-| Each way back to a declaration, and storage that is failed, initialized or never zeroed | `DefaultDependenciesTests`, Tier 1 |
-| A tail into a cycle leaves the cycle undecided, and the walk stops at the first path back | `DefaultDependenciesTests`, Tier 1 |
+| Required and unused parameters by identity, a cut answer read again, a complete one read once | `DefaultDependenciesTests`, Tier 1 |
+| Scope and pack element order through storage and spread expansion | `DefaultDependenciesTests`, Tier 2 |
+| Paths through storage, substitution and newtype shapes, including failed, initialized and unneeded fields | `DefaultDependenciesTests`, Tier 2 |
+| A tail leaves the cycle undecided, the walk stops at the first path back and shared acyclic declarations are cached | `DefaultDependenciesTests`, Tier 1 |
 | The selected assembly holds the decisions, and `Mist.Core` holds no twin beside it | `DefaultDependenciesTests`, Tier 1 |
 | Nested finite constructions, inheritance, tuple newtypes, packs and refinements through `Defaultability` | `ConstructedDefaultabilityTests`, `DefaultabilityTests`, `PackElementDefaultabilityTests` and `PackedDefaultabilityTests`, unchanged |
 | The refusals built on the answers | `DefaultabilityRefusalTests`, unchanged |

@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model;
+
+public abstract IVariadicUseFacts
+{
+    IMethod? SourceOf(IMethod method);
+    bool IsPack(ITypeParameter parameter);
+    ImmutableArray<IMistType>? ElementsOf(IMistType argument);
+    bool IsSpread(IMistType element);
+}
+
+public sealed class VariadicUseGroup
+{
+    private readonly SortedDictionary<string, IReadOnlyList<int>> widths;
+
+    public IMethod Method { get; }
+    public IReadOnlyCollection<IReadOnlyList<int>> Widths => this.widths.Values;
+
+    public VariadicUseGroup(IMethod method)
+    {
+        this.widths = new SortedDictionary<string, IReadOnlyList<int>>(StringComparer.Ordinal);
+        this.Method = method;
+    }
+
+    internal bool Add(IReadOnlyList<int> observed)
+    {
+        return this.widths.TryAdd(string.Join("_", observed), observed);
+    }
+}
+
+public sealed class VariadicUseLog
+{
+    private readonly IVariadicUseFacts facts;
+    private readonly Dictionary<IMethod, VariadicUseGroup> byMethod;
+    private readonly List<VariadicUseGroup> uses;
+
+    public VariadicUseLog(IVariadicUseFacts facts)
+    {
+        this.facts = facts;
+        this.byMethod = new Dictionary<IMethod, VariadicUseGroup>();
+        this.uses = new List<VariadicUseGroup>();
+    }
+
+    public IReadOnlyList<VariadicUseGroup> Uses => this.uses;
+
+    public void Record(IMethod method, IReadOnlyList<IMistType> typeArguments)
+    {
+        if (this.Observe(method.TypeParameters, typeArguments) is List<int> observed && observed.Count > 0)
+        {
+            this.RecordWidths(method, observed);
+        }
+    }
+
+    public bool RecordWidths(IMethod method, IReadOnlyList<int> observed)
+    {
+        var declaration = this.facts.SourceOf(method) ?? method;
+        if (this.byMethod.ContainsKey(declaration))
+        {
+            return this.byMethod[declaration].Add(observed);
+        }
+
+        var group = new VariadicUseGroup(declaration);
+        this.byMethod.Add(declaration, group);
+        this.uses.Add(group);
+        return group.Add(observed);
+    }
+
+    public IReadOnlyCollection<IReadOnlyList<int>> WidthsOf(IMethod method)
+    {
+        var declaration = this.facts.SourceOf(method) ?? method;
+        if (this.byMethod.ContainsKey(declaration))
+        {
+            return this.byMethod[declaration].Widths;
+        }
+
+        return new List<IReadOnlyList<int>>();
+    }
+
+    public void Absorb(VariadicUseLog attempted)
+    {
+        foreach (var group in attempted.uses)
+        {
+            foreach (var observed in group.Widths)
+            {
+                this.RecordWidths(group.Method, observed);
+            }
+        }
+    }
+
+    // One call fixes every pack or none: two packs used at (2, 1) need that declaration, not the four a cross product names.
+    private List<int>? Observe(IReadOnlyList<ITypeParameter> parameters, IReadOnlyList<IMistType> typeArguments)
+    {
+        var observed = new List<int>();
+        for (var i = 0; i < parameters.Count && i < typeArguments.Count; i = i + 1)
+        {
+            if (this.facts.IsPack(parameters[i]))
+            {
+                if (this.facts.ElementsOf(typeArguments[i]) is ImmutableArray<IMistType> elements && !this.HoldsSpread(elements))
+                {
+                    observed.Add(elements.Length);
+                }
+                else
+                {
+                    return void;
+                }
+            }
+        }
+
+        return observed;
+    }
+
+    private bool HoldsSpread(ImmutableArray<IMistType> elements)
+    {
+        foreach (var element in elements)
+        {
+            if (this.facts.IsSpread(element))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

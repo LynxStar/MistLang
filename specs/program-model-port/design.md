@@ -68,7 +68,7 @@ These are not in the slice. They feed it or follow another path, and stay C# unt
 | Helper | Why it stays |
 |---|---|
 | `LookupRequest`, `TypeMemberLookup.Reach` | Inputs of the search. They hold a diagnostic bag, a base resolver and C# type classes |
-| `CandidateSet.MethodCandidate`, `MethodGroupResult` and overload merging | Overload selection. `MethodGroupResult` already implements `IMemberResult` |
+| `MethodGroupResult` | Overload selection. It already implements `IMemberResult`. [Merging groups](slices/lookup-groups.md) is a slice of its own |
 | `VariableResult`, `EnumMemberResult`, `NamespaceResult`, `ReceiverResult`, `StaticReceiverResult`, `ExtensionPropertyResult` | Answers of other scopes. They derive from the slice's `LookupResult`, so they are classes now too |
 | `ScopeResolver.ResolveAssociatedType(out foundName)` | Associated types |
 | `TypeNamingRegistry.Record` | Walks C# scopes to find where a name is written, then calls `Add` |

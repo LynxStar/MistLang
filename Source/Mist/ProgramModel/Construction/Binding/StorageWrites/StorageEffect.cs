@@ -1,3 +1,6 @@
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
@@ -14,7 +17,7 @@ internal readonly record struct StorageEdge(object Callee, StorageAccess Side, T
 /// the parameters it takes the default of or constructs, which runs whatever a caller closes them with, and the calls
 /// whose classifications it inherits.
 /// </summary>
-internal sealed class StorageEffect
+internal sealed class StorageEffect : IStorageEffect
 {
     public HashSet<TypeParameter> Direct { get; } = new(ReferenceEqualityComparer.Instance);
 
@@ -30,5 +33,25 @@ internal sealed class StorageEffect
         Defaulted.UnionWith(other.Defaulted);
         Constructed.UnionWith(other.Constructed);
         Edges.AddRange(other.Edges);
+    }
+
+    void IStorageEffect.Mention(IMistType stored)
+    {
+        TypeParameterOccurrences.Collect(stored, Direct);
+    }
+
+    void IStorageEffect.ReachProperty(IProperty property, bool isStore, IClosingSubstitution closing)
+    {
+        Reach(property, isStore, closing);
+    }
+
+    void IStorageEffect.ReachIndexer(IIndexer indexer, bool isStore, IClosingSubstitution closing)
+    {
+        Reach(indexer, isStore, closing);
+    }
+
+    private void Reach(object member, bool isStore, IClosingSubstitution closing)
+    {
+        Edges.Add(new StorageEdge(member, isStore ? StorageAccess.Write : StorageAccess.Read, (TypeSubstitution)closing));
     }
 }

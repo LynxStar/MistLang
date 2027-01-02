@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramModel.Contracts.Diagnostics;
 
 namespace Mist.Common.Diagnostics;
 
@@ -7,7 +8,7 @@ public sealed record DiagnosticPolicy(
     bool PromoteAllWarnings,
     ImmutableHashSet<DiagnosticNumber> Promoted,
     ImmutableHashSet<DiagnosticNumber> Disabled,
-    ImmutableHashSet<DiagnosticNumber> Enabled)
+    ImmutableHashSet<DiagnosticNumber> Enabled) : IDiagnosticPolicyLookup
 {
     public string PromotionSource { get; init; } = "mist.toml";
 
@@ -15,13 +16,22 @@ public sealed record DiagnosticPolicy(
 
     public bool IsEnabled(MistDiagnostic descriptor)
     {
-        if(descriptor.Policy != PolicyClass.Optional)
-        {
-            return true;
-        }
+        return DiagnosticAdmission.IsEnabled(descriptor.Policy == PolicyClass.Optional,
+            descriptor.EnabledByDefault, descriptor.Number.Value, this);
+    }
 
-        return descriptor.EnabledByDefault
-            ? !Disabled.Contains(descriptor.Number)
-            : Enabled.Contains(descriptor.Number);
+    bool IDiagnosticPolicyLookup.IsDisabled(string number)
+    {
+        return Disabled.Contains(DiagnosticNumber.Mint(number));
+    }
+
+    bool IDiagnosticPolicyLookup.IsExplicitlyEnabled(string number)
+    {
+        return Enabled.Contains(DiagnosticNumber.Mint(number));
+    }
+
+    bool IDiagnosticPolicyLookup.IsPromoted(string number)
+    {
+        return Promoted.Contains(DiagnosticNumber.Mint(number));
     }
 }

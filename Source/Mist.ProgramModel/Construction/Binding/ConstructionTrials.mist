@@ -1,0 +1,283 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public enum ConstructionOutcome
+{
+    Unchosen,
+    Refused,
+    Ambiguous,
+    Settled
+}
+
+public abstract IConstructionChoice
+{
+    IConstructor? Selected { get; }
+    bool IsAmbiguous { get; }
+}
+
+public abstract ITargetedTrial
+{
+    IFailureValue Bound { get; }
+    bool HasErrors { get; }
+    bool Proves(IMistType target);
+    IFailureValue Apply(bool report);
+}
+
+public abstract IConstructionCall
+{
+    IReadOnlyList<IFailureValue> Arguments { get; }
+    IEqualityComparer<IMistType> Identity { get; }
+    IConstructorFit Fit { get; }
+    bool HasWrittenRef { get; }
+    bool IsWrittenRef(int argument);
+    bool IsSpread(IFailureValue argument);
+    IConstructionChoice Choose(IReadOnlyList<IConstructor> fitting);
+    IConstructionChoice Rank(IReadOnlyList<IConstructor> fitting);
+    ConstructionResult? Retry(IReadOnlyList<IConstructor> candidates);
+    ITargetedTrial Try(int argument, IMistType target);
+}
+
+public sealed class ConstructionResult
+{
+    public ConstructionOutcome Outcome { get; }
+    public IReadOnlyList<IFailureValue> Arguments { get; }
+    public IConstructionChoice? Choice { get; }
+
+    public ConstructionResult(ConstructionOutcome outcome, IReadOnlyList<IFailureValue> arguments, IConstructionChoice? choice)
+    {
+        this.Outcome = outcome;
+        this.Arguments = arguments;
+        this.Choice = choice;
+    }
+}
+
+public static class ConstructionTrials
+{
+    public static ConstructionResult Decide(bool invalid, IReadOnlyList<IConstructor> offers, IConstructionCall call)
+    {
+        var arguments = call.Arguments;
+        if (invalid)
+        {
+            return new ConstructionResult(ConstructionOutcome.Unchosen, arguments, void);
+        }
+
+        var candidates = ConstructorConstraintRules.OfArity(offers, arguments.Count);
+        var fitting = AsWritten(candidates, call);
+        if (fitting.Count > 0)
+        {
+            if (call.HasWrittenRef || HoldsSpreadOrFailure(call))
+            {
+                return new ConstructionResult(ConstructionOutcome.Unchosen, arguments, void);
+            }
+
+            return Concluded(arguments, Chosen(fitting, call));
+        }
+
+        if (!HoldsFailure(call) && call.Retry(candidates) is ConstructionResult targeted)
+        {
+            return targeted;
+        }
+
+        return new ConstructionResult(ConstructionOutcome.Refused, arguments, void);
+    }
+
+    public static ConstructionResult? Retarget(IReadOnlyList<IConstructor> candidates, IConstructionCall call)
+    {
+        var checks = new ConstructionChecks(call);
+        var fitting = new List<IConstructor>();
+        foreach (var candidate in candidates)
+        {
+            if (checks.Prove(candidate))
+            {
+                fitting.Add(candidate);
+            }
+        }
+
+        if (fitting.Count == 0)
+        {
+            return void;
+        }
+
+        var choice = call.Rank(fitting);
+        if (choice.Selected is IConstructor winner)
+        {
+            return Concluded(checks.Apply(winner), choice);
+        }
+
+        return Concluded(call.Arguments, choice);
+    }
+
+    private static List<IConstructor> AsWritten(IReadOnlyList<IConstructor> candidates, IConstructionCall call)
+    {
+        var fitting = new List<IConstructor>();
+        foreach (var candidate in candidates)
+        {
+            if (FitsAsWritten(candidate, call))
+            {
+                fitting.Add(candidate);
+            }
+        }
+
+        return fitting;
+    }
+
+    private static bool FitsAsWritten(IConstructor candidate, IConstructionCall call)
+    {
+        var parameters = candidate.Parameters;
+        for (var i = 0; i < parameters.Count; i = i + 1)
+        {
+            if (!ConstructorConstraintRules.Fits(call.Arguments[i], parameters[i].Type, call.Fit))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static IConstructionChoice Chosen(IReadOnlyList<IConstructor> fitting, IConstructionCall call)
+    {
+        var choice = call.Choose(fitting);
+        if (ArrayLiteralTrials.IsUnanswered(choice.Selected is not void, choice.IsAmbiguous))
+        {
+            return call.Rank(fitting);
+        }
+
+        return choice;
+    }
+
+    private static ConstructionResult Concluded(IReadOnlyList<IFailureValue> arguments, IConstructionChoice choice)
+    {
+        var outcome = ConstructionOutcome.Refused;
+        if (choice.Selected is not void)
+        {
+            outcome = ConstructionOutcome.Settled;
+        }
+        else if (choice.IsAmbiguous)
+        {
+            outcome = ConstructionOutcome.Ambiguous;
+        }
+
+        return new ConstructionResult(outcome, arguments, choice);
+    }
+
+    private static bool HoldsSpreadOrFailure(IConstructionCall call)
+    {
+        foreach (var argument in call.Arguments)
+        {
+            if (call.IsSpread(argument) || call.Fit.IsFailed(argument))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HoldsFailure(IConstructionCall call)
+    {
+        foreach (var argument in call.Arguments)
+        {
+            if (call.Fit.IsFailed(argument))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+internal sealed class ConstructionCheck
+{
+    public bool IsProven { get; }
+    public ITargetedTrial? Trial { get; }
+
+    public ConstructionCheck(bool isProven, ITargetedTrial? trial)
+    {
+        this.IsProven = isProven;
+        this.Trial = trial;
+    }
+}
+
+internal sealed class ConstructionChecks
+{
+    private readonly IConstructionCall call;
+    private readonly List<Dictionary<IMistType, ConstructionCheck>> made;
+
+    public ConstructionChecks(IConstructionCall call)
+    {
+        this.call = call;
+        this.made = new List<Dictionary<IMistType, ConstructionCheck>>(call.Arguments.Count);
+        for (var i = 0; i < call.Arguments.Count; i = i + 1)
+        {
+            this.made.Add(new Dictionary<IMistType, ConstructionCheck>(call.Identity));
+        }
+    }
+
+    public bool Prove(IConstructor candidate)
+    {
+        var parameters = candidate.Parameters;
+        for (var i = 0; i < parameters.Count; i = i + 1)
+        {
+            if (!this.At(i, parameters[i].Type).IsProven)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public IReadOnlyList<IFailureValue> Apply(IConstructor winner)
+    {
+        var parameters = winner.Parameters;
+        var applied = new List<IFailureValue>(parameters.Count);
+        for (var i = 0; i < parameters.Count; i = i + 1)
+        {
+            if (this.At(i, parameters[i].Type).Trial is ITargetedTrial trial)
+            {
+                applied.Add(trial.Apply(false));
+            }
+            else
+            {
+                applied.Add(this.call.Arguments[i]);
+            }
+        }
+
+        return applied;
+    }
+
+    private ConstructionCheck At(int argument, IMistType target)
+    {
+        var known = this.made[argument];
+        if (known.ContainsKey(target))
+        {
+            return known[target];
+        }
+
+        var check = this.Check(argument, target);
+        known.Add(target, check);
+        return check;
+    }
+
+    private ConstructionCheck Check(int argument, IMistType target)
+    {
+        var value = this.call.Arguments[argument];
+        if (ConstructorConstraintRules.Fits(value, target, this.call.Fit))
+        {
+            return new ConstructionCheck(true, void);
+        }
+
+        if (this.call.IsWrittenRef(argument) || this.call.Fit.IsMethodGroup(value))
+        {
+            return new ConstructionCheck(false, void);
+        }
+
+        var trial = this.call.Try(argument, target);
+        return new ConstructionCheck(!trial.HasErrors && !this.call.Fit.IsFailed(trial.Bound) && trial.Proves(target), trial);
+    }
+}

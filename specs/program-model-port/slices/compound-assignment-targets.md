@@ -37,6 +37,7 @@ conversion nodes and metadata lists. No structural key or equality implementatio
   context lifetimes, service calls and immutable C# node construction. CompoundUpdateFacts.cs
   exposes entity shape and the existing numeric/underlying services. Remove these when
   contexts, operator services, bound entities and constructors are callable directly in Mist.
+  CompoundLiteralSite in that file only constructs typed literals and has the same retirement condition.
 
 ## Verification and cost
 
@@ -44,5 +45,26 @@ Dedicated Tier 1 tests cover direct target and update decisions. Existing Tier 2
 binding tests cover the internal chain, and existing analysis and storage seam tests protect
 its consumers. Assembly assertions select MistProgramModel in the variant and Mist.Core in
 the default. Both builds use the same commit with distinct checkouts and fresh external
-Storm/ProgramModel output directories. Allocation measurements and executed results are
-recorded below after implementation.
+Storm/ProgramModel output directories. Allocation measurements are recorded below.
+
+
+On Darwin arm64, .NET 10.0.13, a Release harness over the Debug compiler at
+`f5f53112551e7bf05e777c496d0922b260c738eb` used compiled delegates to the real
+AssignmentTargets and CompoundAssignmentBinder consumers. Inputs and contexts were
+constructed once, outside measurement. After 1,000 warmups,
+GC.GetAllocatedBytesForCurrentThread measured 100,000 calls per query and 10,000
+bindings of `x += 2` against a hand-built Int32 local.
+
+| Consumer | Default seed, B/call | Mist target, B/call |
+|---|---:|---:|
+| AccessNodeOf for `x.Y` | 0 | 0 |
+| AccessNodeOf for `((x.Y))` | 0 | 0 |
+| HasFailedType for a declared local | 0 | 0 |
+| OwnOne for Int32 | 88 | 88 |
+| Whole compound binding | 4,256 | 5,560 |
+
+The last row includes existing operator binding, conversions and proof services;
+it is not an isolated cost of this slice. The target walk creates no list and
+keeps no traversal state beyond one borrowed node. Explicit integer comparisons
+of its syntax/storage tags avoid boxing through Mist's general enum equality
+lowering. Reference identity of the borrowed syntax and entities is unchanged.

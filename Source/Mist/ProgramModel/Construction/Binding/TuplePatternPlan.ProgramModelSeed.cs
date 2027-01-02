@@ -76,8 +76,7 @@ internal sealed class TuplePatternPlan
 
         var common = steps.Unrefined(first);
         var shared = true;
-        var types = new List<IMistType>(candidates.Count);
-        types.Add(first);
+        var types = new List<IMistType>(candidates.Count) { first };
         for(var i = 1; i < candidates.Count; i++)
         {
             var item = candidates[i].ElementTypes[index];

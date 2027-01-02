@@ -89,7 +89,7 @@ public sealed class TuplePatternPlanTests
         Assert.Same(bound.Constituent ?? input, bound.NarrowedType);
         Assert.Null(bound.TestedType);
         Assert.Same(integer, bound.Elements[0].NarrowedType);
-        IMistType payload = survivors switch
+        var payload = survivors switch
         {
             "one" => text,
             "none" => ErrorType.Instance,

@@ -1,10 +1,8 @@
 namespace Mist.ProgramModel.Construction.Members;
 
-internal enum CopyAccess
+public enum CopyAccess
 {
     Never,
-
     WhereCopied,
-
-    Always,
+    Always
 }

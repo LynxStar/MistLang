@@ -13,30 +13,12 @@ internal static class StormEntryLocation
 {
     public static Location Of(SourceText source, string? entryPath, int line, int column)
     {
-        var path = entryPath ?? source.Path;
-        if(line <= 0 || column <= 0)
-        {
-            return new FileOnly(path);
-        }
+        var offset = StormLexerBridge.Offset(source.Path, source.Contents, entryPath, line, column);
+        return Create(source, entryPath ?? source.Path, offset);
+    }
 
-        var offset = 0;
-        for(var remaining = line - 1; remaining > 0; remaining--)
-        {
-            offset = source.Contents.IndexOf('\n', offset);
-            if(offset < 0)
-            {
-                return new FileOnly(path);
-            }
-
-            offset++;
-        }
-
-        offset += column - 1;
-        if(offset > source.Contents.Length || !string.Equals(path, source.Path, StringComparison.Ordinal))
-        {
-            return new FileOnly(path);
-        }
-
-        return new SourcePoint(new SourceIdentity(source), offset);
+    public static Location Create(SourceText source, string path, int? offset)
+    {
+        return offset is int position ? new SourcePoint(new SourceIdentity(source), position) : new FileOnly(path);
     }
 }

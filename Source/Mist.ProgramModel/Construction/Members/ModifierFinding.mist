@@ -1,0 +1,62 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.ProgramModel.Construction.Members;
+
+public enum ModifierRefusal
+{
+    ConflictingDisciplines,
+    StampableOffStruct,
+    PureAndLocal,
+    ReadonlyImpliedByPure,
+    MisplacedPurity,
+    LocalWithoutInstance,
+    AsyncOnType,
+    RefOnOperator,
+    SealedOnOperator,
+    ReadonlyOnOperator,
+    OwnedOnOperator,
+    AffineOnOperator,
+    RefOnField
+}
+
+public sealed class ModifierFinding
+{
+    public ModifierRefusal Refusal { get; }
+    public string Written { get; }
+    public string Place { get; }
+    public string Hint { get; }
+
+    public ModifierFinding(ModifierRefusal refusal) : this(refusal, "", "", "")
+    {
+    }
+
+    public ModifierFinding(ModifierRefusal refusal, string written, string place, string hint)
+    {
+        this.Refusal = refusal;
+        this.Written = written;
+        this.Place = place;
+        this.Hint = hint;
+    }
+}
+
+public sealed class ModifierJudgment
+{
+    public Accessibility Accessibility { get; }
+    public bool IsReadonly { get; }
+    public bool IsPure { get; }
+    public bool IsLocal { get; }
+    public bool ReturnsReadonlyRef { get; }
+    public IReadOnlyList<ModifierFinding> Findings { get; }
+
+    public ModifierJudgment(
+        Accessibility accessibility, bool isReadonly, bool isPure, bool isLocal, bool returnsReadonlyRef, IReadOnlyList<ModifierFinding> findings)
+    {
+        this.Accessibility = accessibility;
+        this.IsReadonly = isReadonly;
+        this.IsPure = isPure;
+        this.IsLocal = isLocal;
+        this.ReturnsReadonlyRef = returnsReadonlyRef;
+        this.Findings = findings;
+    }
+}

@@ -1,0 +1,49 @@
+using System;
+using System.Collections.Immutable;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
+
+namespace Mist.ProgramModel.Construction.Scaffolding;
+
+public static class BlockNamespaceName
+{
+    public static string Build(BlockNamespaceNamespaceDeclarationNode declaration, string parentNamespace)
+    {
+        var declaredName = QualifiedNameHelper.Build(declaration.Name);
+        if (string.IsNullOrEmpty(parentNamespace))
+        {
+            return declaredName;
+        }
+
+        return parentNamespace + "." + declaredName;
+    }
+
+    public static ImmutableArray<string> DeclaredIn(CompilationUnitNode ast)
+    {
+        var names = ImmutableArray.CreateBuilder<string>();
+        foreach (var item in ast.Items)
+        {
+            if (item is NamespaceItemTopLevelItemNode entry)
+            {
+                if (entry.NamespaceDeclaration is BlockNamespaceNamespaceDeclarationNode block)
+                {
+                    names.Add(QualifiedNameHelper.Build(block.Name));
+                }
+
+                if (entry.NamespaceDeclaration is FileScopedNamespaceNamespaceDeclarationNode file)
+                {
+                    foreach (var child in file.Body)
+                    {
+                        if (child is NamespaceNamespaceItemNamespaceBodyItemNode nested &&
+                            nested.NamespaceDeclaration is BlockNamespaceNamespaceDeclarationNode outer)
+                        {
+                            names.Add(QualifiedNameHelper.Build(outer.Name));
+                        }
+                    }
+                }
+            }
+        }
+
+        return names.ToImmutable();
+    }
+}

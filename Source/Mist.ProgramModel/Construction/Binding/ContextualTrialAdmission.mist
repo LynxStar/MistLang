@@ -1,0 +1,155 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public enum ContextualOutcome
+{
+    Refused,
+    FailedEarlier,
+    Fits
+}
+
+public readonly struct ContextualAttempt
+{
+    public IFailureValue Bound { get; }
+    public bool Failed { get; }
+
+    public ContextualAttempt(IFailureValue bound, bool failed)
+    {
+        this.Bound = bound;
+        this.Failed = failed;
+    }
+}
+
+public abstract IContextualTrialFacts
+{
+    ContextualAttempt Attempt(IFailureValue expression, IMistType target);
+    bool FailedEarlier(IFailureValue value);
+    IReadOnlyList<IFailureValue>? Elements(IFailureValue value);
+    bool AwaitsElements(IFailureValue expression);
+    bool SecondChoice { get; }
+    bool IsSwitch(IFailureValue value);
+    bool HoldsForeignElement(IFailureValue value, bool secondChoice);
+    bool IsError(IFailureValue value);
+    bool HasConstructor(IFailureValue value);
+    int? FormCount(IFailureValue value);
+    IReadOnlyList<IFailureValue> Arguments(IFailureValue value);
+    IMistType Target(IFailureValue value, int index);
+    bool IsImplicit(IMistType source, IMistType target);
+    bool ConstantFits(IFailureValue value, IMistType target);
+    bool TupleFits(IFailureValue value, IMistType target);
+}
+
+public sealed class ContextualTrialAdmission
+{
+    private readonly IContextualTrialFacts facts;
+    private readonly Dictionary<(IFailureValue, IMistType), ContextualOutcome> outcomes;
+
+    public ContextualTrialAdmission(IContextualTrialFacts facts)
+    {
+        this.facts = facts;
+        this.outcomes = new Dictionary<(IFailureValue, IMistType), ContextualOutcome>();
+    }
+
+    public bool Fits(IFailureValue expression, IMistType target, bool admitEarlier)
+    {
+        var key = (expression, target);
+        var outcome = ContextualOutcome.Refused;
+        if(this.outcomes.ContainsKey(key))
+        {
+            outcome = this.outcomes[key];
+        }
+        else
+        {
+            outcome = this.Classify(expression, target);
+            this.outcomes[key] = outcome;
+        }
+
+        return outcome == ContextualOutcome.Fits || (admitEarlier && outcome == ContextualOutcome.FailedEarlier);
+    }
+
+    private ContextualOutcome Classify(IFailureValue expression, IMistType target)
+    {
+        var trial = this.facts.Attempt(expression, target);
+        if(trial.Failed)
+        {
+            return ContextualOutcome.Refused;
+        }
+
+        var bound = trial.Bound;
+        if(this.facts.FailedEarlier(bound))
+        {
+            return ContextualOutcome.FailedEarlier;
+        }
+
+        if(this.facts.Elements(bound) is IReadOnlyList<IFailureValue> elements && elements.Count > 0)
+        {
+            if(!this.facts.AwaitsElements(expression) || this.facts.HoldsForeignElement(bound, true) || !this.AcceptsElements(elements))
+            {
+                return ContextualOutcome.Refused;
+            }
+        }
+
+        if(this.facts.HoldsForeignElement(bound, this.facts.SecondChoice || this.facts.IsSwitch(bound))
+            || !this.AcceptsConstruction(bound) || !this.facts.IsImplicit(bound.Type, target))
+        {
+            return ContextualOutcome.Refused;
+        }
+
+        return ContextualOutcome.Fits;
+    }
+
+    private bool AcceptsElements(IReadOnlyList<IFailureValue> elements)
+    {
+        for(var i = 0; i < elements.Count; i = i + 1)
+        {
+            var value = elements[i];
+            if(this.facts.Elements(value) is IReadOnlyList<IFailureValue> nested)
+            {
+                if(!this.AcceptsElements(nested))
+                {
+                    return false;
+                }
+            }
+            else if(!this.AcceptsConstruction(value))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool AcceptsConstruction(IFailureValue value)
+    {
+        if(this.facts.HasConstructor(value) && this.facts.FormCount(value) is int count)
+        {
+            var arguments = this.facts.Arguments(value);
+            if(count != arguments.Count)
+            {
+                return false;
+            }
+
+            for(var i = 0; i < count; i = i + 1)
+            {
+                var argument = arguments[i];
+                if(!this.AcceptsConstruction(argument) || !this.Converts(argument, this.facts.Target(value, i)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return !this.facts.IsError(value);
+    }
+
+    private bool Converts(IFailureValue argument, IMistType target)
+    {
+        return this.facts.IsImplicit(argument.Type, target)
+            || this.facts.ConstantFits(argument, target)
+            || this.facts.TupleFits(argument, target);
+    }
+}

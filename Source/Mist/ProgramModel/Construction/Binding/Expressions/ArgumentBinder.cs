@@ -508,43 +508,22 @@ internal static class ArgumentBinder
         IMistType? sourceReceiver = null)
         where T : class, IOverload
     {
-        var written = argumentList?.GetAllExpressions() ?? [];
-        var interner = context.ProgramModel.TypeInterner;
-        var sole = SoleByArity(candidates, written.Length, typeArguments, statedFor);
-        var substitution = TypeSubstitution.ForPath(
-            receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner);
-        substitution = sole is null
-            ? substitution.WithAssociatedTypes(sourceReceiver, interner)
-            : substitution.WithAssociatedTypes(sourceReceiver, sole, interner);
-
-        if(sole is not null && (statedFor?.Invoke(sole) ?? typeArguments) is { } stated)
-        {
-            substitution = substitution.Extend(TypeSubstitution.ForMethod(sole, stated));
-        }
-
-        var form = sole is null ? CallForm.Empty : CallForm.ForBinding(sole.ParametersList, substitution, written, interner);
+        var site = new CallTargetingSite<T>(candidates, argumentList?.GetAllExpressions() ?? [],
+            context.ProgramModel.TypeInterner, receiverConstructed, paths, typeArguments, statedFor, sourceReceiver);
+        var plan = CallTargeting.Plan(site, ValuePack.Facts, ParamsCollection.Facts);
+        var form = site.BindingForm;
         var targets = form.Arguments.Select(match => match.Target).ToArray();
         var targetFailures = form.Arguments.Select(match => match.Declared.IsFailed).ToArray();
-
-        var settled = sole is null
-            || (typeArguments is null && sole.TypeParametersList.Count > 0);
+        PackSlot? absorbing = plan.Pack is { } pack ? new PackSlot(pack.Index, (TypeParameter?)pack.Own, pack.Inferring) : null;
 
         return BindTargeted(
             argumentList, targets, ctx, context,
-            settlesMethodGroups: settled,
-            defersLambdas: settled && candidates.Count > 0,
-            defersContextual: candidates.Count > 0 && (sole is null || (typeArguments is null && sole.TypeParametersList.Count > 0)),
-            absorbing: sole is null ? null : Absorbing(sole, inferring: typeArguments is null),
+            settlesMethodGroups: plan.SettlesGroups,
+            defersLambdas: plan.Defers,
+            defersContextual: plan.Defers,
+            absorbing: absorbing,
             targetFailures: targetFailures,
-            inferredParameters: typeArguments is null ? sole?.TypeParametersList : null);
-    }
-
-    private static PackSlot? Absorbing(IOverload sole, bool inferring)
-    {
-        return ValuePack.FlattenedSlot(sole.ParametersList) is { } flattened
-            && ValuePack.PackParameterOf(sole.ParametersList[flattened]) is { } pack
-                ? new PackSlot(flattened, sole.TypeParametersList.Contains(pack) ? pack : null, inferring)
-                : null;
+            inferredParameters: plan.InfersParameters ? candidates[plan.Sole].TypeParametersList : null);
     }
 
     /// <summary>
@@ -560,102 +539,8 @@ internal static class ArgumentBinder
         BindingContext ctx,
         BuilderContext context)
     {
-        var interner = context.ProgramModel.TypeInterner;
-        var contextuallyBound = arguments.Select((argument, i) =>
-        {
-            if(argument is ArrayLiteralExpression literal)
-            {
-                var arrayTarget = i < form.Arguments.Count && !form.Arguments[i].Parameter.Modifier.IsRef ? form.Arguments[i].Target : null;
-                return ArrayArguments.Settle(literal, arrayTarget, ctx, context);
-            }
-
-            if(argument is MethodGroupExpression || (argument is not (TupleLiteralExpression or SwitchExpression) && !TupleArgumentConversion.IsDeferred(argument)))
-            {
-                return argument;
-            }
-
-            if(i >= form.Arguments.Count)
-            {
-                return argument is UnboundLambdaExpression or UnboundContextualExpression ? new ErrorExpression(argument.Node) : argument;
-            }
-
-            var match = form.Arguments[i];
-            var parameter = match.Parameter;
-            var target = match.Target;
-
-            if(argument is TupleLiteralExpression tuple)
-            {
-                var settled = TupleArgumentConversion.IsDeferred(tuple)
-                    ? LiteralBinder.SettleTupleValue(tuple, target, ctx, context, parameter.IsFailed) : tuple;
-                return parameter.Modifier.IsRef ? settled : TupleLiteralSlots.Entering(settled, target, interner, substitution);
-            }
-
-            if(argument is SwitchExpression)
-            {
-                return parameter.Modifier.IsRef ? argument : TupleLiteralSlots.Entering(argument, target, interner, substitution);
-            }
-
-            if(argument is not UnboundLambdaExpression lambda)
-            {
-                return ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
-            }
-
-            var bound = !parameter.IsFailed && ContextualLambdaTarget.Of(target, interner) is { ReturnType: ErrorType } shape && !arguments.Any(PriorFailure.Of)
-                ? LambdaBinder.BindWithParameters(lambda.Lambda, shape.ParameterTypes, ctx, context)
-                : LambdaTrials.BindAgainst(lambda, target, ctx, context, parameter.IsFailed);
-
-            if(bound is LambdaExpression { IsAsync: true } built
-                && ContextualLambdaTarget.Of(match.Declared.Type, interner)?.ReturnType is TypeParameter)
-            {
-                built.ResultInferred = true;
-            }
-
-            return bound;
-        }).ToList();
-
-        var placed = SpreadPlaces.Lent(contextuallyBound, form);
-        return MethodGroupConversion.Settle(placed, form, context, ctx.Scope);
-    }
-
-    /// <summary>
-    /// The parameters of the one candidate taking this many arguments, and as many type arguments as the
-    /// call states, or null where none or several do. Several cannot be narrowed here: choosing between
-    /// them needs the argument types, which are what this is about to produce. An argument that cannot be
-    /// bound WITHOUT a target therefore survives untyped and the selection settles it -- a method group
-    /// (<see cref="MethodGroupConversion"/>), lambda (<see cref="UnboundLambdaExpression"/>), or contextual
-    /// value (<see cref="UnboundContextualExpression"/>), which a
-    /// sole GENERIC candidate leaves untyped too, its parameter types waiting on the type arguments.
-    /// </summary>
-    private static T? SoleByArity<T>(
-        IReadOnlyList<T> candidates, int argumentCount, IReadOnlyList<IMistType>? typeArguments,
-        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor)
-        where T : class, IOverload
-    {
-        T? sole = null;
-
-        foreach(var candidate in candidates)
-        {
-            if(!Fills(candidate.ParametersList, argumentCount)
-                || ((statedFor?.Invoke(candidate) ?? typeArguments) is { } stated && candidate.TypeParametersList.Count != stated.Count))
-            {
-                continue;
-            }
-
-            if(sole is not null)
-            {
-                return null;
-            }
-
-            sole = candidate;
-        }
-
-        return sole;
-    }
-
-    private static bool Fills(IReadOnlyList<Parameter> parameters, int argumentCount)
-    {
-        return parameters.Count == argumentCount
-            || ((ValuePack.FlattenedSlot(parameters) is not { } flattened || ValuePack.ElementOf(parameters[flattened]) is not null)
-                && ValuePack.AcceptsCount(parameters, argumentCount));
+        var site = new CallSettlementSite(arguments, form, substitution, ctx, context);
+        CallSettlement.Settle(site);
+        return site.Settled;
     }
 }

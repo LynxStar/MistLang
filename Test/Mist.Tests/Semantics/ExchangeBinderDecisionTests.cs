@@ -89,8 +89,20 @@ public sealed class ExchangeBinderDecisionTests
         Assert.Same(source, taken.Type);
         Assert.Same(typed ? destination : source, statement.Local.Type);
         Assert.False(statement.Local.IsFailed);
+        Assert.Same(take, statement.Local.DeclarationNode);
+        Assert.Same(taken, statement.Local.FailureSource);
         Assert.Same(statement.Local, f.Scope.Locals["made"]);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AnUnrecognizedLoopInitializerCannotDeclareATake()
+    {
+        var node = new ForInitializerExpressionForInitializerNode();
+
+        var error = Assert.Throws<InvalidOperationException>(() => ExchangeBinder.BindDeclaration(node, f.Binding, f.Builder));
+
+        Assert.Equal("ICE: no take declaration binds a ForInitializerExpressionForInitializerNode.", error.Message);
     }
 
     [Fact]

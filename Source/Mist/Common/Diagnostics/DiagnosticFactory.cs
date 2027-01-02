@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Globalization;
 using Mist.Common.Source;
 
 namespace Mist.Common.Diagnostics;
@@ -37,55 +36,56 @@ public static class DiagnosticFactory
         ProviderCode? native = null,
         string? analyzerName = null)
     {
-        origin = origin.BoundsFault is null
-            ? DiagnosticHelper.Place(origin.Location, origin.Frames)
-            : origin with { Location = new Absent(AbsenceReason.OutOfBounds) };
-        var boundsFault = origin.BoundsFault;
-        related = ValidateRelated(related, ref boundsFault);
         var values = arguments.ToImmutableArray();
-        var reason = Breach(descriptor, values);
+        var verdict = OccurrenceValidation.Validate(
+            origin.BoundsFault, origin.Location.Reading(), Readings(related), new DescriptorArguments(descriptor, values));
+        var location = verdict.KeepsLocation ? origin.Location : new Absent(AbsenceReason.OutOfBounds);
         var occurrence = new Diagnostic(
-            descriptor, values, descriptor.DefaultSeverity, stage, origin.Location, related, origin.Frames, analyzerName, native,
-            rendersFallback: reason is not null, legacyText: null, cause);
+            descriptor, values, descriptor.DefaultSeverity, stage, location, Placed(related, verdict.MisplacedRelated), origin.Frames, analyzerName, native,
+            rendersFallback: verdict.RendersFallback, legacyText: null, cause);
 
-        var breaches = ImmutableArray.CreateBuilder<Diagnostic>();
-        if(reason is not null)
+        var breaches = ImmutableArray.CreateBuilder<Diagnostic>(verdict.Breaches.Count);
+        foreach(var breach in verdict.Breaches)
         {
+            var (reported, slots) = Report(breach, descriptor, stage);
             breaches.Add(new Diagnostic(
-                InternalDiagnostics.ArgumentSchemaBreach,
-                [new NameValue(descriptor.Number.Value), new EnumValue(stage.ToString()), new TextValue(reason)],
-                DiagnosticSeverity.Error, stage, origin.Location, default, origin.Frames, analyzerName, null,
+                reported, slots, DiagnosticSeverity.Error, stage, location, default, origin.Frames, analyzerName, null,
                 rendersFallback: false, legacyText: null));
         }
 
-        if(boundsFault is { } fault)
-        {
-            breaches.Add(new Diagnostic(
-                InternalDiagnostics.LocationOutOfBounds,
-                [new EnumValue(stage.ToString()), new NameValue(descriptor.Number.Value), new TextValue(fault)],
-                DiagnosticSeverity.Error, stage, origin.Location, default, origin.Frames, analyzerName, null,
-                rendersFallback: false, legacyText: null));
-        }
-
-        return new Admission(occurrence, breaches.ToImmutable());
+        return new Admission(occurrence, breaches.MoveToImmutable());
     }
 
-    private static ImmutableArray<RelatedLocation> ValidateRelated(ImmutableArray<RelatedLocation> related, ref string? boundsFault)
+    private static (MistDiagnostic Descriptor, ImmutableArray<SlotValue> Arguments) Report(OccurrenceBreach breach, MistDiagnostic descriptor, PipelineStage stage)
     {
-        if(related.IsDefaultOrEmpty)
+        var number = new NameValue(descriptor.Number.Value);
+        var producer = new EnumValue(stage.ToString());
+        var detail = new TextValue(breach.Detail);
+
+        return breach.Kind == OccurrenceBreachKind.ArgumentSchema
+            ? (InternalDiagnostics.ArgumentSchemaBreach, [number, producer, detail])
+            : (InternalDiagnostics.LocationOutOfBounds, [producer, number, detail]);
+    }
+
+    private static ImmutableArray<LocationReading> Readings(ImmutableArray<RelatedLocation> related)
+    {
+        return related.IsDefaultOrEmpty ? [] : [.. related.Select(item => item.Location.Reading())];
+    }
+
+    private static ImmutableArray<RelatedLocation> Placed(ImmutableArray<RelatedLocation> related, IReadOnlyList<int> misplaced)
+    {
+        if(misplaced.Count == 0)
         {
             return related;
         }
 
-        var validated = ImmutableArray.CreateBuilder<RelatedLocation>(related.Length);
-        foreach(var item in related)
+        var placed = related.ToBuilder();
+        foreach(var index in misplaced)
         {
-            var placed = DiagnosticHelper.Place(item.Location);
-            boundsFault ??= placed.BoundsFault;
-            validated.Add(item with { Location = placed.Location });
+            placed[index] = placed[index] with { Location = new Absent(AbsenceReason.OutOfBounds) };
         }
 
-        return validated.MoveToImmutable();
+        return placed.ToImmutable();
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "The span stays in the adapter's signature for the producers Phase 2 migrates; without the text it was computed against it cannot be placed.")]
@@ -114,125 +114,5 @@ public static class DiagnosticFactory
         return new Diagnostic(
             descriptor, [new TextValue(renderedText)], severity, stage, location, default, default, analyzerName, native,
             rendersFallback: false, legacyText: renderedText);
-    }
-
-    private static string? Breach(MistDiagnostic descriptor, ImmutableArray<SlotValue> values)
-    {
-        if(!TemplateSyntax.TryParse(descriptor.Template, out var segments, out var error))
-        {
-            return $"the template does not parse: {error}";
-        }
-
-        var placeholders = TemplateSyntax.Placeholders(segments).ToList();
-        if(placeholders.Count == 0)
-        {
-            return null;
-        }
-
-        if(TemplateSyntax.IsPositional(segments))
-        {
-            var highest = placeholders.Max(name => int.Parse(name, CultureInfo.InvariantCulture));
-            if(highest >= values.Length)
-            {
-                return $"placeholder {{{highest}}} has no argument ({values.Length} supplied)";
-            }
-
-            for(var i = 0; i < values.Length; i++)
-            {
-                if(Malformed($"argument {i}", values[i]) is { } reason)
-                {
-                    return reason;
-                }
-            }
-
-            return null;
-        }
-
-        if(values.Length != descriptor.Slots.Length)
-        {
-            return $"{descriptor.Slots.Length} slots declared but {values.Length} arguments supplied";
-        }
-
-        for(var i = 0; i < descriptor.Slots.Length; i++)
-        {
-            var slot = descriptor.Slots[i];
-            var subject = $"slot '{slot.Name}'";
-            var value = values[i];
-            if(value is null)
-            {
-                return $"{subject} is null";
-            }
-
-            if(value.Kind != slot.Kind)
-            {
-                return $"{subject} is {slot.Kind} but the argument is {value.Kind}";
-            }
-
-            var element = value switch
-            {
-                SequenceValue sequence => sequence.ElementKind,
-                OptionalValue optional => optional.ElementKind,
-                _ => (SlotKind?)null,
-            };
-
-            if(slot.ElementKind is { } expected && element != expected)
-            {
-                return $"{subject} carries {expected} but the argument carries {element}";
-            }
-
-            if(Malformed(subject, value) is { } reason)
-            {
-                return reason;
-            }
-        }
-
-        return null;
-    }
-
-    // Record types cannot enforce composite payload kinds; validation must walk nested values.
-    private static string? Malformed(string subject, SlotValue? value)
-    {
-        switch(value)
-        {
-            case null:
-                return $"{subject} is null";
-
-            case OptionalValue { Value: { } payload } optional:
-                return Payload(subject, optional.ElementKind, payload, "its value");
-
-            case SequenceValue sequence:
-                if(sequence.Items.IsDefault)
-                {
-                    return $"{subject} has no item list";
-                }
-
-                for(var i = 0; i < sequence.Items.Length; i++)
-                {
-                    if(Payload(subject, sequence.ElementKind, sequence.Items[i], $"item {i}") is { } reason)
-                    {
-                        return reason;
-                    }
-                }
-
-                return null;
-
-            default:
-                return null;
-        }
-    }
-
-    private static string? Payload(string subject, SlotKind expected, SlotValue? item, string position)
-    {
-        if(item is null)
-        {
-            return $"{subject} has a null {position}";
-        }
-
-        if(item.Kind != expected)
-        {
-            return $"{subject} carries {expected} but {position} is {item.Kind}";
-        }
-
-        return Malformed($"{subject} {position}", item);
     }
 }

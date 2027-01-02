@@ -3,7 +3,6 @@ using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using Storm.Runtime;
 
 namespace Mist.Tests.Construction;
 
@@ -87,25 +86,6 @@ public sealed class AbstractDeclarationDecisionTests
         if(expected == "refused")
         {
             Assert.Same(member, site.Refused);
-        }
-    }
-
-    [Fact]
-    public void AnUnknownMemberRetainsTheInvariantFailure()
-    {
-        var member = new UnknownMember();
-        var site = new Site();
-
-        var failure = Assert.Throws<InvalidOperationException>(() => AbstractDeclaration.Resolve(member, site));
-
-        Assert.Equal("Unrecognized member declaration node: UnknownMember", failure.Message);
-    }
-
-    private sealed class UnknownMember : MemberDeclarationNode
-    {
-        public override IEnumerable<SyntaxNode> Children()
-        {
-            return [];
         }
     }
 

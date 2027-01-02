@@ -1,0 +1,124 @@
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+public abstract IAnonymousMemberSteps
+{
+    void RefuseProjection(PostfixNode projection);
+    void RefuseRepeat(AnonymousPropertyNode member, string name);
+    IMistType BindUntargeted(ExpressionNode value);
+    IMistType BindUntargeted(PostfixNode projection);
+}
+
+public sealed class AnonymousMembers
+{
+    public IReadOnlyList<string> Names { get; }
+    public IReadOnlyList<IMistType> Types { get; }
+    public bool HasRepeat { get; }
+
+    private AnonymousMembers(IReadOnlyList<string> names, IReadOnlyList<IMistType> types, bool hasRepeat)
+    {
+        this.Names = names;
+        this.Types = types;
+        this.HasRepeat = hasRepeat;
+    }
+
+    public static AnonymousMembers? Bind(AnonymousPropertyListNode list, IAnonymousMemberSteps steps)
+    {
+        var names = new List<string>();
+        var types = new List<IMistType>();
+        var hasRepeat = false;
+        for (var i = 0; i <= list.AnonymousPropertys.Length; i = i + 1)
+        {
+            var member = list.AnonymousProperty;
+            if (i > 0)
+            {
+                member = list.AnonymousPropertys[i - 1];
+            }
+
+            if (NameOf(member) is string name)
+            {
+                if (names.Contains(name))
+                {
+                    steps.RefuseRepeat(member, name);
+                    hasRepeat = true;
+                }
+
+                if (BindValue(member, steps) is IMistType bound)
+                {
+                    names.Add(name);
+                    types.Add(bound);
+                }
+            }
+            else
+            {
+                if (member is ProjectedAnonymousPropertyAnonymousPropertyNode unnamed)
+                {
+                    steps.RefuseProjection(unnamed.Projection);
+                }
+
+                return void;
+            }
+        }
+
+        return new AnonymousMembers(names, types, hasRepeat);
+    }
+
+    public static string? NameOf(AnonymousPropertyNode member)
+    {
+        if (member is ExplicitAnonymousPropertyAnonymousPropertyNode written)
+        {
+            return written.Name.Lexeme;
+        }
+
+        if (member is ProjectedAnonymousPropertyAnonymousPropertyNode projected)
+        {
+            return ProjectedName(projected.Projection);
+        }
+
+        return void;
+    }
+
+    private static string? ProjectedName(PostfixNode projection)
+    {
+        if (projection.Suffix.Length > 0)
+        {
+            var last = projection.Suffix[projection.Suffix.Length - 1];
+            if (last is MemberAccessSuffixPostfixSuffixNode access)
+            {
+                return access.Name.Lexeme;
+            }
+
+            if (last is OptionalMemberAccessSuffixPostfixSuffixNode optional)
+            {
+                return optional.Name.Lexeme;
+            }
+
+            return void;
+        }
+
+        if (projection.Target is IdentifierExpressionPrimaryNode identifier)
+        {
+            return identifier.Name.Lexeme;
+        }
+
+        return void;
+    }
+
+    private static IMistType? BindValue(AnonymousPropertyNode member, IAnonymousMemberSteps steps)
+    {
+        if (member is ExplicitAnonymousPropertyAnonymousPropertyNode written)
+        {
+            return steps.BindUntargeted(written.Value);
+        }
+
+        if (member is ProjectedAnonymousPropertyAnonymousPropertyNode projected)
+        {
+            return steps.BindUntargeted(projected.Projection);
+        }
+
+        return void;
+    }
+}

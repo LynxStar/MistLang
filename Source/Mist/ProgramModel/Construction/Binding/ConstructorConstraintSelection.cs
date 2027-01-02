@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -15,19 +14,13 @@ internal static class ConstructorConstraintSelection
 {
     public static bool Fits(Expression argument, IMistType target, BuilderContext context)
     {
-        var interner = context.ProgramModel.TypeInterner;
-
-        return argument is MethodGroupExpression group && !PriorFailure.Of(group)
-            ? MethodGroupConversion.Accepts(group, target, interner, context.Resolver.ConstructTask)
-            : Assignability.Judge(argument, target, interner) is null;
+        return ConstructorConstraintRules.Fits(argument, target, new ConstructorFit(context));
     }
 
     public static ErrorExpression Refuse(
         TypeParameter parameter, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        var signatures = Signatures(parameter);
-
-        if(node is TargetTypedNewExpressionPrimaryNode or TargetTypedNewExpressionNoArgsPrimaryNode)
+        if(ConstructorConstraintRules.NamesTarget(node))
         {
             return OverloadFailure.Retain(arguments, node, diagnostics, () => diagnostics.ReportAtNodeTyped(
                 ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, DiagnosticSnapshot.Type(parameter, parameter.Name)));
@@ -38,21 +31,14 @@ internal static class ConstructorConstraintSelection
                 ProgramModelDiagnostics.NoMatchingConstructorConstraint, node, null,
                 new NameValue(parameter.Name),
                 new SequenceValue(SlotKind.Type, [.. arguments.Select(argument => (SlotValue)DiagnosticSnapshot.Type(argument.Type))]),
-                new SequenceValue(SlotKind.Text, signatures.Count == 0
-                    ? [new TextValue("none")]
-                    : [.. signatures.Select(signature => (SlotValue)new TextValue($"new({string.Join(", ", signature.Select(TypeDisplay.Mist))})"))])));
+                new SequenceValue(SlotKind.Text, [.. ConstructorConstraintRules.Available(Signatures(parameter), TypeDisplay.Mist)
+                    .Select(signature => (SlotValue)new TextValue(signature))])));
     }
 
     public static List<IReadOnlyList<IMistType>> Signatures(TypeParameter parameter)
     {
-        var signatures = parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(constraint => constraint.ParameterTypes).ToList();
-
-        if(ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct) && !signatures.Exists(signature => signature.Count == 0))
-        {
-            signatures.Insert(0, []);
-        }
-
-        return signatures;
+        return ConstructorConstraintRules.Signatures(
+            parameter.ConstraintsList, ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct));
     }
 
     public static List<Constructor> Overloads(TypeParameter parameter)
@@ -65,25 +51,60 @@ internal static class ConstructorConstraintSelection
 
     public static Constructor? Find(ConcreteType type, TypeSubstitution closing, IReadOnlyList<IMistType> signature, TypeInterner? interner)
     {
-        return type.ConstructorsList.Find(constructor =>
-            IsOffered(constructor, signature.Count)
-            && constructor.ParametersList.Select((parameter, i) =>
-                IsSameInput(closing.Apply(parameter.Type, interner), signature[i])).All(same => same));
+        return (Constructor?)ConstructorConstraintRules.Find(type.ConstructorsList, signature, new Inputs(closing, interner));
     }
 
-    /// <summary>
-    /// A constraint names types alone and its factory passes values, which a <c>readonly ref</c> parameter takes and a
-    /// writable <c>ref</c> does not.
-    /// </summary>
     public static bool IsOffered(Constructor constructor, int inputs)
     {
-        return constructor.Modifiers is { IsStatic: false, Accessibility: Accessibility.Public }
-            && constructor.ParametersList.Count == inputs
-            && !constructor.ParametersList.Exists(parameter => parameter.Modifier is { IsRef: true, IsReadonly: false });
+        return ConstructorConstraintRules.IsOffered(constructor, inputs);
     }
 
     public static bool IsSameInput(IMistType left, IMistType right)
     {
-        return ConversionRelation.IsIdentity(left, right) || (left is TypeParameter parameter && parameter.IsSameParameter(right));
+        return ConstructorConstraintRules.IsSameInput(left, right, Inputs.AsWritten);
+    }
+
+    private sealed class Inputs(TypeSubstitution closing, TypeInterner? interner) : IConstructorInputs
+    {
+        public static readonly Inputs AsWritten = new(TypeSubstitution.Empty, null);
+
+        public IMistType Close(IMistType declared)
+        {
+            return closing.Apply(declared, interner);
+        }
+
+        public bool IsIdentity(IMistType left, IMistType right)
+        {
+            return ConversionRelation.IsIdentity(left, right);
+        }
+
+        public bool IsSameParameter(IMistType left, IMistType right)
+        {
+            return left is TypeParameter parameter && parameter.IsSameParameter(right);
+        }
+    }
+}
+
+internal sealed class ConstructorFit(BuilderContext context) : IConstructorFit
+{
+    public bool IsMethodGroup(IFailureValue value)
+    {
+        return value is MethodGroupExpression;
+    }
+
+    public bool IsFailed(IFailureValue value)
+    {
+        return PriorFailure.Of((Expression)value);
+    }
+
+    public bool AcceptsGroup(IFailureValue group, IMistType target)
+    {
+        return MethodGroupConversion.Accepts(
+            (MethodGroupExpression)group, target, context.ProgramModel.TypeInterner, context.Resolver.ConstructTask);
+    }
+
+    public bool IsAssignable(IFailureValue value, IMistType target)
+    {
+        return Assignability.Judge((Expression)value, target, context.ProgramModel.TypeInterner) is null;
     }
 }

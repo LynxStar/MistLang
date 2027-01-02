@@ -248,7 +248,7 @@ diagnostic that says to declare a dependent parameter (Requirement 8.1).
 `ResolveNamed` finds the definition before it resolves any argument
 (`ScopeResolver.cs:281-312`), but `ResolveTypeArgument` is not told which slot
 it fills (`ScopeResolver.cs:678`). The three-argument `ResolveTypeArguments`
-(`ScopeResolver.SpreadArguments.cs:12`) already has the definition and gains
+(`ScopeResolver.TypeArguments.cs`) already has the definition and gains
 the walk: for each argument, the parameter at that position.
 
 - A type slot resolves as today.

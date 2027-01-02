@@ -114,4 +114,16 @@ public sealed class AnonymousObjectBinderDecisionTests
         Assert.Equal(["X", "x"], bound.AnonymousType.MemberNames);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
+
+    [Fact]
+    public void AnUnnameableProjectionDropsTheValuesBoundBeforeIt()
+    {
+        _ = f.Local("first", f.Built.Type("Int32"));
+        var literal = (AnonymousTypeExpressionPrimaryNode)ParsedSyntax.Parse("new { first, first, (first), missing }", MistParser.WithPositions.ParsePrimary);
+
+        var refused = Assert.IsType<ErrorExpression>(AnonymousObjectBinder.Bind(literal, f.Binding, f.Builder));
+
+        Assert.Empty(refused.Children);
+        Assert.Equal(["MIST0688", "MIST0416"], f.Diagnostics.ToImmutableArray().Select(refusal => refusal.Number.Value));
+    }
 }

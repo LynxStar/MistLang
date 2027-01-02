@@ -1,0 +1,153 @@
+using System.Collections.Immutable;
+using System.Text;
+
+namespace Mist.Common.Diagnostics;
+
+public sealed class TemplateParse
+{
+    public ImmutableArray<TemplateSegment>? Segments { get; }
+    public string? Error { get; }
+
+    public TemplateParse(ImmutableArray<TemplateSegment>? segments, string? error)
+    {
+        this.Segments = segments;
+        this.Error = error;
+    }
+}
+
+public sealed class TemplateParser
+{
+    private readonly string template;
+    private int position;
+    private string? error;
+
+    private TemplateParser(string template)
+    {
+        this.template = template;
+        this.position = 0;
+        this.error = void;
+    }
+
+    public static TemplateParse Parse(string template)
+    {
+        var parser = new TemplateParser(template);
+        var segments = parser.ReadSegments(false);
+        return new TemplateParse(segments, parser.error);
+    }
+
+    private ImmutableArray<TemplateSegment>? ReadSegments(bool insideConditional)
+    {
+        var segments = ImmutableArray.CreateBuilder<TemplateSegment>();
+        var literal = new StringBuilder();
+
+        while (this.position < this.template.Length && !(insideConditional && this.IsClosing()))
+        {
+            var current = this.template[this.position];
+            if (current != '{' && current != '}')
+            {
+                literal.Append(current);
+                this.position = this.position + 1;
+            }
+            else if (this.IsDoubled(current))
+            {
+                literal.Append(current);
+                this.position = this.position + 2;
+            }
+            else if (current == '}')
+            {
+                this.error = $"unescaped '}' at offset {this.position}";
+                return void;
+            }
+            else
+            {
+                TemplateParser.Flush(literal, segments);
+                if (this.ReadSlot(insideConditional) is TemplateSegment slot)
+                {
+                    segments.Add(slot);
+                }
+                else
+                {
+                    return void;
+                }
+            }
+        }
+
+        TemplateParser.Flush(literal, segments);
+        return segments.ToImmutable();
+    }
+
+    private TemplateSegment? ReadSlot(bool insideConditional)
+    {
+        var open = this.position;
+        var name = this.NameAt(open + 1);
+        var close = open + 1 + name.Length;
+        if (close == this.template.Length)
+        {
+            this.error = "unclosed '{' at offset " + $"{open}";
+            return void;
+        }
+
+        if (!TemplateName.IsValid(name))
+        {
+            this.error = $"placeholder '{name}' at offset {open} is not a slot name or a positional index";
+            return void;
+        }
+
+        if (this.template[close] == '}')
+        {
+            this.position = close + 1;
+            return new TemplatePlaceholder(name);
+        }
+
+        if (insideConditional)
+        {
+            this.error = $"conditional '{name}' at offset {open} is nested inside another conditional";
+            return void;
+        }
+
+        this.position = close + 1;
+        if (this.ReadSegments(true) is ImmutableArray<TemplateSegment> body)
+        {
+            if (this.position == this.template.Length)
+            {
+                this.error = $"unclosed conditional '{name}'";
+                return void;
+            }
+
+            this.position = this.position + 1;
+            return new TemplateConditional(name, body);
+        }
+
+        return void;
+    }
+
+    private bool IsClosing()
+    {
+        return this.template[this.position] == '}' && !this.IsDoubled('}');
+    }
+
+    private bool IsDoubled(char brace)
+    {
+        return this.position + 1 < this.template.Length && this.template[this.position + 1] == brace;
+    }
+
+    private string NameAt(int start)
+    {
+        var name = new StringBuilder();
+        for (var end = start; end < this.template.Length && this.template[end] != '}' && this.template[end] != '?'; end = end + 1)
+        {
+            name.Append(this.template[end]);
+        }
+
+        return name.ToString() ?? "";
+    }
+
+    private static void Flush(StringBuilder literal, ImmutableArray<TemplateSegment>.Builder segments)
+    {
+        if (literal.Length > 0)
+        {
+            segments.Add(new TemplateLiteral(literal.ToString() ?? ""));
+            literal.Clear();
+        }
+    }
+}

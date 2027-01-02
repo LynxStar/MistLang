@@ -17,10 +17,4 @@ internal static partial class OverloadResolution
         return EnumNumber(argument, interner) is not null
             && ConversionClassifier.Classify(argument, ConversionRelation.Unrefined(parameter), interner) == ConversionKind.Implicit;
     }
-
-    private static int CompareEnumNumbers(IMistType argument, IMistType left, IMistType right, TypeInterner interner)
-    {
-        var isExact = ConversionRelation.IsIdentity(argument, left) || ConversionRelation.IsIdentity(argument, right);
-        return CompareConversions(isExact ? argument : EnumNumber(argument, interner) ?? argument, left, right);
-    }
 }

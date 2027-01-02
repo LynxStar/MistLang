@@ -1,0 +1,125 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract IRankedSignature
+{
+    int TypeParameterCount { get; }
+    bool HasPack { get; }
+    IMistType ParameterType(int argumentCount, int index);
+}
+
+public static class SignatureOrder
+{
+    public static bool PrefersFixedTypeArity(
+        IRankedSignature left, IRankedSignature right, int? statedTypeArity, int argumentCount, IRankingRelations relations)
+    {
+        if (statedTypeArity is int written)
+        {
+            return left.TypeParameterCount == written && right.TypeParameterCount != written
+                && !left.HasPack
+                && !IsMoreSpecific(right, left, argumentCount, relations);
+        }
+
+        return false;
+    }
+
+    // The tie break between applicants no argument separates: a parameter fixed at the declaration beats one the
+    // receiver's type argument supplies. `this[int i]` takes an int in every instantiation, where `this[K key]` takes
+    // whatever that instantiation gives K, so at K = int the two coincide and the fixed one is the narrower intent.
+    // Fixed all the way down, so `Take(int[])` beats `Take(K[])`, and a candidate declaring no type parameters of its
+    // own is settled first. Neither side is fixed in `Take(A)` beside `Take(B)`, nor in `Take(K, int)` beside
+    // `Take(int, K)`, which stay ambiguous.
+    //
+    // Ranking asks only on identical closed parameter types, which keeps this a tie break rather than a second ranking.
+    // Without that gate one position's genericity would settle a tie in another, and `Take(short, int)` would beat a
+    // generic `Take(uint, T)` for a byte argument, though method-overloading Requirement 3.3 gives a signed and an
+    // unsigned target no preference. Refusing the coinciding pair instead would leave neither callable, since the type a
+    // cast would name is what they already share.
+    public static bool IsMoreSpecific(IRankedSignature left, IRankedSignature right, int argumentCount, IRankingRelations relations)
+    {
+        var rightIsGeneric = right.TypeParameterCount > 0;
+        if ((left.TypeParameterCount > 0) != rightIsGeneric)
+        {
+            return rightIsGeneric;
+        }
+
+        var moreSpecificSomewhere = false;
+        for (var i = 0; i < argumentCount; i = i + 1)
+        {
+            var comparison = Compare(left.ParameterType(argumentCount, i), right.ParameterType(argumentCount, i), relations);
+            if (comparison > 0)
+            {
+                return false;
+            }
+
+            if (comparison < 0)
+            {
+                moreSpecificSomewhere = true;
+            }
+        }
+
+        return moreSpecificSomewhere;
+    }
+
+    private static int Compare(IMistType left, IMistType right, IRankingRelations relations)
+    {
+        var leftIsOpen = left is ITypeParameter;
+        var rightIsOpen = right is ITypeParameter;
+        if (leftIsOpen || rightIsOpen)
+        {
+            return ConversionOrder.Prefer(rightIsOpen, leftIsOpen);
+        }
+
+        if (left is IConstructedType leftConstructed && right is IConstructedType rightConstructed
+            && relations.IsIdentity(leftConstructed.Definition, rightConstructed.Definition))
+        {
+            return CompareParts(leftConstructed.TypeArguments, rightConstructed.TypeArguments, relations);
+        }
+
+        if (left is ITupleType leftTuple && right is ITupleType rightTuple)
+        {
+            return CompareParts(leftTuple.ElementTypes, rightTuple.ElementTypes, relations);
+        }
+
+        if (relations.OptionalInner(left) is IMistType leftInner && relations.OptionalInner(right) is IMistType rightInner)
+        {
+            return Compare(leftInner, rightInner, relations);
+        }
+
+        if (left is IFunctionType leftFunction && right is IFunctionType rightFunction)
+        {
+            return CompareParts(WithResult(leftFunction), WithResult(rightFunction), relations);
+        }
+
+        return 0;
+    }
+
+    private static IReadOnlyList<IMistType> WithResult(IFunctionType function)
+    {
+        var parts = new List<IMistType>();
+        parts.AddRange(function.ParameterTypes);
+        parts.Add(function.ReturnType);
+        return parts;
+    }
+
+    private static int CompareParts(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, IRankingRelations relations)
+    {
+        if (left.Count != right.Count)
+        {
+            return 0;
+        }
+
+        var leftIsMoreSpecific = false;
+        var rightIsMoreSpecific = false;
+        for (var i = 0; i < left.Count; i = i + 1)
+        {
+            var comparison = Compare(left[i], right[i], relations);
+            leftIsMoreSpecific = leftIsMoreSpecific || comparison < 0;
+            rightIsMoreSpecific = rightIsMoreSpecific || comparison > 0;
+        }
+
+        return ConversionOrder.Prefer(leftIsMoreSpecific, rightIsMoreSpecific);
+    }
+}

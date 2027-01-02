@@ -16,7 +16,7 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// a generic method's first shares an ordinal with its enclosing type's first, and an index would
 /// answer for the method's parameter out of the receiver's arguments.
 /// </summary>
-internal sealed partial class TypeSubstitution
+internal sealed partial class TypeSubstitution : IClosingSubstitution
 {
     public static readonly TypeSubstitution Empty = new([]);
 

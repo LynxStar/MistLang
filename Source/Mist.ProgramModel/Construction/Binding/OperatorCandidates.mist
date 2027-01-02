@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract IOperatorCandidate
+{
+    IOperator Declared { get; }
+    IMistType Owner { get; }
+    IReadOnlyList<IMistType> ParameterTypes { get; }
+    bool UsesConstrainedDispatch { get; }
+    string? OwnerSignature { get; }
+    string? DeclarationSignature { get; }
+}
+
+public abstract IOperatorSite
+{
+    IOperatorCandidate? Close(IOperatorCandidate candidate);
+    bool IsImplicit(IMistType operand, IMistType target);
+    bool Accepts(IMistType target, IMistType operand);
+    bool ConstantFits(int index, IMistType target);
+    bool MoreSpecific(IOperator left, IOperator right);
+}
+
+public sealed class OperatorCandidates
+{
+    private readonly IReadOnlyList<IMistType> operands;
+    private readonly IMistType? declaredBy;
+    private readonly IOperatorSite site;
+    private readonly IRankingRelations relations;
+    private readonly HashSet<(IOperator, string)> seen;
+    private readonly List<IOperatorCandidate> applicable;
+
+    public OperatorCandidates(IReadOnlyList<IMistType> operands, IMistType? declaredBy, IOperatorSite site, IRankingRelations relations)
+    {
+        this.operands = operands;
+        this.declaredBy = declaredBy;
+        this.site = site;
+        this.relations = relations;
+        this.seen = new HashSet<(IOperator, string)>();
+        this.applicable = new List<IOperatorCandidate>();
+    }
+
+    public void Add(IOperatorCandidate candidate)
+    {
+        if (this.declaredBy is IMistType required)
+        {
+            var owner = candidate.Owner;
+            if (owner is IConstructedType constructed)
+            {
+                owner = constructed.Definition;
+            }
+
+            if (!Object.ReferenceEquals(owner, required))
+            {
+                return;
+            }
+        }
+
+        if (this.seen.Add((candidate.Declared, candidate.Owner.FullyQualifiedName))
+            && this.site.Close(candidate) is IOperatorCandidate closed && this.Applies(closed))
+        {
+            this.applicable.Add(closed);
+        }
+    }
+
+    private bool Applies(IOperatorCandidate candidate)
+    {
+        var kind = candidate.Declared.Kind;
+        var needsImplicit = candidate.UsesConstrainedDispatch || kind == OperatorKind.EqualEqual || kind == OperatorKind.NotEqual;
+        for (var i = 0; i < this.operands.Count; i = i + 1)
+        {
+            var operand = this.operands[i];
+            var target = candidate.ParameterTypes[i];
+            var accepted = false;
+            if (needsImplicit || operand is ITypeParameter)
+            {
+                accepted = this.site.IsImplicit(operand, target);
+            }
+            else
+            {
+                accepted = this.site.Accepts(target, operand);
+            }
+
+            if (!accepted && (candidate.Declared.Modifiers.IsIntrinsic || !this.site.ConstantFits(i, target)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public OperatorOutcome Decide()
+    {
+        var unbeaten = new List<IOperatorCandidate>();
+        for (var i = 0; i < this.applicable.Count; i = i + 1)
+        {
+            var beaten = false;
+            for (var j = 0; j < this.applicable.Count && !beaten; j = j + 1)
+            {
+                beaten = i != j && this.Beats(this.applicable[j], this.applicable[i]);
+            }
+
+            if (!beaten)
+            {
+                unbeaten.Add(this.applicable[i]);
+            }
+        }
+
+        if (unbeaten.Count == 0)
+        {
+            return new OperatorOutcome(void, unbeaten);
+        }
+
+        var first = unbeaten[0];
+        if (unbeaten.Count > 1)
+        {
+            var owner = first.OwnerSignature;
+            var signature = first.DeclarationSignature;
+            for (var i = 1; i < unbeaten.Count; i = i + 1)
+            {
+                if (!Object.Equals(owner, unbeaten[i].OwnerSignature) || !Object.Equals(signature, unbeaten[i].DeclarationSignature))
+                {
+                    return new OperatorOutcome(void, unbeaten);
+                }
+            }
+        }
+
+        unbeaten.Clear();
+        return new OperatorOutcome(first, unbeaten);
+    }
+
+    private bool Beats(IOperatorCandidate left, IOperatorCandidate right)
+    {
+        var better = false;
+        var identical = true;
+        for (var i = 0; i < this.operands.Count; i = i + 1)
+        {
+            var a = left.ParameterTypes[i];
+            var b = right.ParameterTypes[i];
+            var comparison = ConversionOrder.Conversions(this.operands[i], a, b, this.relations);
+            if (comparison > 0)
+            {
+                return false;
+            }
+
+            better = better || comparison < 0;
+            identical = identical && this.relations.IsIdentity(a, b);
+        }
+
+        return better || (identical && this.site.MoreSpecific(left.Declared, right.Declared));
+    }
+}
+
+public sealed class OperatorOutcome
+{
+    public IOperatorCandidate? Winner { get; }
+    public IReadOnlyList<IOperatorCandidate> Tied { get; }
+
+    public OperatorOutcome(IOperatorCandidate? winner, IReadOnlyList<IOperatorCandidate> tied)
+    {
+        this.Winner = winner;
+        this.Tied = tied;
+    }
+}

@@ -283,6 +283,23 @@ public sealed class ClosedOperatorBindingTests
     }
 
     [Fact]
+    public void OppositeOperandPreferencesLeaveOnlyTheUnbeatenOperatorsInDiscoveryOrder()
+    {
+        var shape = HandBuiltModel.Class("Shape");
+        var circle = HandBuiltModel.Class("Circle", shape);
+        var exactRight = Declare(shape, OperatorKind.Plus, Integer, shape, circle);
+        _ = Declare(shape, OperatorKind.Plus, Integer, shape, shape);
+        var exactLeft = Declare(shape, OperatorKind.Plus, Integer, circle, shape);
+        _ = f.Local("c", circle);
+
+        var bound = Assert.IsType<BinaryExpression>(Bind(ParsedSyntax.Expression("c + c")));
+
+        Assert.Null(bound.Operator);
+        Assert.Equal(new[] { exactRight, exactLeft }, bound.AmbiguousOperators.Select(candidate => candidate.Declaration));
+        Assert.All(bound.AmbiguousOperators, candidate => Assert.Same(shape, candidate.Owner));
+    }
+
+    [Fact]
     public void AFailedOperand_KeepsItsCauseAndSelectsNothing()
     {
         var (tag, _, _, _) = Tag();

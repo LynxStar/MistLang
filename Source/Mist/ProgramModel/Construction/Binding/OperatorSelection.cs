@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -33,22 +34,18 @@ internal static class OperatorSelection
     public static (ClosedOperator? Selected, IReadOnlyList<ClosedOperator> Tied) Select(
         OperatorKind kind, IReadOnlyList<IMistType> operands, IReadOnlyList<Int128?>? constants, TypeInterner? interner, IMistType? declaredBy = null)
     {
-        var applicable = operands
-            .SelectMany(operand => DeclaredOn(operand, kind, operands.Count, interner))
-            .Where(candidate => declaredBy is null || ReferenceEquals((candidate.Owner as ConstructedType)?.Definition ?? candidate.Owner, declaredBy))
-            .DistinctBy(candidate => (candidate.Declaration, candidate.Owner.FullyQualifiedName))
-            .Select(candidate => Close(candidate, operands, interner))
-            .OfType<ClosedOperator>()
-            .Where(candidate => Applies(candidate, operands, constants))
-            .ToList();
+        var site = new OperatorSite(operands, constants, interner);
+        var candidates = new OperatorCandidates(operands, declaredBy, site, RankingRelations.Instance);
+        foreach(var operand in operands)
+        {
+            foreach(var candidate in DeclaredOn(operand, kind, operands.Count, interner))
+            {
+                candidates.Add(candidate);
+            }
+        }
 
-        var unbeaten = applicable.FindAll(candidate => !applicable.Exists(
-            other => !ReferenceEquals(other, candidate) && Beats(other, candidate, operands)));
-
-        var distinct = unbeaten.DistinctBy(candidate => (
-            OverloadSignature.TypeOf(candidate.Owner), OverloadSignature.Of(candidate.Declaration, TypeSubstitution.Empty, null)));
-
-        return distinct.Count() == 1 ? (unbeaten[0], []) : (null, unbeaten);
+        var outcome = candidates.Decide();
+        return ((ClosedOperator?)outcome.Winner, outcome.Tied.Count == 0 ? [] : outcome.Tied.Cast<ClosedOperator>().ToArray());
     }
 
     public static IEnumerable<ClosedOperator> DeclaredOn(IMistType operand, OperatorKind kind, int arity, TypeInterner? interner)
@@ -235,49 +232,33 @@ internal static class OperatorSelection
             || (ConversionClassifier.IsFree(from, to, interner) && ResultTypes.Fits(from, to, interner));
     }
 
-    private static bool Applies(ClosedOperator candidate, IReadOnlyList<IMistType> operands, IReadOnlyList<Int128?>? constants)
+    private sealed class OperatorSite(
+        IReadOnlyList<IMistType> operands, IReadOnlyList<Int128?>? constants, TypeInterner? interner) : IOperatorSite
     {
-        var requiresImplicitConversion = candidate.Declaration.UsesConstrainedDispatch
-            || candidate.Declaration.Kind is OperatorKind.EqualEqual or OperatorKind.NotEqual;
-
-        for(var i = 0; i < operands.Count; i++)
+        public IOperatorCandidate? Close(IOperatorCandidate candidate)
         {
-            var parameter = candidate.ParameterTypes[i];
-            var constant = constants is not null && i < constants.Count ? constants[i] : null;
-
-            var accepts = requiresImplicitConversion || operands[i] is TypeParameter
-                ? ConversionClassifier.IsImplicit(operands[i], parameter, interner: null)
-                : OperatorAdmissibility.Accepts(parameter, operands[i]);
-
-            if(!accepts
-                && !(constant is { } value && !candidate.Declaration.Modifiers.IsIntrinsic && ConstantConversion.Fits(value, operands[i], parameter)))
-            {
-                return false;
-            }
+            return OperatorSelection.Close((ClosedOperator)candidate, operands, interner);
         }
 
-        return true;
-    }
-
-    private static bool Beats(ClosedOperator left, ClosedOperator right, IReadOnlyList<IMistType> operands)
-    {
-        var strictlyBetterSomewhere = false;
-        var identical = true;
-
-        for(var i = 0; i < operands.Count; i++)
+        public bool IsImplicit(IMistType operand, IMistType target)
         {
-            var comparison = OverloadResolution.CompareConversions(operands[i], left.ParameterTypes[i], right.ParameterTypes[i]);
-
-            if(comparison > 0)
-            {
-                return false;
-            }
-
-            strictlyBetterSomewhere |= comparison < 0;
-            identical &= ConversionRelation.IsIdentity(left.ParameterTypes[i], right.ParameterTypes[i]);
+            return ConversionClassifier.IsImplicit(operand, target, interner: null);
         }
 
-        return strictlyBetterSomewhere
-            || (identical && OverloadResolution.MoreSpecificSignature(left.Declaration, right.Declaration, operands.Count));
+        public bool Accepts(IMistType target, IMistType operand)
+        {
+            return OperatorAdmissibility.Accepts(target, operand);
+        }
+
+        public bool ConstantFits(int index, IMistType target)
+        {
+            return constants is not null && index < constants.Count && constants[index] is { } value
+                && ConstantConversion.Fits(value, operands[index], target);
+        }
+
+        public bool MoreSpecific(IOperator left, IOperator right)
+        {
+            return OverloadResolution.MoreSpecificSignature((Operator)left, (Operator)right, operands.Count);
+        }
     }
 }

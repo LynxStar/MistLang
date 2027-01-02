@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model.Types;
+
+public static class UnionCanonicalization
+{
+    public static List<IMistType> Normalize(IReadOnlyList<IMistType> constituents, func<IMistType, IMistType, bool> sameButNames)
+    {
+        var distinct = new List<IMistType>(constituents.Count);
+        Gather(constituents, distinct, sameButNames);
+        Sort(distinct);
+        return distinct;
+    }
+
+    public static IMistType? Bare(IReadOnlyList<IMistType> normalized)
+    {
+        if (normalized.Count == 1)
+        {
+            return normalized[0];
+        }
+
+        return void;
+    }
+
+    private static void Gather(
+        IReadOnlyList<IMistType> constituents, List<IMistType> distinct, func<IMistType, IMistType, bool> sameButNames)
+    {
+        for (var i = 0; i < constituents.Count; i = i + 1)
+        {
+            var constituent = constituents[i];
+            if (constituent is IUnionType nested)
+            {
+                Gather(nested.Constituents, distinct, sameButNames);
+            }
+            else
+            {
+                Admit(constituent, distinct, sameButNames);
+            }
+        }
+    }
+
+    private static void Admit(IMistType constituent, List<IMistType> distinct, func<IMistType, IMistType, bool> sameButNames)
+    {
+        for (var i = 0; i < distinct.Count; i = i + 1)
+        {
+            var seen = distinct[i];
+            if (sameButNames(seen, constituent))
+            {
+                if (seen is INamedTupleType named && !SameNames(named, constituent))
+                {
+                    distinct[i] = named.Underlying;
+                }
+
+                return;
+            }
+        }
+
+        distinct.Add(constituent);
+    }
+
+    private static bool SameNames(INamedTupleType named, IMistType constituent)
+    {
+        if (constituent is INamedTupleType other && other.ElementNames.Count == named.ElementNames.Count)
+        {
+            for (var i = 0; i < named.ElementNames.Count; i = i + 1)
+            {
+                if (!StringComparer.Ordinal.Equals(named.ElementNames[i], other.ElementNames[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    // List.Sort is unstable, and types with one qualified name must keep the order they were written in.
+    private static void Sort(List<IMistType> distinct)
+    {
+        for (var i = 1; i < distinct.Count; i = i + 1)
+        {
+            var moved = distinct[i];
+            var name = moved.FullyQualifiedName;
+            var slot = i;
+            while (slot > 0 && StringComparer.Ordinal.Compare(distinct[slot - 1].FullyQualifiedName, name) > 0)
+            {
+                distinct[slot] = distinct[slot - 1];
+                slot = slot - 1;
+            }
+
+            distinct[slot] = moved;
+        }
+    }
+}

@@ -4,7 +4,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-internal sealed record TupleSlot(Expression Element, IMistType Slot, bool Free, bool Reached)
+internal sealed record TupleSlot(Expression Element, IMistType Slot, bool Free, bool Reached) : ITupleLeaf
 {
     public static IReadOnlyList<(Expression Element, IMistType Slot)>? Paired(Expression value, IMistType target)
     {

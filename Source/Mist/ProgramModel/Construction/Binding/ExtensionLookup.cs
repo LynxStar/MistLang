@@ -83,7 +83,7 @@ internal static class ExtensionLookup
                 ? beaten
                 : WithoutOutranked([.. methods, .. beaten], enclosing, programModel.TypeInterner).FindAll(beaten.Contains);
 
-            return new MethodGroupResult(WithoutOutranked(methods, enclosing, programModel.TypeInterner), LessSpecific: lessSpecific);
+            return new MethodGroupResult(WithoutOutranked(methods, enclosing, programModel.TypeInterner), lessSpecific: lessSpecific);
         }
 
         // Answered only where the caller can RECLASSIFY the access into a call to the carrier's
@@ -115,7 +115,7 @@ internal static class ExtensionLookup
                 return EnclosingNamespaces(callSite).Contains(chosen.Block.NamespaceName)
                     || others.TrueForAll(other => other.Block.NamespaceName == chosen.Block.NamespaceName || !CloseAlike(chosen, other, programModel.TypeInterner))
                         ? chosen
-                        : new AmbiguousResult(tied, Depth: 0);
+                        : new AmbiguousResult(tied, depth: 0);
             }
         }
 

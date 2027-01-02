@@ -130,7 +130,7 @@ internal sealed class ParameterBuilder
         if(parameter.Type.First is SpreadSingleTypeRefSingleTypeRefNode)
         {
             diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SpreadValueParameter, parameter, null, new NameValue(parameter.Name.Lexeme));
-            return new TypeResolution(ErrorType.Instance, IsFailed: true);
+            return new TypeResolution(ErrorType.Instance, isFailed: true);
         }
 
         return PackNamedBy(parameter, scope) is { } pack

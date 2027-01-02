@@ -152,7 +152,7 @@ public sealed class AccessibilityRefusalTests
         var naming = fragment.Namings[0];
         var derived = fragment.Class("Derived");
         derived.BaseType = naming.Named.DeclaringType;
-        Assert.Null(AccessibilityAnalyzer.DecideNaming(naming with { Owner = derived }));
+        Assert.Null(AccessibilityAnalyzer.DecideNaming(new TypeNaming(naming.Named, naming.Node, derived, naming.Assembly)));
     }
 
     private static DeclarationFragments Naming(string name)

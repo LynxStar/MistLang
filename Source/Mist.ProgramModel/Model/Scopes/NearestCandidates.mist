@@ -1,0 +1,88 @@
+using System.Collections.Generic;
+
+namespace Mist.ProgramModel.Model.Scopes;
+
+internal readonly struct Candidate
+{
+    public LookupResult Result { get; }
+    public int Depth { get; }
+    public int Rank { get; }
+
+    public Candidate(LookupResult result, int depth, int rank)
+    {
+        this.Result = result;
+        this.Depth = depth;
+        this.Rank = rank;
+    }
+}
+
+public sealed class NearestCandidates
+{
+    private readonly List<Candidate> candidates;
+
+    public NearestCandidates()
+    {
+        this.candidates = new List<Candidate>();
+    }
+
+    public int Count => this.candidates.Count;
+
+    public void Add(LookupResult result, int depth)
+    {
+        this.candidates.Add(new Candidate(result, depth, RankOf(result)));
+    }
+
+    public LookupResult Decide(LookupResult? methods, int methodDepth)
+    {
+        var nearest = 2147483647;
+        if (methods is not void)
+        {
+            nearest = methodDepth;
+        }
+
+        foreach (var candidate in this.candidates)
+        {
+            if (candidate.Depth < nearest)
+            {
+                nearest = candidate.Depth;
+            }
+        }
+
+        var closest = new List<LookupResult>();
+        if (methods is LookupResult group && methodDepth == nearest)
+        {
+            closest.Add(group);
+        }
+
+        for (var rank = 0; rank < 4; rank = rank + 1)
+        {
+            foreach (var candidate in this.candidates)
+            {
+                if (candidate.Rank == rank && candidate.Depth == nearest)
+                {
+                    closest.Add(candidate.Result);
+                }
+            }
+        }
+
+        if (closest.Count == 0)
+        {
+            return new NotFoundResult();
+        }
+
+        if (closest.Count == 1)
+        {
+            return closest[0];
+        }
+
+        return new AmbiguousResult(closest, nearest);
+    }
+
+    private static int RankOf(LookupResult result)
+    {
+        if (result is TypeResult) { return 0; }
+        if (result is FieldResult) { return 1; }
+        if (result is PropertyResult) { return 2; }
+        return 3;
+    }
+}

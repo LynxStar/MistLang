@@ -73,6 +73,6 @@ internal static class SpreadMember
         // are open-ended; an ordinary member only collides on the stem plus an index.
         return nameIsSpread
             ? name.Length > stem.Length && name.StartsWith(stem, StringComparison.Ordinal)
-            : SpreadProjectionName.TryGetIndex(stem, name, out _);
+            : SpreadProjectionName.IndexOf(stem, name) is not null;
     }
 }

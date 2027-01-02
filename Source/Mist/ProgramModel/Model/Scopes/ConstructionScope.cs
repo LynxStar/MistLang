@@ -33,14 +33,14 @@ internal sealed class ConstructionScope(Scope parent, ConstructedType constructi
     {
         return found switch
         {
-            FieldResult field => field with { BaseConstructions = [construction, .. field.BaseConstructions] },
-            PropertyResult property => property with { BaseConstructions = [construction, .. property.BaseConstructions] },
-            MethodGroupResult group => group with
-            {
-                Paths = group.Methods.ToDictionary(
+            FieldResult field => field.Along((ConstructedType[])[construction, .. field.BaseConstructions]),
+            PropertyResult property => property.Along((ConstructedType[])[construction, .. property.BaseConstructions]),
+            MethodGroupResult group => new MethodGroupResult(
+                group.Methods,
+                group.Methods.ToDictionary(
                     method => method,
                     method => (IReadOnlyList<ConstructedType>)[construction, .. group.Paths?.GetValueOrDefault(method) ?? []]),
-            },
+                group.LessSpecific, group.Encloser, group.IsWithinEncloser),
             _ => found,
         };
     }
@@ -52,7 +52,7 @@ internal sealed class ConstructionScope(Scope parent, ConstructedType constructi
             if(closing.Definition is IHasTypeParameters generic
                 && generic.TypeParametersList.Find(parameter => parameter.Name == request.Name) is { } parameter)
             {
-                return new TypeResult(closing.TypeArguments[parameter.Ordinal], Slot: parameter);
+                return new TypeResult(closing.TypeArguments[parameter.Ordinal], null, isFailed: false, parameter);
             }
         }
 

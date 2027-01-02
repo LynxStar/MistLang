@@ -4,16 +4,16 @@ namespace Mist.ProgramModel.Model.Members;
 
 internal static class SpreadProjectionName
 {
-    public static bool TryGetIndex(string stem, string name, out int index)
+    public static int? IndexOf(string stem, string name)
     {
-        index = 0;
         if(name.Length <= stem.Length || !name.StartsWith(stem, StringComparison.Ordinal))
         {
-            return false;
+            return null;
         }
 
         var suffix = name.AsSpan(stem.Length);
-        return suffix[0] is >= '1' and <= '9'
-            && int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out index);
+        return suffix[0] is >= '1' and <= '9' && int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+            ? index
+            : null;
     }
 }

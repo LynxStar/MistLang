@@ -102,11 +102,12 @@ internal static class UnknownViews
             return null;
         }
 
-        return group with
-        {
-            Methods = kept,
-            LessSpecific = group.LessSpecific?.Where(method => HiddenMethod(method, method.BlockClosing, context) is null).ToList(),
-        };
+        return new MethodGroupResult(
+            kept,
+            group.Paths,
+            group.LessSpecific?.Where(method => HiddenMethod(method, method.BlockClosing, context) is null).ToList(),
+            group.Encloser,
+            group.IsWithinEncloser);
     }
 
     private static HiddenMember? HiddenMethod(Method method, TypeSubstitution substitution, BuilderContext context)

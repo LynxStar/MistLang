@@ -6,11 +6,9 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Construction.Resolution;
 
-internal readonly record struct TypeResolution(IMistType Type, bool IsFailed = false);
-
 internal sealed partial class ScopeResolver
 {
-    private ResolutionFailure? resolutionFailure;
+    private ResolutionFrame? resolutionFrame;
 
     public TypeResolution ResolveWithFailure(TypeReferenceNode node, Scope scope)
     {
@@ -29,31 +27,22 @@ internal sealed partial class ScopeResolver
 
     private TypeResolution ResolveWithFailure(Func<IMistType> resolve)
     {
-        var previous = resolutionFailure;
-        var current = new ResolutionFailure();
-        resolutionFailure = current;
+        var frame = new ResolutionFrame(resolutionFrame);
+        resolutionFrame = frame;
 
         try
         {
-            return new TypeResolution(resolve(), current.IsFailed);
+            return frame.Answer(resolve());
         }
         finally
         {
-            resolutionFailure = previous;
-
-            if(current.IsFailed)
-            {
-                MarkResolutionFailure();
-            }
+            resolutionFrame = frame.Close();
         }
     }
 
     private void MarkResolutionFailure()
     {
-        if(resolutionFailure is { } failure)
-        {
-            failure.IsFailed = true;
-        }
+        resolutionFrame?.Fail();
     }
 
     private void ReportResolutionFailure(
@@ -67,10 +56,5 @@ internal sealed partial class ScopeResolver
     {
         context.Diagnostics.ReportAtNodeTyped(descriptor, node, span, analyzerName, arguments);
         MarkResolutionFailure();
-    }
-
-    private sealed class ResolutionFailure
-    {
-        public bool IsFailed { get; set; }
     }
 }

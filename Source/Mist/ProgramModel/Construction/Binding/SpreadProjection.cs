@@ -90,7 +90,7 @@ internal static class SpreadProjection
         ConstructedType receiver, string stem, IMistType declaredType, string memberName, bool inherited, BuilderContext context)
     {
         if(!SpreadMember.IsSpread(declaredType)
-            || !SpreadProjectionName.TryGetIndex(stem, memberName, out var index))
+            || SpreadProjectionName.IndexOf(stem, memberName) is not { } index)
         {
             return null;
         }

@@ -39,7 +39,7 @@ internal static class TypeMemberLookup
             && shape.DeclaredIndex(found.Field, null) is { } index
             && shape.ElementTypes.Take(index).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } }))
         {
-            return found with { TuplePosition = (shape, index) };
+            return found.AtTuplePosition(shape, index);
         }
 
         return result;
@@ -86,7 +86,7 @@ internal static class TypeMemberLookup
     /// <summary>
     /// A CONSTRUCTED base is walked through its definition, where members are declared, and the
     /// construction is recorded on the path for the caller to substitute through -- see
-    /// <see cref="FieldResult.BaseConstructions"/>.
+    /// <see cref="FieldResult.Path"/>.
     /// <para>
     /// A TYPE PARAMETER's nominal constraints are its bases: they are the whole of what is known about
     /// it, so they are exactly what a member access on one may see.
@@ -402,7 +402,7 @@ internal static class TypeMemberLookup
     {
         if(declared is not TupleType { ElementTypes: [SpreadType spread] }
             || spread.Operand is not TypeParameter { PackLength: { } length } pack
-            || !SpreadProjectionName.TryGetIndex(stem, requested, out var index)
+            || SpreadProjectionName.IndexOf(stem, requested) is not { } index
             || index > length)
         {
             return null;

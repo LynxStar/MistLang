@@ -18,12 +18,12 @@ public sealed class DependentBoundaryDecisionTests
     {
         var slot = slots.Dependent("N");
         var captured = slots.Capture(new LocalVariable("n", slots.Int)).Value;
-        var found = new TypeResult(captured, Slot: slot);
+        var found = new TypeResult(captured, null, isFailed: false, slot);
         var scope = new Scope(null);
         var attribute = new AttributeScope(scope);
 
         Assert.True(ScopeResolver.NonconstantAttributeSlot(found, attribute));
-        Assert.False(ScopeResolver.NonconstantAttributeSlot(found with { Type = slots.Literal(2) }, attribute));
+        Assert.False(ScopeResolver.NonconstantAttributeSlot(new TypeResult(slots.Literal(2), null, isFailed: false, slot), attribute));
         Assert.False(ScopeResolver.NonconstantAttributeSlot(found, scope));
     }
 

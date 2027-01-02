@@ -29,7 +29,7 @@ internal static partial class PostfixBinder
         if(receiver is TypeReferenceExpression || DelegateShape.Of(callee) is not { } function)
         {
             TypeResolution? failedTarget = receiver.Type is ErrorType && PriorFailure.Of(receiver)
-                ? new TypeResolution(receiver.Type, IsFailed: true)
+                ? new TypeResolution(receiver.Type, isFailed: true)
                 : null;
             var untargeted = ArgumentBinder.BindTargeted(arguments, targets: null, ctx, context, fallbackTarget: failedTarget).Arguments;
 

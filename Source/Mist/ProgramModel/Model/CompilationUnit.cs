@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -7,7 +8,7 @@ namespace Mist.ProgramModel.Model;
 /// <summary>
 /// One Mist source file, preserving its file scope into emission.
 /// </summary>
-public sealed class CompilationUnit
+public sealed class CompilationUnit : ICompilationUnit
 {
     /// <summary>
     /// The emitted C# file takes its name from this, which traces output back to its Mist file.

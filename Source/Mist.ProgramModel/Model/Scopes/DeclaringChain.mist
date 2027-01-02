@@ -1,0 +1,20 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model.Scopes;
+
+public static class DeclaringChain
+{
+    public static IReadOnlyList<IMistType> Outward(IMistType? innermost)
+    {
+        var chain = new List<IMistType>();
+        var current = innermost;
+        while (current is IMistType reached)
+        {
+            chain.Add(reached);
+            current = reached.DeclaringType;
+        }
+
+        return chain;
+    }
+}

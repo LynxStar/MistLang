@@ -1,0 +1,19 @@
+<Project>
+  <!-- The entity contracts the Mist slice in Source/Mist.ProgramModel is typed on, compiled below it in the Mist-target build. -->
+  <ItemGroup>
+    <ProgramModelContract Include="$(MSBuildThisFileDirectory)ProgramModel/Contracts/**/*.cs"
+                          Exclude="$(MSBuildThisFileDirectory)ProgramModel/Contracts/ConversionEvidence.cs;$(MSBuildThisFileDirectory)ProgramModel/Contracts/IEmittedConversions.cs;$(MSBuildThisFileDirectory)ProgramModel/Contracts/IAmbientTypeProvider.cs;$(MSBuildThisFileDirectory)ProgramModel/Contracts/IUnionRepresentation.cs" />
+    <ProgramModelContract Include="$(MSBuildThisFileDirectory)ProgramModel/Model/Enums/*.cs" />
+    <ProgramModelContract Include="$(MSBuildThisFileDirectory)ProgramModel/Model/Members/MemberModifiers.cs" />
+    <ProgramModelContract Include="$(MSBuildThisFileDirectory)ProgramModel/Model/AttributeData.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProgramModelSeed Include="$(MSBuildThisFileDirectory)ProgramModel/Model/Scopes/LookupAnswers.cs" />
+    <ProgramModelSeed Include="$(MSBuildThisFileDirectory)ProgramModel/Model/Scopes/NearestCandidates.cs" />
+    <ProgramModelSeed Include="$(MSBuildThisFileDirectory)ProgramModel/Model/Scopes/DeclaringChain.cs" />
+    <ProgramModelSeed Include="$(MSBuildThisFileDirectory)ProgramModel/Model/Members/SpreadProjectionName.cs" />
+    <ProgramModelSeed Include="$(MSBuildThisFileDirectory)ProgramModel/Construction/Resolution/TypeResolution.cs" />
+    <ProgramModelSeed Include="$(MSBuildThisFileDirectory)ProgramModel/Construction/Resolution/TypeNamingRegistry.cs" />
+  </ItemGroup>
+</Project>

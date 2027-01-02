@@ -125,9 +125,9 @@ public sealed class ClosingHasNoValueDecisionTests
         var root = HandBuiltModel.Class("Root");
 
         Assert.Same(counter.TypeParametersList[0],
-            RefinementClosings.NoValue(closing, Hits() with { BaseConstructions = [slots.Closed(counter, derived.TypeParametersList[0])] }));
-        Assert.Null(RefinementClosings.NoValue(closing, Hits() with { BaseConstructions = [slots.Closed(counter, slots.Literal(4))] }));
-        Assert.Null(RefinementClosings.NoValue(closing, Hits() with { DeclaringType = root }));
+            RefinementClosings.NoValue(closing, Hits().Along([slots.Closed(counter, derived.TypeParametersList[0])])));
+        Assert.Null(RefinementClosings.NoValue(closing, Hits().Along([slots.Closed(counter, slots.Literal(4))])));
+        Assert.Null(RefinementClosings.NoValue(closing, new FieldResult(Hits().Field, root, [])));
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class ClosingHasNoValueDecisionTests
         pair.TypeParametersList.Add(new TypeParameter("T", 0, pair.Scope, pair));
         pair.TypeParametersList.Add(new TypeParameter("N", 1, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int });
 
-        Assert.Null(RefinementClosings.NoValue(slots.Closed(pair, UnknownType.Instance, slots.Literal(5)), Hits() with { DeclaringType = pair }));
+        Assert.Null(RefinementClosings.NoValue(slots.Closed(pair, UnknownType.Instance, slots.Literal(5)), new FieldResult(Hits().Field, pair, [])));
     }
 
     [Fact]

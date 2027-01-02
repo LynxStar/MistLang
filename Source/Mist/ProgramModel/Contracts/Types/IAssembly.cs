@@ -1,5 +1,3 @@
-using Mist.ProgramModel.Model;
-
 namespace Mist.ProgramModel.Contracts.Types;
 
 /// <summary>
@@ -41,5 +39,5 @@ public interface IAssembly
     /// </summary>
     IReadOnlyList<string> GlobalUsings { get; }
 
-    IReadOnlyList<CompilationUnit> CompilationUnits { get; }
+    IReadOnlyList<ICompilationUnit> CompilationUnits { get; }
 }

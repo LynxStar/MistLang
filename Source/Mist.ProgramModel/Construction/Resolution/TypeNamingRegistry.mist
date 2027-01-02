@@ -1,0 +1,43 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public sealed class TypeNaming
+{
+    public IMistType NamedType { get; }
+    public SyntaxNode Node { get; }
+    public IMistType? WrittenIn { get; }
+    public IAssembly? WrittenFor { get; }
+
+    public TypeNaming(IMistType named, SyntaxNode node, IMistType? writtenIn, IAssembly? writtenFor)
+    {
+        this.NamedType = named;
+        this.Node = node;
+        this.WrittenIn = writtenIn;
+        this.WrittenFor = writtenFor;
+    }
+}
+
+public sealed class TypeNamingRegistry
+{
+    private readonly List<TypeNaming> namings;
+
+    public TypeNamingRegistry()
+    {
+        this.namings = new List<TypeNaming>();
+    }
+
+    public IReadOnlyList<TypeNaming> Namings => this.namings;
+
+    public void Absorb(TypeNamingRegistry attempted)
+    {
+        this.namings.AddRange(attempted.namings);
+    }
+
+    public void Add(TypeNaming naming)
+    {
+        this.namings.Add(naming);
+    }
+}

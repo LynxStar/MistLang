@@ -24,21 +24,12 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// </summary>
 internal sealed class CandidateSet(bool closesSignatures = false)
 {
-    private readonly List<Candidate> candidates = [];
+    private readonly List<(MethodGroupResult Group, int Depth)> groups = [];
+    private readonly NearestCandidates others = new();
 
-    private readonly record struct Candidate(LookupResult Result, int Depth);
     private readonly record struct MethodCandidate(Method Method, int Depth, IReadOnlyList<ConstructedType>? Path);
 
-    private enum CandidateKind
-    {
-        Type,
-        Method,
-        Field,
-        Property,
-        Other,
-    }
-
-    public bool IsEmpty => candidates.Count == 0;
+    public bool IsEmpty => groups.Count == 0 && others.Count == 0;
 
     public void Add(LookupResult candidate)
     {
@@ -47,7 +38,13 @@ internal sealed class CandidateSet(bool closesSignatures = false)
 
     public void Add(LookupResult candidate, int depth)
     {
-        candidates.Add(new Candidate(candidate, depth));
+        if(candidate is MethodGroupResult group)
+        {
+            groups.Add((group, depth));
+            return;
+        }
+
+        others.Add(candidate, depth);
     }
 
     /// <summary>
@@ -68,42 +65,13 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     /// </summary>
     public LookupResult Resolve(IMistType? receiver = null, TypeInterner? nativeSlotInterner = null)
     {
-        if(candidates.Count == 0)
+        if(groups.Count == 0)
         {
-            return new NotFoundResult();
+            return others.Decide(methods: null, methodDepth: 0);
         }
 
         var (methods, paths) = MergeMethods(receiver, nativeSlotInterner);
-        var survivors = new List<(LookupResult Result, int Depth)>();
-
-        if(methods.Count > 0)
-        {
-            survivors.Add((new MethodGroupResult(methods, paths), DepthOf(CandidateKind.Method)));
-        }
-
-        foreach(var kind in new[] { CandidateKind.Type, CandidateKind.Field, CandidateKind.Property, CandidateKind.Other })
-        {
-            var nearest = NearestOfKind(kind);
-            foreach(var candidate in nearest)
-            {
-                survivors.Add((candidate, DepthOf(kind)));
-            }
-        }
-
-        if(survivors.Count == 0)
-        {
-            return new NotFoundResult();
-        }
-
-        var closest = new List<LookupResult>();
-        var nearestDepth = survivors.Min(survivor => survivor.Depth);
-
-        foreach(var survivor in survivors.Where(survivor => survivor.Depth == nearestDepth))
-        {
-            closest.Add(survivor.Result);
-        }
-
-        return closest.Count == 1 ? closest[0] : new AmbiguousResult(closest, nearestDepth);
+        return others.Decide(methods.Count > 0 ? new MethodGroupResult(methods, paths) : null, groups.Min(group => group.Depth));
     }
 
     /// <summary>
@@ -124,11 +92,9 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         var signatures = new Dictionary<Method, HashSet<string?>>(ReferenceEqualityComparer.Instance);
         var unresolved = 0;
 
-        var methods = Ordered(CandidateKind.Method).SelectMany(candidate =>
-        {
-            var group = (MethodGroupResult)candidate.Result;
-            return group.Methods.Select(method => new MethodCandidate(method, candidate.Depth, group.Paths?.GetValueOrDefault(method)));
-        }).ToList();
+        groups.Sort((left, right) => left.Depth.CompareTo(right.Depth));
+        var methods = groups.SelectMany(candidate =>
+            candidate.Group.Methods.Select(method => new MethodCandidate(method, candidate.Depth, candidate.Group.Paths?.GetValueOrDefault(method)))).ToList();
         if(nativeSlotInterner is not null && methods.Exists(candidate => candidate.Method.SlotKind != NativeSlotKind.None))
         {
             var slotByFiller = NativeSlotsByFiller(methods, nativeSlotInterner);
@@ -377,67 +343,4 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         var substitution = TypeSubstitution.ForPath(receiver as ConstructedType, candidate.Path, interner: null);
         return OverloadSignature.Of(candidate.Method, substitution, interner: null);
     }
-
-    private List<LookupResult> NearestOfKind(CandidateKind kind)
-    {
-        var nearestDepth = int.MaxValue;
-        foreach(var candidate in candidates)
-        {
-            if(KindOf(candidate.Result) == kind && candidate.Depth < nearestDepth)
-            {
-                nearestDepth = candidate.Depth;
-            }
-        }
-
-        var nearest = new List<LookupResult>();
-        foreach(var candidate in candidates)
-        {
-            if(KindOf(candidate.Result) == kind && candidate.Depth == nearestDepth)
-            {
-                nearest.Add(candidate.Result);
-            }
-        }
-
-        return nearest;
-    }
-
-    private int DepthOf(CandidateKind kind)
-    {
-        var nearest = int.MaxValue;
-
-        foreach(var candidate in candidates.Where(candidate => KindOf(candidate.Result) == kind))
-        {
-            nearest = Math.Min(nearest, candidate.Depth);
-        }
-
-        return nearest;
-    }
-
-    private List<Candidate> Ordered(CandidateKind kind)
-    {
-        var ofKind = new List<Candidate>();
-        foreach(var candidate in candidates)
-        {
-            if(KindOf(candidate.Result) == kind)
-            {
-                ofKind.Add(candidate);
-            }
-        }
-
-        ofKind.Sort((left, right) => left.Depth.CompareTo(right.Depth));
-        return ofKind;
-    }
-
-    private static CandidateKind KindOf(LookupResult result)
-    {
-        return result switch
-        {
-            TypeResult => CandidateKind.Type,
-            MethodGroupResult => CandidateKind.Method,
-            FieldResult => CandidateKind.Field,
-            PropertyResult => CandidateKind.Property,
-            _ => CandidateKind.Other,
-        };
-    }
-
 }

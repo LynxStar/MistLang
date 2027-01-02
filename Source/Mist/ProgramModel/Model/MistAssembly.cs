@@ -46,7 +46,7 @@ public sealed class MistAssembly(
     /// </summary>
     internal Collection<CompilationUnit> CompilationUnits { get; } = new(Storage<CompilationUnit>(kind));
 
-    IReadOnlyList<CompilationUnit> IAssembly.CompilationUnits => CompilationUnits;
+    IReadOnlyList<ICompilationUnit> IAssembly.CompilationUnits => CompilationUnits;
 
     /// <summary>
     /// Empty for the standard library, which has no mechanism to declare any, and for the ambient

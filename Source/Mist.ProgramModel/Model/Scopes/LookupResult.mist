@@ -1,0 +1,141 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model.Scopes;
+
+public abstract IMemberResult
+{
+    LookupResult Within(IMistType? encloser, bool isWithinEncloser);
+}
+
+public class LookupResult
+{
+    public IMistType? Encloser { get; }
+    public bool IsWithinEncloser { get; }
+
+    protected LookupResult(IMistType? encloser, bool isWithinEncloser)
+    {
+        this.Encloser = encloser;
+        this.IsWithinEncloser = isWithinEncloser;
+    }
+}
+
+public sealed class TypeResult : LookupResult
+{
+    public IMistType Type { get; }
+    public IReadOnlyList<IConstructedType>? Path { get; }
+    public bool IsFailed { get; }
+    public ITypeParameter? ClosedParameter { get; }
+
+    public TypeResult(IMistType found) : this(found, void, false, void)
+    {
+    }
+
+    public TypeResult(IMistType found, IReadOnlyList<IConstructedType>? path) : this(found, path, false, void)
+    {
+    }
+
+    public TypeResult(IMistType found, IReadOnlyList<IConstructedType>? path, bool isFailed, ITypeParameter? closedParameter) : base(void, false)
+    {
+        this.Type = found;
+        this.Path = path;
+        this.IsFailed = isFailed;
+        this.ClosedParameter = closedParameter;
+    }
+}
+
+public sealed class FieldResult : LookupResult, IMemberResult
+{
+    public IField Declared { get; }
+    public IMistType DeclaringType { get; }
+    public IReadOnlyList<IConstructedType> Path { get; }
+    public ITupleType? TupleShape { get; }
+    public int TupleIndex { get; }
+
+    public FieldResult(IField declared, IMistType declaringType, IReadOnlyList<IConstructedType> path)
+        : this(declared, declaringType, path, void, 0, void, false)
+    {
+    }
+
+    private FieldResult(
+        IField declared, IMistType declaringType, IReadOnlyList<IConstructedType> path, ITupleType? tupleShape, int tupleIndex,
+        IMistType? encloser, bool isWithinEncloser) : base(encloser, isWithinEncloser)
+    {
+        this.Declared = declared;
+        this.DeclaringType = declaringType;
+        this.Path = path;
+        this.TupleShape = tupleShape;
+        this.TupleIndex = tupleIndex;
+    }
+
+    public LookupResult Within(IMistType? encloser, bool isWithinEncloser)
+    {
+        return new FieldResult(this.Declared, this.DeclaringType, this.Path, this.TupleShape, this.TupleIndex, encloser, isWithinEncloser);
+    }
+
+    public FieldResult AtTuplePosition(ITupleType shape, int index)
+    {
+        return new FieldResult(this.Declared, this.DeclaringType, this.Path, shape, index, this.Encloser, this.IsWithinEncloser);
+    }
+
+    public FieldResult Along(IReadOnlyList<IConstructedType> path)
+    {
+        return new FieldResult(this.Declared, this.DeclaringType, path, this.TupleShape, this.TupleIndex, this.Encloser, this.IsWithinEncloser);
+    }
+
+    public FieldResult Reading(IField declared)
+    {
+        return new FieldResult(declared, this.DeclaringType, this.Path, this.TupleShape, this.TupleIndex, this.Encloser, this.IsWithinEncloser);
+    }
+}
+
+public sealed class PropertyResult : LookupResult, IMemberResult
+{
+    public IProperty Declared { get; }
+    public IMistType DeclaringType { get; }
+    public IReadOnlyList<IConstructedType> Path { get; }
+
+    public PropertyResult(IProperty declared, IMistType declaringType, IReadOnlyList<IConstructedType> path)
+        : this(declared, declaringType, path, void, false)
+    {
+    }
+
+    private PropertyResult(
+        IProperty declared, IMistType declaringType, IReadOnlyList<IConstructedType> path, IMistType? encloser, bool isWithinEncloser)
+        : base(encloser, isWithinEncloser)
+    {
+        this.Declared = declared;
+        this.DeclaringType = declaringType;
+        this.Path = path;
+    }
+
+    public LookupResult Within(IMistType? encloser, bool isWithinEncloser)
+    {
+        return new PropertyResult(this.Declared, this.DeclaringType, this.Path, encloser, isWithinEncloser);
+    }
+
+    public PropertyResult Along(IReadOnlyList<IConstructedType> path)
+    {
+        return new PropertyResult(this.Declared, this.DeclaringType, path, this.Encloser, this.IsWithinEncloser);
+    }
+}
+
+public sealed class AmbiguousResult : LookupResult
+{
+    public IReadOnlyList<LookupResult> Candidates { get; }
+    public int Depth { get; }
+
+    public AmbiguousResult(IReadOnlyList<LookupResult> candidates, int depth) : base(void, false)
+    {
+        this.Candidates = candidates;
+        this.Depth = depth;
+    }
+}
+
+public sealed class NotFoundResult : LookupResult
+{
+    public NotFoundResult() : base(void, false)
+    {
+    }
+}

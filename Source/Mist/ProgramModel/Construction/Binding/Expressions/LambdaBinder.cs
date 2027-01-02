@@ -119,7 +119,7 @@ internal static class LambdaBinder
             }
             else if(signatureIsFailed)
             {
-                bodyTarget = new TypeResolution(ErrorType.Instance, IsFailed: true);
+                bodyTarget = new TypeResolution(ErrorType.Instance, isFailed: true);
             }
 
             try

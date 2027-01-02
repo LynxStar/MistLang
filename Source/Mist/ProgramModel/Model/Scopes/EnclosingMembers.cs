@@ -13,12 +13,12 @@ internal static class EnclosingMembers
 {
     public static LookupResult Attribute(LookupResult found, LookupRequest request, MistType source, ConstructedType? enclosing, MistType? clone = null)
     {
-        if(found is not (FieldResult or PropertyResult or MethodGroupResult))
+        if(found is not IMemberResult member)
         {
             return found;
         }
 
-        foreach(var type in Outward(source.DeclaringType))
+        foreach(var type in DeclaringChain.Outward(source.DeclaringType))
         {
             if(TypeMemberLookup.Find(type, request) is not NotFoundResult)
             {
@@ -26,14 +26,14 @@ internal static class EnclosingMembers
 
                 return found is FieldResult { BaseConstructions.Count: 0 } && closed is not ConstructedType
                     ? found
-                    : found with { Encloser = closed, IsWithinEncloser = IsOwn(closed) && Outward(clone?.DeclaringType).Contains(type) };
+                    : member.Within(closed, IsOwn(closed) && DeclaringChain.Outward(clone?.DeclaringType).Contains(type));
             }
         }
 
         return found;
     }
 
-    private static IMistType? Closed(MistType type, ConstructedType? enclosing)
+    private static IMistType? Closed(IMistType type, ConstructedType? enclosing)
     {
         for(var closing = enclosing; closing is not null; closing = closing.Enclosing)
         {
@@ -43,7 +43,7 @@ internal static class EnclosingMembers
             }
         }
 
-        return Outward(type).Any(open => open is IHasTypeParameters { TypeParametersList.Count: > 0 }) ? null : type;
+        return DeclaringChain.Outward(type).Any(open => open is IHasTypeParameters { TypeParametersList.Count: > 0 }) ? null : type;
     }
 
     private static bool IsOwn(IMistType? closed)
@@ -57,13 +57,5 @@ internal static class EnclosingMembers
         }
 
         return true;
-    }
-
-    private static IEnumerable<MistType> Outward(MistType? type)
-    {
-        for(var current = type; current is not null; current = current.DeclaringType)
-        {
-            yield return current;
-        }
     }
 }

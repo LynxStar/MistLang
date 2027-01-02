@@ -7,4 +7,9 @@
     <Reference Include="$(StormMistArtifacts)/MistStormSeam.dll" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(ProgramModelMistArtifacts)' != '' and ('$(MSBuildProjectName)' == 'Mist' or '@(ProjectReference->WithMetadataValue('Filename', 'Mist'))@(ProjectReference->WithMetadataValue('Filename', 'Mist.CLI'))' != '')">
+    <Reference Include="$(ProgramModelMistArtifacts)/MistProgramModel.dll" />
+    <Reference Include="$(ProgramModelMistArtifacts)/MistProgramModelContracts.dll" />
+  </ItemGroup>
+
 </Project>

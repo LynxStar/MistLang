@@ -1,0 +1,52 @@
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public readonly struct TypeResolution
+{
+    public IMistType Type { get; }
+    public bool IsFailed { get; }
+
+    public TypeResolution(IMistType resolved) : this(resolved, false)
+    {
+    }
+
+    public TypeResolution(IMistType resolved, bool isFailed)
+    {
+        this.Type = resolved;
+        this.IsFailed = isFailed;
+    }
+}
+
+public sealed class ResolutionFrame
+{
+    private readonly ResolutionFrame? enclosing;
+
+    public bool IsFailed { get; private set; }
+
+    public ResolutionFrame(ResolutionFrame? enclosing)
+    {
+        this.enclosing = enclosing;
+        this.IsFailed = false;
+    }
+
+    public void Fail()
+    {
+        this.IsFailed = true;
+    }
+
+    public TypeResolution Answer(IMistType resolved)
+    {
+        return new TypeResolution(resolved, this.IsFailed);
+    }
+
+    public ResolutionFrame? Close()
+    {
+        if (this.IsFailed && this.enclosing is ResolutionFrame outer)
+        {
+            outer.Fail();
+        }
+
+        return this.enclosing;
+    }
+}

@@ -1,0 +1,34 @@
+using System;
+
+namespace Mist.ProgramModel.Model.Members;
+
+public static class SpreadProjectionName
+{
+    public static int? IndexOf(string stem, string name)
+    {
+        if (name.Length <= stem.Length || !name.StartsWith(stem, StringComparison.Ordinal) || name[stem.Length] == '0')
+        {
+            return void;
+        }
+
+        var index = 0;
+        for (var position = stem.Length; position < name.Length; position = position + 1)
+        {
+            var character = name[position];
+            if (character < '0' || character > '9')
+            {
+                return void;
+            }
+
+            var digit = (int)character - 48;
+            if (index > 214748364 || (index == 214748364 && digit > 7))
+            {
+                return void;
+            }
+
+            index = index * 10 + digit;
+        }
+
+        return index;
+    }
+}

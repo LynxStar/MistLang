@@ -12,7 +12,7 @@ internal sealed class RejectedLocalFunctionScope(Scope parent, TypeParameterList
         var stem = MistType.StripArity(request.Name.Split('.')[0]);
 
         return names.Contains(stem)
-            ? new TypeResult(ErrorType.Instance, IsFailed: true)
+            ? new TypeResult(ErrorType.Instance, null, isFailed: true, null)
             : new NotFoundResult();
     }
 

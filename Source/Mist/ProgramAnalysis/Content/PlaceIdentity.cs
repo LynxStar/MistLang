@@ -70,7 +70,7 @@ internal static class PlaceIdentity
             { Site: FieldReferenceExpression named, Field: { StorageSource: { } pack, StorageElementIndex: { } position } }
                 => (new FieldReferenceExpression(named.Node, pack) { ImplicitReceiver = named.ImplicitReceiver }, position),
             { Site: MemberAccessExpression { Member: FieldResult found } access, Field: { StorageSource: { } pack, StorageElementIndex: { } position } }
-                => (new MemberAccessExpression(access.Node, access.Receiver, pack.Name, pack.Type, member: found with { Field = pack }), position),
+                => (new MemberAccessExpression(access.Node, access.Receiver, pack.Name, pack.Type, member: found.Reading(pack)), position),
             { Field: { } selected, Receiver: { Type: ITupleType } tuple } when LocalStoragePath.Keys(tuple.Type, selected) is [int position] => (tuple, position),
             _ => null,
         };

@@ -37,6 +37,13 @@ Source/Mist/ProgramModel/
     Construction/       — Builds IProgramModel from ASTs
 ```
 
+## Helpers With a Mist Twin
+
+The files `Source/Mist/ProgramModelContracts.props` lists as `ProgramModelSeed` have the same contract as the Mist
+sources in `Source/Mist.ProgramModel`. Change both, and run the suite on the Mist build as
+`tools/program-model-target/README.md` shows. A contract file that gains a C# model type breaks that build.
+`specs/program-model-port/design.md` holds the contracts.
+
 ## Formatting
 
 When working on ProgramModel code, scope `dotnet format` to this folder to save time:

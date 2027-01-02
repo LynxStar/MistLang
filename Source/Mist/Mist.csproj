@@ -34,6 +34,12 @@
     <Compile Remove="Common\Source\NodeOrigin.cs" />
   </ItemGroup>
 
+  <Import Project="ProgramModelContracts.props" />
+
+  <ItemGroup Condition="'$(ProgramModelMistArtifacts)' != ''">
+    <Compile Remove="@(ProgramModelContract);@(ProgramModelSeed)" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(StormMistArtifacts)' == ''">
     <ProjectReference Include="..\Storm.SourceGenerator\Storm.SourceGenerator.csproj"
                       OutputItemType="Analyzer"

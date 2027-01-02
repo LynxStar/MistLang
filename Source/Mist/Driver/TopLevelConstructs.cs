@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Driver;
@@ -15,7 +16,7 @@ internal static class TopLevelConstructs
 
         return model.Assemblies
             .Where(assembly => assembly.Kind is MistAssemblyKind.Self or MistAssemblyKind.Reference)
-            .SelectMany(assembly => assembly.CompilationUnits)
+            .SelectMany(assembly => assembly.CompilationUnits.Cast<CompilationUnit>())
             .SelectMany(unit => unit.Types)
             .Count(IsConstruct);
     }

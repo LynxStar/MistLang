@@ -1,56 +1,28 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-/// <summary>
-/// Which of two extension blocks a receiver matches more specifically (extension-methods Requirement 11.5).
-/// The receivers are compared as the use closes them, and where they close alike, by whether one pattern is an
-/// instance of the other. A bare type parameter closes to the receiver itself, so its closed type says nothing
-/// about how specific the block is. A block whose constraints the closing breaks beats nothing.
-/// A tie between namespaces that reaches <see cref="HasRival"/> is between two imported ones, because lookup keeps
-/// only the enclosing namespace's method where the use is written inside it (Requirement 27.3). Receivers that close
-/// to different types are no tie, even where neither block beats the other: the first import answers.
-/// </summary>
 internal static class ExtensionRanking
 {
     public static List<T> MostSpecific<T>(List<T> candidates, Func<T, Method?> methodOf, TypeInterner interner)
     {
-        return candidates.FindAll(candidate => methodOf(candidate) is not { } method
-            || !candidates.Exists(other => methodOf(other) is { } rival && Beats(rival, method, interner)));
+        var site = new ExtensionSite(candidates.Count, i => ExtensionSlot.Of(methodOf(candidates[i])), interner);
+        return new ExtensionOrder(site).MostSpecific().ConvertAll(i => candidates[i]);
     }
 
     public static bool Beats(Method candidate, Method incumbent, TypeInterner interner)
     {
-        return candidate.ReceiverBlock is { } mine && incumbent.ReceiverBlock is { } theirs
-            && Beats(mine, candidate.BlockClosing, theirs, incumbent.BlockClosing, interner);
+        return Pair(ExtensionSlot.Of(candidate), ExtensionSlot.Of(incumbent), interner).Beats(0, 1);
     }
 
     public static bool Beats(
         ExtensionBlock candidate, TypeSubstitution candidateClosing, ExtensionBlock incumbent, TypeSubstitution incumbentClosing, TypeInterner interner)
     {
-        if(ReferenceEquals(candidate, incumbent) || candidate.ResolvedReceiverType is not { } mine || incumbent.ResolvedReceiverType is not { } theirs)
-        {
-            return false;
-        }
-
-        var mineClosed = candidateClosing.Apply(mine, interner);
-        var theirsClosed = incumbentClosing.Apply(theirs, interner);
-
-        if(!UnsizedArray.IsWithin(mineClosed, theirsClosed, interner))
-        {
-            return false;
-        }
-
-        var narrower = UnsizedArray.IsWithin(theirsClosed, mineClosed, interner)
-            ? IsInstance(mine, incumbent, interner) && !IsInstance(theirs, candidate, interner)
-            : mine is not TypeParameter;
-
-        return narrower && Admits(candidate, candidateClosing, interner, CloneDerivation.Empty);
+        return Pair(new(candidate, candidateClosing), new(incumbent, incumbentClosing), interner).Beats(0, 1);
     }
 
     public static bool SameSignature(IOverload left, IOverload right, TypeInterner interner)
@@ -67,50 +39,29 @@ internal static class ExtensionRanking
 
     public static bool InDifferentNamespaces(IOverload left, IOverload right)
     {
-        return left is Method { ReceiverBlock: { } mine } && right is Method { ReceiverBlock: { } theirs }
-            && !string.Equals(mine.NamespaceName, theirs.NamespaceName, StringComparison.Ordinal);
+        return ExtensionOrder.InDifferentNamespaces((left as Method)?.ReceiverBlock, (right as Method)?.ReceiverBlock);
     }
 
     public static bool HasRival<T>(List<T> tied, TypeInterner interner)
         where T : class, IOverload
     {
-        return tied.Exists(left => tied.Exists(right => AreRivals(left, right, interner) && SameParameters(left, right, interner)));
+        return new ExtensionOrder(new ExtensionSite(tied.Count, i => ExtensionSlot.Of(tied[i] as Method), interner)).HasRival();
     }
 
     public static bool AreRivals(IOverload left, IOverload right, TypeInterner interner)
     {
-        return InDifferentNamespaces(left, right) && left is Method mine && right is Method theirs
-            && CloseAlike(mine.ReceiverBlock!, mine.BlockClosing, theirs.ReceiverBlock!, theirs.BlockClosing, interner);
+        return Pair(ExtensionSlot.Of(left as Method), ExtensionSlot.Of(right as Method), interner).AreRivals(0, 1);
     }
 
     public static bool CloseAlike(
         ExtensionBlock left, TypeSubstitution leftClosing, ExtensionBlock right, TypeSubstitution rightClosing, TypeInterner interner)
     {
-        if(left.ResolvedReceiverType is not { } mine || right.ResolvedReceiverType is not { } theirs)
-        {
-            return false;
-        }
-
-        var mineClosed = leftClosing.Apply(mine, interner);
-        var theirsClosed = rightClosing.Apply(theirs, interner);
-        return ConversionRelation.IsWithin(mineClosed, theirsClosed) && ConversionRelation.IsWithin(theirsClosed, mineClosed);
+        return Pair(new(left, leftClosing), new(right, rightClosing), interner).CloseAlike(0, 1);
     }
 
-    private static bool IsInstance(IMistType pattern, ExtensionBlock general, TypeInterner interner)
+    private static ExtensionOrder Pair(ExtensionSlot left, ExtensionSlot right, TypeInterner interner)
     {
-        var receiver = general.ResolvedReceiverType!;
-
-        if(general.TypeParametersList.Count > 0)
-        {
-            if(TypeArgumentInference.Unify(receiver, pattern, general.TypeParametersList, interner.Emitted) is not { } arguments)
-            {
-                return false;
-            }
-
-            receiver = TypeSubstitution.ForParameters(general.TypeParametersList, arguments).Apply(receiver, interner);
-        }
-
-        return ReferenceEquals(receiver, pattern) || ConversionRelation.IsIdentity(receiver, pattern);
+        return new ExtensionOrder(new ExtensionSite(2, i => i == 0 ? left : right, interner));
     }
 
     internal static bool Admits(ExtensionBlock block, TypeSubstitution closing, TypeInterner interner, CloneDerivation clones)

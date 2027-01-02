@@ -192,7 +192,7 @@ internal sealed class StorageWriteSummaries
                     var calleeKey = (Canonical(edge.Callee), edge.Side);
                     var calleeWrites = writes.TryGetValue(calleeKey, out var summarized) ? summarized : FromSignature(calleeKey.Item1, edge.Side);
 
-                    foreach(var written in calleeWrites)
+                    foreach(var written in ReferenceEquals(calleeWrites, own) ? [.. own] : calleeWrites)
                     {
                         foreach(var parameter in TypeParameterOccurrences.In(edge.Substitution.Apply(written, interner)))
                         {

@@ -1,0 +1,48 @@
+namespace Mist.Common.Diagnostics;
+
+public static class RegistryVocabulary
+{
+    public static bool IsNumber(string? number)
+    {
+        if (number is string text)
+        {
+            if (text.Length != 8 || text[0] != 'M' || text[1] != 'I' || text[2] != 'S' || text[3] != 'T')
+            {
+                return false;
+            }
+
+            var isZero = true;
+            for (var position = 4; position < text.Length; position = position + 1)
+            {
+                var digit = text[position];
+                if (digit < '0' || digit > '9')
+                {
+                    return false;
+                }
+
+                isZero = isZero && digit == '0';
+            }
+
+            return !isZero;
+        }
+
+        return false;
+    }
+
+    public static bool IsCategory(string category)
+    {
+        return category == "Syn" || category == "Nam" || category == "Typ" || category == "Dec" || category == "Flw"
+            || category == "Own" || category == "Eff" || category == "Interop" || category == "Bck" || category == "Cfg"
+            || category == "Dep" || category == "Iox" || category == "Ice";
+    }
+
+    public static bool IsPolicy(string policy)
+    {
+        return policy == "Fixed" || policy == "Promotable" || policy == "Optional";
+    }
+
+    public static bool IsSameCategory(string category, string wanted)
+    {
+        return category == wanted;
+    }
+}

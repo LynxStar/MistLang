@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -181,6 +182,78 @@ public sealed class ExtensionFallbackTests
 
         Assert.Equal([left], fragments.Scope.Locals.Keys);
         Assert.Equal([!answered, answered], narrowed.Select(local => BodyScope.NarrowedIn(fragments.Scope, local) is not null));
+    }
+
+    [Theory]
+    [InlineData("value", true)]
+    [InlineData("ref", true)]
+    [InlineData("stray", true)]
+    [InlineData("prior", true)]
+    [InlineData("chain", true)]
+    [InlineData("other-syntax", false)]
+    public void TrialJudgmentsReachTheSelectedFallback(string refusal, bool widened)
+    {
+        var number = fragments.Built.Type("Int32");
+        var text = fragments.Built.Type("String");
+        var node = calls[0];
+        var method = new Method("Put", number,
+            [new Parameter("value", number, new ParameterModifier { IsRef = refusal == "ref" })], default);
+        var group = new MethodGroupExpression(node, null, "Put", [method], null) { LessSpecific = [method] };
+        var last = 0;
+        var arguments = Assert.IsType<Generated.InvocationSuffixPostfixSuffixNode>(Assert.Single(ParsedSyntax.Postfix("Put(value)").Suffix)).Arguments;
+        _ = ExtensionFallback.Bind(node, group, arguments, fragments.Binding, fragments.Builder, (candidates, _, _) =>
+        {
+            last = candidates.Candidates.Count;
+            if(last > 1)
+            {
+                return HandBuiltModel.Literal(number);
+            }
+
+            if(refusal == "prior")
+            {
+                return new MemberAccessExpression(node, HandBuiltModel.Literal(number), "Missing", number, isFailed: true);
+            }
+
+            var bad = new InvocationExpression(refusal == "other-syntax" ? calls[1] : node, HandBuiltModel.Literal(number),
+                [HandBuiltModel.Literal(refusal is "value" or "chain" or "other-syntax" ? text : number)], number, method, [number])
+            {
+                WrittenRef = [refusal == "stray"],
+            };
+            return refusal is "chain" or "other-syntax"
+                ? new InvocationExpression(node, new MemberAccessExpression(node, bad, "Again", number), [], number, null, [])
+                : bad;
+        });
+
+        Assert.Equal(widened ? 2 : 1, last);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EnumWithholdingOnlyReplaysAtTheOutermostDecision(bool enclosing)
+    {
+        var modes = new List<bool>();
+        void run()
+        {
+            _ = Bind(0, fragments.Binding, fragments.Builder, (_, child, _) =>
+            {
+                modes.Add(child.Enums.IsWithheld);
+                child.Enums.WasWanted = true;
+                return !child.Enums.IsWithheld;
+            });
+        }
+
+        if(enclosing)
+        {
+            var (_, wanted) = fragments.Binding.Enums.Withhold(() => { run(); return true; });
+            Assert.True(wanted);
+        }
+        else
+        {
+            run();
+        }
+
+        Assert.Equal(enclosing ? [true, true] : new[] { true, true, false }, modes);
     }
 
     private void Declare(string name, BindingContext child, BuilderContext builder)

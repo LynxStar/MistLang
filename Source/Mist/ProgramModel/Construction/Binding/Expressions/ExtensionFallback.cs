@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -21,49 +22,118 @@ internal static class ExtensionFallback
         SyntaxNode node, MethodGroupExpression group, ArgumentListNode? arguments, BindingContext ctx, BuilderContext context,
         Func<MethodGroupExpression, BindingContext, BuilderContext, Expression> bind)
     {
-        var written = arguments?.GetAllExpressions() ?? [];
+        return (Expression)ExtensionCalls.Bind(new CallSite(node, group, arguments, ctx, context, bind));
+    }
 
-        if(!group.LessSpecific.Any(method => ValuePack.AcceptsCount(method.ParametersList, written.Length))
-            && !(group.LessSpecific.Count > 0 && written.Any(HoldsSpread)))
+    private sealed class CallSite(
+        SyntaxNode node, MethodGroupExpression group, ArgumentListNode? arguments, BindingContext ctx, BuilderContext context,
+        Func<MethodGroupExpression, BindingContext, BuilderContext, Expression> bind) : IExtensionCallSite
+    {
+        private readonly ImmutableArray<ExpressionNode> written = arguments?.GetAllExpressions() ?? [];
+        private ExtensionReadings.Meeting meeting;
+
+        public int WiderCount => group.LessSpecific.Count;
+        public int ArgumentCount => written.Length;
+        public bool WantsEnums { get; private set; }
+        public bool EnumsWithheld => ctx.Enums.IsWithheld;
+
+        public bool AcceptsCount(int candidate)
         {
-            return bind(group, ctx, context);
+            return ValuePack.AcceptsCount(group.LessSpecific[candidate].ParametersList, written.Length);
         }
 
-        var readings = ctx.ExtensionReadings;
-        var meeting = readings.At(node, group, ctx);
-
-        if(readings.Known(meeting) is { } known)
+        public bool HoldsSpread(int argument)
         {
-            return bind(known ? group : group.Widened(), ctx, context);
+            return ExtensionFallback.HoldsSpread(written[argument]);
         }
 
-        var (decided, wantsEnums) = ctx.Enums.Withhold(decide);
-
-        if(wantsEnums && !decided.Answers && !ctx.Enums.IsWithheld)
+        public bool? Known()
         {
-            decided = decide();
+            meeting = ctx.ExtensionReadings.At(node, group, ctx);
+            return ctx.ExtensionReadings.Known(meeting);
         }
 
-        readings.Made(meeting, decided.Specific);
-        return decided.Kept.Apply();
-
-        (BindingAttempt<Expression> Kept, bool Specific, bool Answers) decide()
+        public object Bind(bool specific)
         {
-            var first = ctx.Attempt(context, (child, builder) => bind(group, child, builder));
-            if(answers(first))
-            {
-                return (first, true, true);
-            }
-
-            var second = ctx.Attempt(context, (child, builder) => bind(group.Widened(), child, builder));
-            return answers(second) ? (second, false, true) : (first, true, false);
+            return bind(specific ? group : group.Widened(), ctx, context);
         }
 
-        bool answers(BindingAttempt<Expression> attempt)
+        public IExtensionTrial Attempt(bool specific)
         {
-            return !attempt.Failed && !PriorFailure.Of(attempt.Bound)
-                && attempt.Bound is not ErrorExpression
-                && CallsOf(attempt.Bound, node).All(call => Takes(call, context.ProgramModel.TypeInterner));
+            return new Trial(ctx.Attempt(context, (child, builder) => bind(specific ? group : group.Widened(), child, builder)), node, context.ProgramModel.TypeInterner);
+        }
+
+        public ExtensionDecision Withhold(Func<ExtensionDecision> decide)
+        {
+            var (decision, wanted) = ctx.Enums.Withhold(decide);
+            WantsEnums = wanted;
+            return decision;
+        }
+
+        public void Made(bool specific)
+        {
+            ctx.ExtensionReadings.Made(meeting, specific);
+        }
+    }
+
+    private sealed class Trial(BindingAttempt<Expression> attempt, SyntaxNode node, TypeInterner interner) : IExtensionTrial
+    {
+        public bool Failed => attempt.Failed;
+        public bool PriorFailed => PriorFailure.Of(attempt.Bound);
+        public bool IsError => attempt.Bound is ErrorExpression;
+
+        public IEnumerable<object> Calls()
+        {
+            return CallsOf(attempt.Bound, node);
+        }
+
+        public bool MissingRef(object call)
+        {
+            return RefArguments.Unwritten(call).Any();
+        }
+
+        public bool StrayRef(object call)
+        {
+            var invocation = (InvocationExpression)call;
+            return StrayRefAnalyzer.Of(invocation.Arguments, invocation.Parameters, invocation.WrittenRef).Any();
+        }
+
+        public bool ReceiverAdmitted(object call)
+        {
+            var invocation = (InvocationExpression)call;
+            return invocation.Method?.ReceiverBlock is not { } block || ExtensionRanking.Admits(block, invocation.Method.BlockClosing, interner, CloneDerivation.Empty);
+        }
+
+        public IEnumerable<object> Targets(object part)
+        {
+            return part is LambdaExpression { Body: { } body }
+                ? LambdaBinder.Returns(body).SelectMany(returned => ValueTargets.Of(returned, interner))
+                : ValueTargets.Of(part, interner);
+        }
+
+        public bool HasError(object target)
+        {
+            return ((ValueTarget)target).Value?.Type is ErrorType;
+        }
+
+        public bool Assignable(object target)
+        {
+            return Assignability.Judge((ValueTarget)target, interner) is null;
+        }
+
+        public bool HasNested(object target)
+        {
+            return ((ValueTarget)target).Value is LambdaExpression or ArrayLiteralExpression or SwitchExpression;
+        }
+
+        public object NestedValue(object target)
+        {
+            return ((ValueTarget)target).Value ?? throw new InvalidOperationException();
+        }
+
+        public object Apply()
+        {
+            return attempt.Apply();
         }
     }
 
@@ -81,22 +151,4 @@ internal static class ExtensionFallback
         }
     }
 
-    private static bool Takes(InvocationExpression call, TypeInterner interner)
-    {
-        return !RefArguments.Unwritten(call).Any()
-            && !StrayRefAnalyzer.Of(call.Arguments, call.Parameters, call.WrittenRef).Any()
-            && (call.Method?.ReceiverBlock is not { } block || ExtensionRanking.Admits(block, call.Method.BlockClosing, interner, CloneDerivation.Empty))
-            && holds(call);
-
-        bool holds(object part)
-        {
-            var targets = part is LambdaExpression { Body: { } body }
-                ? LambdaBinder.Returns(body).SelectMany(returned => ValueTargets.Of(returned, interner))
-                : ValueTargets.Of(part, interner);
-
-            return targets.All(target => target.Value?.Type is not ErrorType
-                && Assignability.Judge(target, interner) is null
-                && (target.Value is not (LambdaExpression or ArrayLiteralExpression or SwitchExpression) || holds(target.Value)));
-        }
-    }
 }

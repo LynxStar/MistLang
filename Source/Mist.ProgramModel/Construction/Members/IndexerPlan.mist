@@ -59,14 +59,12 @@ public readonly struct IndexerPlan
     public bool RefuseAsync { get; }
     public bool ValidateIntrinsic { get; }
     private bool AllowAuto { get; }
-    private bool IsRef { get; }
 
     public IndexerPlan(MemberModifiers owner, bool isAbstract)
     {
         this.RefuseAsync = owner.IsAsync;
         this.ValidateIntrinsic = owner.IsIntrinsic;
         this.AllowAuto = isAbstract || owner.IsIntrinsic;
-        this.IsRef = owner.IsRef;
     }
 
     public static BlockIndexerBodyIndexerBodyNode? Block(IndexerDeclarationNode node)
@@ -113,10 +111,13 @@ public readonly struct IndexerPlan
     {
         return !getter && !setter;
     }
+}
 
-    public IndexerPublication Publish(bool getter, IMistType host, IMistType declared, IIndexerFacts facts)
+public static class IndexerReads
+{
+    public static IndexerPublication Publish(bool getter, bool byRef, IMistType host, IMistType declared, IIndexerFacts facts)
     {
-        if (getter && !this.IsRef && facts.Slot(host) is ITypeParameter slot)
+        if (getter && !byRef && facts.Slot(host) is ITypeParameter slot)
         {
             var storage = facts.Storage(declared);
             var subject = storage;

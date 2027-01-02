@@ -87,7 +87,7 @@ internal sealed class IndexerBuilder : IIndexerFacts
             }
         }
 
-        var publication = plan.Publish(getter is not null, memberType, declared.Type, this);
+        var publication = IndexerReads.Publish(getter is not null, modifiers.IsRef, memberType, declared.Type, this);
         if(!publication.Include)
         {
             return;

@@ -58,14 +58,12 @@ internal readonly struct IndexerPlan
     public bool RefuseAsync { get; }
     public bool ValidateIntrinsic { get; }
     private bool AllowAuto { get; }
-    private bool IsRef { get; }
 
     public IndexerPlan(MemberModifiers owner, bool isAbstract)
     {
         RefuseAsync = owner.IsAsync;
         ValidateIntrinsic = owner.IsIntrinsic;
         AllowAuto = isAbstract || owner.IsIntrinsic;
-        IsRef = owner.IsRef;
     }
 
     public static BlockIndexerBodyIndexerBodyNode? Block(IndexerDeclarationNode node)
@@ -112,10 +110,13 @@ internal readonly struct IndexerPlan
     {
         return !getter && !setter;
     }
+}
 
-    public IndexerPublication Publish(bool getter, IMistType host, IMistType declared, IIndexerFacts facts)
+internal static class IndexerReads
+{
+    public static IndexerPublication Publish(bool getter, bool byRef, IMistType host, IMistType declared, IIndexerFacts facts)
     {
-        if(getter && !IsRef && facts.Slot(host) is ITypeParameter slot)
+        if(getter && !byRef && facts.Slot(host) is ITypeParameter slot)
         {
             var storage = facts.Storage(declared);
             var subject = storage;
@@ -124,7 +125,7 @@ internal readonly struct IndexerPlan
                 subject = qualified.ReferentType;
             }
 
-            if(Object.ReferenceEquals(subject, slot))
+            if(ReferenceEquals(subject, slot))
             {
                 if(facts.Mode(host) == OwnershipKind.Owned && facts.HasNoDiscipline(slot))
                 {

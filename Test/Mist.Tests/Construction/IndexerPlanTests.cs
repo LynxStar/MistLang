@@ -19,6 +19,7 @@ public sealed class IndexerPlanTests
             .Single(attribute => attribute.Key == "ProgramModelTarget").Value;
 
         Assert.Equal(target, typeof(IndexerPlan).Assembly.GetName().Name);
+        Assert.Equal(target, typeof(IndexerReads).Assembly.GetName().Name);
         Assert.Contains(typeof(IIndexerFacts), typeof(IndexerBuilder).GetInterfaces());
         Assert.Same(typeof(IndexerPlan).Assembly, typeof(IIndexerFacts).Assembly);
     }
@@ -60,9 +61,8 @@ public sealed class IndexerPlanTests
         var other = new TypeParameter("T", 0, new Scope(null), null);
         var storage = new QualifiedType(sameSlot ? slot : other, OwnershipKind.Borrowed);
         var facts = new Facts(slot, copy);
-        var plan = new IndexerPlan(new MemberModifiers { IsRef = byRef }, false);
 
-        var result = plan.Publish(getter, slot, storage, facts);
+        var result = IndexerReads.Publish(getter, byRef, slot, storage, facts);
 
         Assert.Equal(include, result.Include);
         Assert.Null(result.ReadCondition);

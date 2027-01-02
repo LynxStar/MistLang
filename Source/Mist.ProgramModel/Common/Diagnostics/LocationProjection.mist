@@ -1,0 +1,114 @@
+using Mist.Common.Source;
+
+namespace Mist.Common.Diagnostics;
+
+public enum PlaceForm
+{
+    Absent,
+    SourceRange,
+    SourcePoint,
+    FileOnly,
+    Project,
+    External,
+    Generated
+}
+
+public abstract IPlace
+{
+    PlaceForm Form { get; }
+    string? Path { get; }
+    SourceCoordinateSpan Lines { get; }
+    int Offset { get; }
+    int Length { get; }
+    IPlace? Inner { get; }
+    string? Assembly { get; }
+    string? Symbol { get; }
+    string Reason { get; }
+}
+
+public static class LocationProjection
+{
+    public static void Write(IJsonSink sink, IPlace? location)
+    {
+        if (location is IPlace place)
+        {
+            LocationProjection.WritePlace(sink, place);
+        }
+        else
+        {
+            sink.Nothing();
+        }
+    }
+
+    private static void WritePlace(IJsonSink sink, IPlace place)
+    {
+        var form = place.Form;
+        sink.StartObject();
+        JsonFields.Text(sink, "kind", LocationProjection.Kind(form));
+        if (place.Path is string path)
+        {
+            JsonFields.Text(sink, "path", path);
+        }
+
+        if (LocationProjection.Is(form, PlaceForm.SourceRange))
+        {
+            LocationProjection.WriteLines(sink, place.Lines);
+            JsonFields.Number(sink, "offset", place.Offset);
+            JsonFields.Number(sink, "length", place.Length);
+        }
+        else if (LocationProjection.Is(form, PlaceForm.SourcePoint))
+        {
+            LocationProjection.WriteLines(sink, place.Lines);
+            JsonFields.Number(sink, "offset", place.Offset);
+        }
+        else if (LocationProjection.Is(form, PlaceForm.Project))
+        {
+            sink.Name("keySpan");
+            LocationProjection.Write(sink, place.Inner);
+        }
+        else if (LocationProjection.Is(form, PlaceForm.External))
+        {
+            JsonFields.Text(sink, "assembly", place.Assembly);
+            JsonFields.Text(sink, "symbol", place.Symbol);
+        }
+        else if (LocationProjection.Is(form, PlaceForm.Generated))
+        {
+            LocationProjection.WriteLines(sink, place.Lines);
+            sink.Name("mapped");
+            LocationProjection.Write(sink, place.Inner);
+        }
+        else if (LocationProjection.Is(form, PlaceForm.Absent))
+        {
+            JsonFields.Text(sink, "reason", JsonFields.Token(place.Reason));
+        }
+
+        sink.EndObject();
+    }
+
+    private static string Kind(PlaceForm form)
+    {
+        return form switch
+        {
+            PlaceForm.SourceRange => "sourceRange",
+            PlaceForm.SourcePoint => "sourcePoint",
+            PlaceForm.FileOnly => "fileOnly",
+            PlaceForm.Project => "project",
+            PlaceForm.External => "external",
+            PlaceForm.Generated => "generated",
+            _ => "absent",
+        };
+    }
+
+    private static void WriteLines(IJsonSink sink, SourceCoordinateSpan lines)
+    {
+        JsonFields.Number(sink, "line", lines.Start.Line);
+        JsonFields.Number(sink, "column", lines.Start.Column);
+        JsonFields.Number(sink, "endLine", lines.End.Line);
+        JsonFields.Number(sink, "endColumn", lines.End.Column);
+    }
+
+    private static bool Is(PlaceForm form, PlaceForm expected)
+    {
+        return (byte)form == (byte)expected;
+    }
+}

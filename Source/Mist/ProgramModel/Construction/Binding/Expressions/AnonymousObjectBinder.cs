@@ -16,96 +16,55 @@ internal static class AnonymousObjectBinder
     internal static Expression Bind(
         AnonymousTypeExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        var names = new List<string>();
-        var types = new List<IMistType>();
-        var values = new List<Expression>();
-        var repeats = false;
-
-        foreach(var member in Members(node.Properties))
+        var steps = new MemberSteps(ctx, context);
+        if(AnonymousMembers.Bind(node.Properties, steps) is not { } members)
         {
-            if(Name(member, context) is not { } name)
-            {
-                return new ErrorExpression(node);
-            }
-
-            if(names.Contains(name))
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateAnonymousMember, member, null, new NameValue(name));
-                repeats = true;
-            }
-
-            // Nothing targets a member: the literal has no declared shape to read one off, which is
-            // the whole of what makes it anonymous.
-            using(ctx.PushTargetType(null))
-            {
-                var value = Value(member, ctx, context);
-
-                names.Add(name);
-                types.Add(value.Type);
-                values.Add(value);
-            }
+            return new ErrorExpression(node);
         }
 
-        if(repeats)
+        if(members.HasRepeat)
         {
-            return new ErrorExpression(node, values);
+            return new ErrorExpression(node, steps.Values);
         }
 
         return new AnonymousObjectExpression(
-            node, values, context.ProgramModel.TypeInterner.GetOrCreateAnonymousType(names, types));
+            node, steps.Values, context.ProgramModel.TypeInterner.GetOrCreateAnonymousType(members.Names, members.Types));
     }
 
-    private static IEnumerable<AnonymousPropertyNode> Members(AnonymousPropertyListNode list)
+    private sealed class MemberSteps(BindingContext ctx, BuilderContext context) : IAnonymousMemberSteps
     {
-        yield return list.AnonymousProperty;
+        public List<Expression> Values { get; } = [];
 
-        foreach(var member in list.AnonymousPropertys)
+        public void RefuseProjection(PostfixNode projection)
         {
-            yield return member;
-        }
-    }
-
-    private static Expression Value(
-        AnonymousPropertyNode member, BindingContext ctx, BuilderContext context)
-    {
-        return member is ExplicitAnonymousPropertyAnonymousPropertyNode explicitly
-            ? ExpressionBinder.BindExpression(explicitly.Value, ctx, context)
-            : PostfixBinder.BindPostfix(
-                ((ProjectedAnonymousPropertyAnonymousPropertyNode)member).Projection, ctx, context)
-            ;
-    }
-
-    private static string? Name(AnonymousPropertyNode member, BuilderContext context)
-    {
-        if(member is ExplicitAnonymousPropertyAnonymousPropertyNode explicitly)
-        {
-            return explicitly.Name.Lexeme;
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AnonymousMemberNotNameable, projection, null);
         }
 
-        var projection = ((ProjectedAnonymousPropertyAnonymousPropertyNode)member).Projection;
-
-        if(Tail(projection) is { } name)
+        public void RefuseRepeat(AnonymousPropertyNode member, string name)
         {
-            return name;
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateAnonymousMember, member, null, new NameValue(name));
         }
 
-        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AnonymousMemberNotNameable, projection, null);
-
-        return null;
-    }
-
-    private static string? Tail(PostfixNode projection)
-    {
-        if(projection.Suffix.Length > 0)
+        public IMistType BindUntargeted(ExpressionNode value)
         {
-            return projection.Suffix[^1] switch
+            using(ctx.PushTargetType(null))
             {
-                MemberAccessSuffixPostfixSuffixNode access => access.Name.Lexeme,
-                OptionalMemberAccessSuffixPostfixSuffixNode optional => optional.Name.Lexeme,
-                _ => null,
-            };
+                return Keep(ExpressionBinder.BindExpression(value, ctx, context));
+            }
         }
 
-        return (projection.Target as IdentifierExpressionPrimaryNode)?.Name.Lexeme;
+        public IMistType BindUntargeted(PostfixNode projection)
+        {
+            using(ctx.PushTargetType(null))
+            {
+                return Keep(PostfixBinder.BindPostfix(projection, ctx, context));
+            }
+        }
+
+        private IMistType Keep(Expression value)
+        {
+            Values.Add(value);
+            return value.Type;
+        }
     }
 }

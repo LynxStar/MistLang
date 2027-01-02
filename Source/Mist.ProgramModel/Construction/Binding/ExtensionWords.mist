@@ -1,0 +1,26 @@
+using System;
+using System.Collections.Generic;
+
+using System.Text.RegularExpressions;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public static class ExtensionWords
+{
+    public static IReadOnlySet<string>? Of(string? source)
+    {
+        if(source is string text)
+        {
+            var words = new HashSet<string>(StringComparer.Ordinal);
+            var matches = Regex.Matches(text, "\\w+");
+            for(var i = 0; i < matches.Count; i = i + 1)
+            {
+                _ = words.Add(matches[i].Value);
+            }
+
+            return words;
+        }
+
+        return void;
+    }
+}

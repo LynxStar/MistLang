@@ -1,0 +1,136 @@
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public abstract ITypeArgumentEntities : IPackSlots, IStorageArgumentEntities, ILiftedArgumentEntities
+{
+    bool IsDependent(ITypeParameter slot);
+    bool IsPack(ITypeParameter slot);
+    bool IsProjected(ITypeParameter slot);
+    IMistType? SlotValue(TypeArgumentNode written, ITypeParameter slot);
+    IMistType? Refinement(IMistType argument, ITypeParameter slot);
+    IMistType? SpreadOperand(IMistType argument);
+    void RefuseSpread(SyntaxNode written, IMistType operand);
+    void RefuseForm(TypeArgumentNode written);
+}
+
+public static class TypeArgumentResolution
+{
+    public static List<IMistType> Resolve(
+        TypeArgumentListNode syntax, IReadOnlyList<ITypeParameter>? parameters, bool isArray, ITypeArgumentEntities entities)
+    {
+        var count = syntax.TypeArguments.Length + 1;
+        var arguments = new List<IMistType>(count);
+        for (var i = 0; i < count; i = i + 1)
+        {
+            arguments.Add(Argument(NodeAt(syntax, i), SlotAt(parameters, count, i, entities), isArray && i == 0, entities));
+        }
+
+        return arguments;
+    }
+
+    public static List<IMistType> ResolveJudgingSpreads(
+        TypeArgumentListNode syntax, IReadOnlyList<ITypeParameter>? parameters, bool isArray, ITypeArgumentEntities entities)
+    {
+        var arguments = Resolve(syntax, parameters, isArray, entities);
+        if (parameters is IReadOnlyList<ITypeParameter> slots)
+        {
+            for (var i = 0; i < arguments.Count; i = i + 1)
+            {
+                if (entities.SpreadOperand(arguments[i]) is IMistType operand && !PackPlacement.AcceptsSpread(slots, arguments.Count, i, entities))
+                {
+                    entities.RefuseSpread(SpreadAnchor(NodeAt(syntax, i)), operand);
+                    arguments[i] = entities.Failure;
+                }
+            }
+        }
+
+        return arguments;
+    }
+
+    private static IMistType Argument(TypeArgumentNode written, ITypeParameter? slot, bool isElement, ITypeArgumentEntities entities)
+    {
+        if (slot is ITypeParameter filled)
+        {
+            if (entities.IsDependent(filled) && !entities.IsPack(filled) && entities.SlotValue(written, filled) is IMistType value)
+            {
+                return value;
+            }
+
+            var position = PositionOf(isElement);
+            if (entities.IsProjected(filled))
+            {
+                position = StoragePosition.ProjectedArgument;
+            }
+
+            var argument = Written(written, position, entities);
+            return entities.Refinement(argument, filled) ?? argument;
+        }
+
+        return Written(written, PositionOf(isElement), entities);
+    }
+
+    private static StoragePosition PositionOf(bool isElement)
+    {
+        if (isElement)
+        {
+            return StoragePosition.ArrayElement;
+        }
+
+        return StoragePosition.None;
+    }
+
+    private static IMistType Written(TypeArgumentNode written, StoragePosition position, ITypeArgumentEntities entities)
+    {
+        if (written is TypeReferenceTypeArgumentTypeArgumentNode plain)
+        {
+            return StorageArguments.ResolvePlain(plain, position, entities);
+        }
+
+        if (written is QualifiedTypeArgumentTypeArgumentNode storage)
+        {
+            return StorageArguments.Resolve(storage, position, entities);
+        }
+
+        if (LiftedArguments.Lift(written, entities) is IMistType lifted)
+        {
+            return lifted;
+        }
+
+        entities.RefuseForm(written);
+        return entities.Failure;
+    }
+
+    private static ITypeParameter? SlotAt(IReadOnlyList<ITypeParameter>? parameters, int written, int position, IPackSlots slots)
+    {
+        if (parameters is IReadOnlyList<ITypeParameter> declared && PackPlacement.SlotAt(declared, written, position, slots) is int slot)
+        {
+            return declared[slot];
+        }
+
+        return void;
+    }
+
+    private static TypeArgumentNode NodeAt(TypeArgumentListNode syntax, int position)
+    {
+        if (position == 0)
+        {
+            return syntax.TypeArgument;
+        }
+
+        return syntax.TypeArguments[position - 1];
+    }
+
+    private static SyntaxNode SpreadAnchor(TypeArgumentNode written)
+    {
+        if (written is TypeReferenceTypeArgumentTypeArgumentNode plain)
+        {
+            return plain.Type.First;
+        }
+
+        return written;
+    }
+}

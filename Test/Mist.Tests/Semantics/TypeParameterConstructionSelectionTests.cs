@@ -162,6 +162,22 @@ public sealed class TypeParameterConstructionSelectionTests
         Assert.Equal("MIST0386", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
+    [Theory]
+    [InlineData("ref value")]
+    [InlineData("broken")]
+    public void AnArgumentAnotherRuleJudgesLeavesAFittingSignatureUnchosen(string argument)
+    {
+        var integer = f.Built.Type("Int32");
+        Constrain([integer]);
+        _ = f.Local("value", integer);
+        _ = f.Local("broken", integer, failed: true);
+
+        var creation = Assert.IsType<NewExpression>(Construct(argument));
+
+        Assert.Null(creation.ParameterTypes);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
     private IMistType Array()
     {
         var array = new ClassType(WellKnownTypes.Array.Name, WellKnownTypes.Array.Namespace, new Scope(null), null, null)

@@ -28,8 +28,7 @@ internal static class SourceCoordinates
 {
     public static int[] Index(string text)
     {
-        var starts = new List<int>();
-        starts.Add(0);
+        var starts = new List<int> { 0 };
         for(var i = 0; i < text.Length; i++)
         {
             if(text[i] == '\r')

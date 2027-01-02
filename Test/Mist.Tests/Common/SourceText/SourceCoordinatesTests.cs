@@ -13,7 +13,7 @@ public sealed class SourceCoordinatesTests
     public void NegativeEndpointFails(int start, int length)
     {
         var source = new TextSource("test.mist", "a");
-        Assert.Throws<IndexOutOfRangeException>(() => source.ToLinePositionSpan(new SourceSpan(start, length)));
+        _ = Assert.Throws<IndexOutOfRangeException>(() => source.ToLinePositionSpan(new SourceSpan(start, length)));
     }
 
     [Fact]

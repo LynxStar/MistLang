@@ -32,6 +32,7 @@ public sealed class ReceiverSlotBindingTests
             Getter = new PropertyAccessor(),
         });
         _ = RuntimeSlotFragments.Method(keyed, "Load", false, fixture.Binding.Built.Type("Void"), items);
+        _ = BindingFragments.Parameter(RuntimeSlotFragments.Method(keyed, "Fill", false, items, items), "T");
         _ = RuntimeSlotFragments.Method(keyed, "Copy", false, fixture.Close(keyed, capacity));
 
         var n = BodyBinder.ParameterLocal(new Parameter("n", fixture.Int));
@@ -96,5 +97,15 @@ public sealed class ReceiverSlotBindingTests
 
         Assert.Empty(reference.Captures);
         Assert.Same(receiver.TypeArguments[0], Length(Assert.Single(reference.ClosedParameterTypes)));
+    }
+
+    [Fact]
+    public void StatedTypeArgumentsKeepTheCaptureOfTheReceiversOwnSlot()
+    {
+        var call = Assert.IsType<InvocationExpression>(Initializer("var filled = q.Fill<Int32>(new int[m]);"));
+        var reference = Assert.IsType<FunctionReferenceExpression>(Initializer("func<int[m], int[m]> stated = q.Fill<Int32>;"));
+
+        Assert.Same(Assert.Single(call.Captures), Assert.IsType<CapturedValue>(Length(call.Type)).Capture);
+        Assert.Same(Assert.Single(reference.Captures), Assert.IsType<CapturedValue>(Length(Assert.Single(reference.ClosedParameterTypes))).Capture);
     }
 }

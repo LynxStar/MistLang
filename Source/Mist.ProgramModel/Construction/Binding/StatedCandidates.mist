@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public static class StatedCandidates
+{
+    // With no candidate taking the list all stay, so a lone declaration is refused as it is without an overload.
+    public static IReadOnlyList<IMethod> Taking(
+        IReadOnlyList<IMethod> candidates, IStatedReading? shared, IStatedFacts facts, IStatedReadings readings)
+    {
+        var kept = new List<IMethod>();
+        var refusing = new List<IMethod>();
+        var taken = false;
+        foreach (var candidate in candidates)
+        {
+            if (!IsJudged(candidate, shared, facts, readings))
+            {
+                AddOnce(kept, candidate);
+            }
+            else if (Takes(candidate, shared, facts, readings))
+            {
+                AddOnce(kept, candidate);
+                taken = true;
+            }
+            else
+            {
+                refusing.Add(candidate);
+            }
+        }
+
+        if (!taken || refusing.Count == 0)
+        {
+            return candidates;
+        }
+
+        foreach (var candidate in refusing)
+        {
+            readings.Forget(candidate);
+        }
+
+        return kept;
+    }
+
+    private static void AddOnce(List<IMethod> kept, IMethod candidate)
+    {
+        foreach (var earlier in kept)
+        {
+            if (Object.ReferenceEquals(earlier, candidate))
+            {
+                return;
+            }
+        }
+
+        kept.Add(candidate);
+    }
+
+    private static bool IsJudged(IMethod candidate, IStatedReading? shared, IStatedFacts facts, IStatedReadings readings)
+    {
+        var absorbs = facts.AbsorbingSlot(candidate) is not void;
+        if (readings.Of(candidate) is void)
+        {
+            return shared is not void && absorbs;
+        }
+
+        return !absorbs;
+    }
+
+    private static bool Takes(IMethod candidate, IStatedReading? shared, IStatedFacts facts, IStatedReadings readings)
+    {
+        if (readings.Of(candidate) is IStatedReading own)
+        {
+            return MatchesKinds(candidate.TypeParameters, own.Arguments, facts);
+        }
+
+        if (shared is IStatedReading read)
+        {
+            foreach (var argument in read.Arguments)
+            {
+                if (facts.IsFailed(argument))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static bool MatchesKinds(IReadOnlyList<ITypeParameter> slots, IReadOnlyList<IMistType> arguments, IStatedFacts facts)
+    {
+        for (var i = 0; i < Math.Min(slots.Count, arguments.Count); i = i + 1)
+        {
+            if (facts.IsFailed(arguments[i]) || facts.IsDependent(slots[i]) != facts.IsValue(arguments[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static int? RefusedSpread(IReadOnlyList<IMethod> candidates, IReadOnlyList<IMistType> arguments, IStatedFacts facts)
+    {
+        IMethod? first = void;
+        foreach (var candidate in candidates)
+        {
+            if (TakesCount(candidate, arguments.Count, facts))
+            {
+                if (UnacceptedSpread(candidate, arguments, facts) is void)
+                {
+                    return void;
+                }
+
+                first = first ?? candidate;
+            }
+        }
+
+        if (first is IMethod rejected)
+        {
+            return UnacceptedSpread(rejected, arguments, facts);
+        }
+
+        return void;
+    }
+
+    public static IReadOnlyList<IMethod> AcceptingSpreads(
+        IReadOnlyList<IMethod> candidates, IReadOnlyList<IMistType> arguments, IStatedFacts facts)
+    {
+        if (!StatedShapes.HoldsSpread(arguments, facts))
+        {
+            return candidates;
+        }
+
+        var accepting = new List<IMethod>();
+        foreach (var candidate in candidates)
+        {
+            if (TakesCount(candidate, arguments.Count, facts) && UnacceptedSpread(candidate, arguments, facts) is void)
+            {
+                accepting.Add(candidate);
+            }
+        }
+
+        if (accepting.Count == 0)
+        {
+            return candidates;
+        }
+
+        return accepting;
+    }
+
+    private static bool TakesCount(IMethod candidate, int written, IStatedFacts facts)
+    {
+        var count = candidate.TypeParameters.Count;
+        return count == written || (count - 1 <= written && facts.AbsorbingSlot(candidate) is not void);
+    }
+
+    private static int? UnacceptedSpread(IMethod candidate, IReadOnlyList<IMistType> arguments, IStatedFacts facts)
+    {
+        for (var i = 0; i < arguments.Count; i = i + 1)
+        {
+            if (facts.IsSpread(arguments[i]) && !facts.AcceptsSpread(candidate, arguments.Count, i))
+            {
+                return i;
+            }
+        }
+
+        return void;
+    }
+
+    public static IReadOnlyList<IMethod> Widening(IReadOnlyList<IMethod> lessSpecific, int written, IStatedFacts facts)
+    {
+        var eligible = new List<IMethod>();
+        foreach (var candidate in lessSpecific)
+        {
+            if (facts.AbsorbingSlot(candidate) is void && !facts.HasSlot(candidate, written))
+            {
+                eligible.Add(candidate);
+            }
+        }
+
+        return eligible;
+    }
+}

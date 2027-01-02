@@ -25,3 +25,7 @@ There are no source iterators or record helpers here. Segment traversal stays st
 The two binder decision suites exercise the real consumers. AliasDependentProjectionBindingTests and ConstructedGenericMemberAccessTests cover projection and constructed lookup. Compare the selected helper assemblies and both full suites.
 
 A Release harness over Debug assemblies on Apple arm64 (.NET 10) uses thread allocation counters for 1,000 calls after 100 warmups. At b47ab098c the alias projection decision test averages 24,130 B and the dotted path test 42,790 B per call, including parsing and assertions and the latter's fixture. These are whole probe costs, not isolated helper costs.
+
+On the port the same probes average 24,098 B and 42,790 B with the seed, 32,587 B and 52,337 B with both Mist targets. The variant includes the separate Storm parser and the rest of the Mist frontend. Those differences cannot be attributed to these two helpers alone. The per-use steps hold the resolver callback state, while the capture facts are shared.
+
+`ReceiverRead GenericReceivers.Attach(ReceiverRead read, bool callee, IReceiverOwner steps)` consumes pending ownership after lookup. GenericReceiverOwnershipTests supplies just these effects to test refusal and diagnostic suppression directly. SlotValues.Written checks the full range proof for a parsed span before slicing.

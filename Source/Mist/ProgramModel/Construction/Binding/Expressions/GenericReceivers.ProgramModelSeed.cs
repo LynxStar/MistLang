@@ -16,11 +16,22 @@ internal readonly struct ReceiverRead
     }
 }
 
-internal interface IReceiverSteps
+internal interface IReceiverOwner
+{
+    bool HasCaptures { get; }
+    IFailureValue Error();
+    bool IsAccess(IFailureValue member);
+    bool IsGroup(IFailureValue member);
+    bool IsError(IFailureValue member);
+    IFailureValue AttachAccess(IFailureValue member);
+    IFailureValue AttachGroup(IFailureValue member);
+    void ReportOutsideBody(int index);
+}
+
+internal interface IReceiverSteps : IReceiverOwner
 {
     bool Nested { get; }
     string MemberName { get; }
-    bool HasCaptures { get; }
     IMistType ResolveNested();
     IMistType Definition();
     bool IsErrorType(IMistType entity);
@@ -36,13 +47,6 @@ internal interface IReceiverSteps
     IFailureValue Project(IMistType expanded, PropertyResult read);
     IFailureValue FailedProjection(IMistType expanded, PropertyResult read);
     IFailureValue Lookup(IMistType receiver);
-    IFailureValue Error();
-    bool IsAccess(IFailureValue member);
-    bool IsGroup(IFailureValue member);
-    bool IsError(IFailureValue member);
-    IFailureValue AttachAccess(IFailureValue member);
-    IFailureValue AttachGroup(IFailureValue member);
-    void ReportOutsideBody(int index);
     IFailureValue State(IFailureValue member);
     IFailureValue Invoke(IFailureValue stated, bool pending);
 }
@@ -51,7 +55,11 @@ internal static class GenericReceivers
 {
     public static ReceiverRead Bind(IReceiverSteps steps, bool callee)
     {
-        var read = Read(steps);
+        return Attach(Read(steps), callee, steps);
+    }
+
+    public static ReceiverRead Attach(ReceiverRead read, bool callee, IReceiverOwner steps)
+    {
         if(!read.Pending)
         {
             return read;

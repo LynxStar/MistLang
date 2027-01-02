@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -226,5 +228,43 @@ public sealed class GenericTypeMemberBinderDecisionTests
         };
         owner.MethodsList.Add(method);
         return method;
+    }
+}
+
+[Trait("Tier", "1")]
+public sealed class GenericReceiverOwnershipTests
+{
+    [Theory]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, true, false)]
+    public void OnlyAnUnsupportedOwnerWithOutstandingCapturesReportsTheFirstName(
+        bool alreadyFailed, bool hasCaptures, bool alreadyAttached, bool refused)
+    {
+        Expression member = alreadyFailed
+            ? new ErrorExpression(HandBuiltModel.Node())
+            : new TypeReferenceExpression(HandBuiltModel.Node(), HandBuiltModel.Class("Nested"));
+        var owner = new Owner(hasCaptures);
+
+        var read = GenericReceivers.Attach(new ReceiverRead(member, !alreadyAttached), true, owner);
+
+        Assert.False(read.Pending);
+        Assert.Same(refused ? owner.Error() : member, read.Member);
+        Assert.Equal(refused ? [0] : Array.Empty<int>(), owner.Reports);
+    }
+
+    private sealed class Owner(bool hasCaptures) : IReceiverOwner
+    {
+        private readonly ErrorExpression error = new(HandBuiltModel.Node());
+        public List<int> Reports { get; } = [];
+        public bool HasCaptures => hasCaptures;
+        public bool IsError(IFailureValue member) => member is ErrorExpression;
+        public bool IsGroup(IFailureValue member) => false;
+        public bool IsAccess(IFailureValue member) => false;
+        public IFailureValue Error() => error;
+        public IFailureValue AttachAccess(IFailureValue member) => throw new InvalidOperationException();
+        public IFailureValue AttachGroup(IFailureValue member) => throw new InvalidOperationException();
+        public void ReportOutsideBody(int index) => Reports.Add(index);
     }
 }

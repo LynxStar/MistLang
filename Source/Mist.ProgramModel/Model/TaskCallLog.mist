@@ -1,0 +1,64 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+
+namespace Mist.ProgramModel.Model;
+
+public sealed class TaskCallLog
+{
+    private readonly HashSet<IMethod> dropping;
+    private readonly Dictionary<IMethod, HashSet<IMethod>> callees;
+
+    public TaskCallLog()
+    {
+        this.dropping = new HashSet<IMethod>();
+        this.callees = new Dictionary<IMethod, HashSet<IMethod>>();
+    }
+
+    public IReadOnlySet<IMethod> Dropping => this.dropping;
+    public IReadOnlyCollection<IMethod> Callers => this.callees.Keys;
+
+    public void RecordDrop(IMethod? enclosing)
+    {
+        if (enclosing is IMethod body)
+        {
+            _ = this.dropping.Add(body);
+        }
+    }
+
+    public void RecordCall(IMethod? enclosing, IMethod? callee)
+    {
+        if (enclosing is IMethod caller && callee is IMethod called && !Object.ReferenceEquals(caller, called))
+        {
+            if (!this.callees.ContainsKey(caller))
+            {
+                this.callees.Add(caller, new HashSet<IMethod>());
+            }
+
+            _ = this.callees[caller].Add(called);
+        }
+    }
+
+    public void Absorb(TaskCallLog attempted)
+    {
+        this.dropping.UnionWith(attempted.dropping);
+        foreach (var entry in attempted.callees)
+        {
+            var caller = entry.Key;
+            foreach (var called in entry.Value)
+            {
+                this.RecordCall(caller, called);
+            }
+        }
+    }
+
+    public IReadOnlySet<IMethod> CalleesOf(IMethod method)
+    {
+        if (this.callees.ContainsKey(method))
+        {
+            return this.callees[method];
+        }
+
+        return new HashSet<IMethod>();
+    }
+}

@@ -1,0 +1,33 @@
+using Mist.Generated;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.ProgramModel.Construction.Members;
+
+public readonly struct WrittenChain
+{
+    public ConstructorChainKind Kind { get; }
+    public ConstructorChainNode? Node { get; }
+    public ArgumentListNode? Arguments { get; }
+
+    public WrittenChain(ConstructorChainKind kind, ConstructorChainNode? node, ArgumentListNode? arguments)
+    {
+        this.Kind = kind;
+        this.Node = node;
+        this.Arguments = arguments;
+    }
+
+    public static WrittenChain Read(ConstructorChainNode? node)
+    {
+        if (node is ThisChainConstructorChainNode own)
+        {
+            return new WrittenChain(ConstructorChainKind.This, node, own.Arguments);
+        }
+
+        if (node is BaseChainConstructorChainNode inherited)
+        {
+            return new WrittenChain(ConstructorChainKind.Base, node, inherited.Arguments);
+        }
+
+        return new WrittenChain(ConstructorChainKind.None, node, void);
+    }
+}

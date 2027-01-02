@@ -139,28 +139,9 @@ internal sealed class MethodGroupExpression : Expression
 
     public void SettleStated(Method? selected)
     {
-        if(StatedPerCandidate is null)
+        if(StatedPerCandidate is not null)
         {
-            return;
-        }
-
-        var spread = StatedShared?.Bound.Arguments.Any(argument => argument is SpreadType) == true;
-        if(selected is not null)
-        {
-            var own = StatedPerCandidate.GetValueOrDefault(selected)?.Attempt;
-            if((own ?? StatedShared) is { Reports.Decided: false } chosen)
-            {
-                _ = chosen.Apply(report: own is not null || !spread);
-            }
-
-            return;
-        }
-
-        var attempts = StatedPerCandidate.Values.Select(resolution => resolution.Attempt).OfType<BindingAttempt<StatedList>>();
-        if(!spread && !attempts.Any(attempt => attempt.Reports.Occurrences.IsEmpty)
-            && (StatedShared ?? attempts.FirstOrDefault()) is { Reports.Decided: false } failure)
-        {
-            failure.Reports.Commit();
+            StatedSettlement.Settle(selected, new StatedAttempts(this));
         }
     }
 

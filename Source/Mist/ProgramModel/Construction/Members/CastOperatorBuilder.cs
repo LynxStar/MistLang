@@ -1,6 +1,6 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -22,46 +22,54 @@ internal sealed class CastOperatorBuilder
 
     public void Resolve(CastOperatorDeclarationNode castOpDecl, ConcreteType typeDef)
     {
-        var castScope = new MethodScope(typeDef.Scope);
+        OperatorDeclarations.ConstructCast(castOpDecl, new Steps(this, castOpDecl, typeDef));
+    }
 
-        var common = delegateResolver.ResolveDelegate(castOpDecl, castScope, typeDef, "cast operator");
-        castScope.IsStatic = common.Modifiers.IsStatic;
+    private sealed class Steps(CastOperatorBuilder builder, CastOperatorDeclarationNode node, ConcreteType host) : ICastOperatorSteps
+    {
+        private readonly BuilderContext context = builder.context;
+        private readonly MethodScope scope = new(host.Scope);
+        private ResolvedDelegate common;
+        private TypeResolution target;
+        private CastOperator created = null!;
 
-        var isImplicit = castOpDecl.CastKind is ImplicitCastCastOperatorKindNode;
-        var targetType = scopeResolver.ResolveWithFailure(castOpDecl.TargetType, castScope);
-
-        if(!common.Modifiers.IsStatic)
+        public OperatorSignature ResolveSignature()
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.OperatorMustBeStatic, castOpDecl, null);
+            common = builder.delegateResolver.ResolveDelegate(node, scope, host, "cast operator");
+            scope.IsStatic = common.Modifiers.IsStatic;
+            return new OperatorSignature(common.Modifiers, common.Parameters);
         }
 
-        if(common.Modifiers.IsAsync)
+        public void ResolveTarget()
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AsyncOnlyOnMethods, castOpDecl, null);
+            target = builder.scopeResolver.ResolveWithFailure(node.TargetType, scope);
         }
 
-        if(common.Parameters.Count == 0)
+        public void Refuse(OperatorRefusal refusal)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.CastOperatorMissingParameter, castOpDecl, null);
-            return;
+            OperatorRefusals.Report(refusal, node, context.Diagnostics);
         }
 
-        var sourceParameter = common.Parameters[0];
-
-        if(common.Parameters.Count > 1)
+        public void Create(IParameter source, bool isImplicit)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.CastOperatorTooManyParameters, castOpDecl, null);
+            created = new CastOperator(target.Type, (Parameter)source, isImplicit, common.Modifiers)
+            {
+                ReturnTypeIsFailed = target.IsFailed,
+                Body = common.Body,
+                Scope = scope,
+                DeclaringType = host,
+                DeclarationNode = node,
+            };
         }
 
-        var castOperator = new CastOperator(targetType.Type, sourceParameter, isImplicit, common.Modifiers)
+        public void BuildAttributes()
         {
-            ReturnTypeIsFailed = targetType.IsFailed,
-            Body = common.Body,
-            Scope = castScope,
-            DeclaringType = typeDef,
-            DeclarationNode = castOpDecl,
-        };
-        context.Attributes.Build(castOpDecl.Attributes, castOperator.DeclaredAttributesList, typeDef.Scope);
-        typeDef.CastOperatorsList.Add(castOperator);
+            context.Attributes.Build(node.Attributes, created.DeclaredAttributesList, host.Scope);
+        }
+
+        public void Register()
+        {
+            host.CastOperatorsList.Add(created);
+        }
     }
 }

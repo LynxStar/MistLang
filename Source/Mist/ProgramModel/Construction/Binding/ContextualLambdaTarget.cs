@@ -9,66 +9,50 @@ internal static class ContextualLambdaTarget
     // Only a lambda's destination may select a union arm; a union value is not callable.
     public static IFunctionType? Of(IMistType? target, TypeInterner interner)
     {
-        return UniqueArmOf(target, interner) is { } arm ? DelegateShape.Of(arm) : null;
+        return LambdaTargets.Of(target ?? ErrorType.Instance, new Facts(interner));
     }
 
     public static bool HasUnresolvedArm(IMistType? target)
     {
-        return target is ErrorType || (target is IUnionType union && union.Constituents.Any(HasUnresolvedArm));
+        return LambdaTargets.Unresolved(target, ErrorType.Instance);
     }
 
     public static IMistType? GeneralUnionArmOf(IMistType? target, TypeInterner interner)
     {
-        var expanded = AliasTransparency.Expand(target ?? ErrorType.Instance, interner);
-        return expanded is UnionType && !OptionalUnion.IsOptional(expanded)
-            ? UniqueArmOf(expanded, interner)
-            : null;
+        return LambdaTargets.GeneralArm(target ?? ErrorType.Instance, new Facts(interner));
     }
 
     public static bool IsGeneralUnion(IMistType? target, TypeInterner interner)
     {
-        var expanded = AliasTransparency.Expand(target ?? ErrorType.Instance, interner);
-        return expanded is UnionType && !OptionalUnion.IsOptional(expanded);
+        var facts = new Facts(interner);
+        return LambdaTargets.General(facts.Expand(target ?? ErrorType.Instance), facts);
     }
 
-    private static IMistType? UniqueArmOf(IMistType? target, TypeInterner interner)
+    private sealed class Facts(TypeInterner interner) : ILambdaTargetFacts
     {
-        IMistType? chosen = null;
-        return Find(target ?? ErrorType.Instance, interner, ref chosen) ? chosen : null;
-    }
-
-    private static bool Find(IMistType target, TypeInterner interner, ref IMistType? chosen)
-    {
-        var expanded = AliasTransparency.Expand(target, interner);
-        if(!ReferenceEquals(expanded, target))
+        public IMistType Expand(IMistType target)
         {
-            return Find(expanded, interner, ref chosen);
+            return AliasTransparency.Expand(target, interner);
         }
 
-        if(expanded is UnionType union)
+        public IUnionType? Union(IMistType target)
         {
-            foreach(var arm in union.Constituents)
-            {
-                if(!Find(arm, interner, ref chosen))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return target as UnionType;
         }
 
-        if(DelegateShape.Of(expanded) is null)
+        public bool Optional(IMistType target)
         {
-            return true;
+            return OptionalUnion.IsOptional(target);
         }
 
-        if(chosen is not null)
+        public IFunctionType? Shape(IMistType target)
         {
-            return ConversionRelation.IsIdentity(chosen, expanded);
+            return DelegateShape.Of(target);
         }
 
-        chosen = expanded;
-        return true;
+        public bool Identity(IMistType left, IMistType right)
+        {
+            return ConversionRelation.IsIdentity(left, right);
+        }
     }
 }

@@ -1,0 +1,116 @@
+using System;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract ILambdaTargetFacts
+{
+    IMistType Expand(IMistType target);
+    IUnionType? Union(IMistType target);
+    bool Optional(IMistType target);
+    IFunctionType? Shape(IMistType target);
+    bool Identity(IMistType left, IMistType right);
+}
+
+public sealed class LambdaTargets
+{
+    private IMistType? chosen;
+
+    private LambdaTargets()
+    {
+        this.chosen = void;
+    }
+
+    public static bool Unresolved(IMistType? target, IMistType error)
+    {
+        if (Object.ReferenceEquals(target, error))
+        {
+            return true;
+        }
+
+        if (target is IUnionType union)
+        {
+            foreach (var arm in union.Constituents)
+            {
+                if (Unresolved(arm, error))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public static bool General(IMistType expanded, ILambdaTargetFacts facts)
+    {
+        return facts.Union(expanded) is not void && !facts.Optional(expanded);
+    }
+
+    public static IMistType? GeneralArm(IMistType target, ILambdaTargetFacts facts)
+    {
+        var expanded = facts.Expand(target);
+        if (General(expanded, facts))
+        {
+            return Unique(expanded, facts);
+        }
+
+        return void;
+    }
+
+    public static IFunctionType? Of(IMistType target, ILambdaTargetFacts facts)
+    {
+        if (Unique(target, facts) is IMistType arm)
+        {
+            return facts.Shape(arm);
+        }
+
+        return void;
+    }
+
+    private static IMistType? Unique(IMistType target, ILambdaTargetFacts facts)
+    {
+        var search = new LambdaTargets();
+        if (search.Find(target, facts))
+        {
+            return search.chosen;
+        }
+
+        return void;
+    }
+
+    private bool Find(IMistType target, ILambdaTargetFacts facts)
+    {
+        var expanded = facts.Expand(target);
+        if (!Object.ReferenceEquals(expanded, target))
+        {
+            return this.Find(expanded, facts);
+        }
+
+        if (facts.Union(expanded) is IUnionType union)
+        {
+            foreach (var arm in union.Constituents)
+            {
+                if (!this.Find(arm, facts))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if (facts.Shape(expanded) is void)
+        {
+            return true;
+        }
+
+        if (this.chosen is IMistType first)
+        {
+            return facts.Identity(first, expanded);
+        }
+
+        this.chosen = expanded;
+        return true;
+    }
+}

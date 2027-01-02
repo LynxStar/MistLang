@@ -1,0 +1,33 @@
+using System;
+using System.Collections.Generic;
+
+namespace Mist.Common.Diagnostics;
+
+public sealed class RegistryNumbers
+{
+    private readonly Dictionary<string, int> positions;
+
+    public RegistryNumbers(IReadOnlyList<string> numbers)
+    {
+        this.positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var position = 0; position < numbers.Count; position = position + 1)
+        {
+            _ = this.positions.TryAdd(numbers[position], position);
+        }
+    }
+
+    public int? Find(string code)
+    {
+        if (this.positions.ContainsKey(code))
+        {
+            return this.positions[code];
+        }
+
+        return void;
+    }
+
+    public int? PositionOf(string? number)
+    {
+        return this.Find(number ?? "");
+    }
+}

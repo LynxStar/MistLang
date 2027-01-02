@@ -1,11 +1,9 @@
 using System.Collections.Immutable;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -25,238 +23,101 @@ namespace Mist.ProgramModel.Construction.Members;
 /// </summary>
 internal sealed class AttributeBuilder(BuilderContext context)
 {
-    private const string ConventionSuffix = "Attribute";
-    private const string AttributeBaseName = "System.Attribute";
+    private static readonly ITypeReading Reading = TypeReading.Instance;
 
-    private sealed record PendingAttribute(AttributeNode Node, List<DeclaredAttribute> Target, Scope Scope, IMistType? Definition);
-
-    private List<PendingAttribute>? deferred;
+    private readonly AttributeDeferral deferral = new();
 
     public Action Defer(Action buildDeclarations)
     {
-        var pending = new List<PendingAttribute>();
-        var previous = deferred;
-        deferred = pending;
+        var batch = deferral.Open();
         try
         {
             buildDeclarations();
         }
         finally
         {
-            deferred = previous;
+            deferral.Close(batch);
         }
 
-        return () =>
-        {
-            foreach(var (node, target, scope, definition) in pending)
-            {
-                target.Add(Resolve(node, scope, definition));
-            }
-        };
+        return batch.Resolve;
     }
 
     public void Build(ImmutableArray<AttributeListNode> lists, List<DeclaredAttribute> target, Scope scope)
     {
-        if(lists.IsDefaultOrEmpty)
+        if(!lists.IsDefaultOrEmpty)
         {
-            return;
-        }
-
-        foreach(var list in lists)
-        {
-            foreach(var attribute in AllAttributes(list))
-            {
-                if(deferred is { } pending)
-                {
-                    // A verified binding survives a later declaration completing a competing base chain.
-                    var definition = FindAttributeDefinition(attribute, scope, allowFallback: false);
-                    pending.Add(new PendingAttribute(attribute, target, scope, definition));
-                }
-                else
-                {
-                    target.Add(Resolve(attribute, scope, definition: null));
-                }
-            }
+            deferral.Take(lists, new Declaration(this, target, scope), Reading);
         }
     }
 
-    private static IEnumerable<AttributeNode> AllAttributes(AttributeListNode list)
-    {
-        yield return list.Attribute;
-
-        foreach(var attribute in list.Attributes)
-        {
-            yield return attribute;
-        }
-    }
-
-    private static IEnumerable<AttributeArgumentNode> AllArguments(AttributeArgumentListNode list)
-    {
-        yield return list.AttributeArgument;
-
-        foreach(var argument in list.AttributeArguments)
-        {
-            yield return argument;
-        }
-    }
-
-    private DeclaredAttribute Resolve(AttributeNode node, Scope scope, IMistType? definition)
+    private DeclaredAttribute Resolve(AttributeNode node, Scope scope, IMistType? verified)
     {
         var metadataScope = new AttributeScope(scope);
-        var attributeType = ResolveAttributeType(node, metadataScope, definition);
-        if(context.Resolver.RefuseOpenAttributeType(attributeType, metadataScope, node.Name))
+        var attributeType = AttributeLookup.Resolve(node, verified, new WrittenType(node, metadataScope, context), Reading);
+        var arguments = new AttributeArguments(attributeType, metadataScope, context);
+        var targeting = new AttributeTargeting(arguments, BoundFailureView.Provenance, Reading);
+        var values = new AttributeValues(metadataScope, context);
+
+        if(node.Arguments?.ArgList is { } written)
         {
-            attributeType = ErrorType.Instance;
+            AttributeArgumentBinding.Bind(written, values, targeting);
         }
 
-        var targets = new AttributeArguments(attributeType, metadataScope, context);
-        var positional = new List<Expression>();
-        var named = new List<(string, Expression)>();
-
-        if(node.Arguments?.ArgList is { } argumentList)
-        {
-            foreach(var argument in AllArguments(argumentList))
-            {
-                switch(argument)
-                {
-                    case NamedAttributeArgumentAttributeArgumentNode namedArgument:
-                        named.Add((namedArgument.Name.Lexeme, BindNamed(namedArgument, targets, metadataScope)));
-                        break;
-                    case PositionalAttributeArgumentAttributeArgumentNode positionalArgument:
-                        positional.Add(Literal(positionalArgument.Value) is { } literal
-                            ? new UnboundContextualExpression(literal)
-                            : BindValue(positionalArgument.Value, metadataScope));
-                        break;
-                }
-            }
-        }
-
-        var expected = targets.Positional(positional);
-        var settled = positional.Select((argument, i) => argument is UnboundContextualExpression literal
-            ? BindOrdinary(literal.Syntax, metadataScope, expected[i])
-            : argument).ToList();
-
-        return new DeclaredAttribute(node, attributeType, settled, named, targets.Select(settled, node));
+        return new DeclaredAttribute(
+            node, attributeType, values.Positional, values.Named, arguments.Select(targeting, values.Positional, node));
     }
 
-    private IMistType ResolveAttributeType(AttributeNode node, Scope scope, IMistType? definition)
-    {
-        definition ??= FindAttributeDefinition(node, scope, allowFallback: true);
-        if(definition is null)
-        {
-            var writtenName = WithArity(QualifiedNameHelper.Build(node.Name), node.TypeArgs);
-            return context.Resolver.ResolveNamedType(writtenName, scope, node.Name);
-        }
-
-        context.ProgramModel.TypeNamings.Record(definition, scope, node);
-
-        if(definition is TypeAlias alias)
-        {
-            return context.Resolver.ExpandAlias(alias, node.TypeArgs, scope, node);
-        }
-
-        if(node.TypeArgs is null)
-        {
-            return definition;
-        }
-
-        var typeArguments = context.Resolver.ResolveTypeArguments(node.TypeArgs, scope, definition);
-        return context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, typeArguments);
-    }
-
-    private static IMistType? FindAttributeDefinition(AttributeNode node, Scope scope, bool allowFallback)
-    {
-        var name = QualifiedNameHelper.Build(node.Name);
-        var written = ProbeWithoutReporting(WithArity(name, node.TypeArgs), scope);
-        var suffixed = ProbeWithoutReporting(WithArity(name + ConventionSuffix, node.TypeArgs), scope);
-        var writtenIsValue = ScopeResolver.IsDependentValue(written);
-        var writtenType = writtenIsValue ? null : written?.Type;
-        var suffixedType = ScopeResolver.IsDependentValue(suffixed) ? null : suffixed?.Type;
-
-        if(DerivesFromAttribute(writtenType))
-        {
-            return writtenType;
-        }
-
-        if(DerivesFromAttribute(suffixedType))
-        {
-            return suffixedType;
-        }
-
-        return allowFallback && !writtenIsValue ? writtenType ?? suffixedType : null;
-    }
-
-    private static bool DerivesFromAttribute(IMistType? type)
-    {
-        var visited = new HashSet<IMistType>();
-        while(type is not null && visited.Add(type))
-        {
-            if(type is ClassType { FullyQualifiedName: AttributeBaseName })
-            {
-                return true;
-            }
-
-            type = type switch
-            {
-                TypeAlias alias => alias.AliasedType,
-                ConstructedType constructed => constructed.Definition,
-                ClassType current => current.BaseType,
-                _ => null,
-            };
-        }
-
-        return false;
-    }
-
-    private static string WithArity(string name, TypeArgumentListNode? arguments)
-    {
-        return arguments is null ? name : ScopeResolver.BuildArityName(name, 1 + arguments.TypeArguments.Length);
-    }
-
-    private static TypeResult? ProbeWithoutReporting(string name, Scope scope)
+    private static TypeResult? Probe(string name, Scope scope)
     {
         return scope.Lookup(new LookupRequest(name, MemberVisibility.None, LocationNode: null)) as TypeResult;
     }
 
-    private Expression BindNamed(NamedAttributeArgumentAttributeArgumentNode argument, AttributeArguments targets, Scope scope)
+    private sealed class Declaration(AttributeBuilder builder, List<DeclaredAttribute> target, Scope scope) : IAttributeTarget
     {
-        return Literal(argument.Value) is { } literal
-            ? BindOrdinary(literal, scope, targets.Named(argument.Name.Lexeme))
-            : BindValue(argument.Value, scope);
-    }
-
-    private static ExpressionNode? Literal(AttributeExpressionNode value)
-    {
-        return value is RegularExpressionAttributeExpressionNode { Expr: var written } && FlagsBinder.Literal(written) is not null ? written : null;
-    }
-
-    private Expression BindValue(AttributeExpressionNode value, Scope scope)
-    {
-        return value switch
+        public TypeResult? Probe(string name)
         {
-            GenericTypeLiteralExpressionAttributeExpressionNode generic => BindGenericTypeLiteral(generic, scope),
-            RegularExpressionAttributeExpressionNode regular => BindOrdinary(regular.Expr, scope),
-            _ => new ErrorExpression(value),
-        };
-    }
+            return AttributeBuilder.Probe(name, scope);
+        }
 
-    private Expression BindGenericTypeLiteral(
-        GenericTypeLiteralExpressionAttributeExpressionNode node, Scope scope)
-    {
-        var referenced = context.Resolver.ResolveNamed(node.Name, node.TypeArgs, scope, node);
-
-        return referenced is ErrorType
-            ? new ErrorExpression(node)
-            : TypeNameValues.Literal(node, referenced, scope, context);
-    }
-
-    private Expression BindOrdinary(ExpressionNode node, Scope scope, IMistType? expected = null)
-    {
-        var bindingContext = new BindingContext(new BodyScope(new InitializerScope(scope)), returnType: null);
-
-        using(bindingContext.PushTargetType(expected))
+        public void Add(AttributeNode node, IMistType? verified)
         {
-            return ExpressionBinder.BindExpression(node, bindingContext, context);
+            target.Add(builder.Resolve(node, scope, verified));
+        }
+    }
+
+    private sealed class WrittenType(AttributeNode node, AttributeScope scope, BuilderContext context) : IAttributeTypes
+    {
+        public IMistType Failed => ErrorType.Instance;
+
+        public TypeResult? Probe(string name)
+        {
+            return AttributeBuilder.Probe(name, scope);
+        }
+
+        public IMistType Unresolved(string name)
+        {
+            return context.Resolver.ResolveNamedType(name, scope, node.Name);
+        }
+
+        public void Record(IMistType definition)
+        {
+            context.ProgramModel.TypeNamings.Record(definition, scope, node);
+        }
+
+        public IMistType Expand(ITypeAlias alias)
+        {
+            return context.Resolver.ExpandAlias((TypeAlias)alias, node.TypeArgs, scope, node);
+        }
+
+        public IMistType Construct(IMistType definition, TypeArgumentListNode arguments)
+        {
+            return context.ProgramModel.TypeInterner.GetOrCreateConstructedType(
+                definition, context.Resolver.ResolveTypeArguments(arguments, scope, definition));
+        }
+
+        public bool RefuseOpen(IMistType found)
+        {
+            return context.Resolver.RefuseOpenAttributeType(found, scope, node.Name);
         }
     }
 }

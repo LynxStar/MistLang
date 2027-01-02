@@ -49,6 +49,12 @@ public sealed class UnknownViewDecisionTests
         return new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
     }
 
+    private static ITypeParameter? HiddenBy(IEnumerable<TypeParameter> writes, TypeSubstitution substitution)
+    {
+        var member = new UnknownViewMember(new Field("slot", UnknownType.Instance, OwnershipKind.Unrestricted, DeclarationFragments.Public), substitution, new BindingFragments().Builder);
+        return new UnknownViewRules(TypeWalkAdapter.Search, Ancestry.Unwrap).HiddenBy(writes, member);
+    }
+
     [Fact]
     public void ATypeMentionsTheParametersItIsBuiltFrom()
     {
@@ -128,10 +134,10 @@ public sealed class UnknownViewDecisionTests
         var b = pair.TypeParametersList[1];
         var substitution = TypeSubstitution.ForReceiver(new ConstructedType(pair, [Int32, UnknownType.Instance]));
 
-        Assert.Same(b, UnknownViews.HiddenBy([a, b], substitution, built.Interner));
-        Assert.Null(UnknownViews.HiddenBy([a], substitution, built.Interner));
-        Assert.Null(UnknownViews.HiddenBy([], substitution, built.Interner));
-        Assert.Null(UnknownViews.HiddenBy([a, b], TypeSubstitution.ForReceiver(new ConstructedType(pair, [Int32, String])), built.Interner));
+        Assert.Same(b, HiddenBy([a, b], substitution));
+        Assert.Null(HiddenBy([a], substitution));
+        Assert.Null(HiddenBy([], substitution));
+        Assert.Null(HiddenBy([a, b], TypeSubstitution.ForReceiver(new ConstructedType(pair, [Int32, String]))));
     }
 
     [Fact]
@@ -142,7 +148,7 @@ public sealed class UnknownViewDecisionTests
         var t = box.TypeParametersList[0];
         var substitution = TypeSubstitution.ForReceiver(new ConstructedType(box, [new ConstructedType(list, [UnknownType.Instance])]));
 
-        Assert.Same(t, UnknownViews.HiddenBy([t], substitution, built.Interner));
+        Assert.Same(t, HiddenBy([t], substitution));
     }
 
     [Fact]

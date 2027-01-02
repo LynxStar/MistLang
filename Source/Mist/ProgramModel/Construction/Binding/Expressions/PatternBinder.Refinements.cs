@@ -11,26 +11,10 @@ internal static partial class PatternBinder
 {
     private static void RejectEqualityBounds(SyntaxNode node, BuilderContext context)
     {
-        if(EqualityBounds(node).FirstOrDefault() is { } equality)
+        if(RefinementTests.FirstEquality(node) is { } equality)
         {
             context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseError, equality, null,
                 new TextValue("A bound in a type cannot use '=='. It works only as a pattern."));
-        }
-    }
-
-    private static IEnumerable<SyntaxNode> EqualityBounds(SyntaxNode node)
-    {
-        if(node is Generated.EqualRelationalPatternPrimaryPatternNode)
-        {
-            yield return node;
-        }
-
-        foreach(var child in node.Children())
-        {
-            foreach(var equality in EqualityBounds(child))
-            {
-                yield return equality;
-            }
         }
     }
 
@@ -45,12 +29,12 @@ internal static partial class PatternBinder
     /// </summary>
     private static Pattern? PredicateOfTest(RefinedType refined, BindingContext ctx, BuilderContext context)
     {
-        if(refined.Predicate is null || refined.PredicateScope is not { } declared)
+        if(!RefinementTests.Rebind(refined.Predicate is not null, refined.PredicateScope is not null))
         {
             return BindRefinement(refined, ctx, context);
         }
 
-        var again = new BindingContext(new BodyScope(declared), returnType: null);
+        var again = new BindingContext(new BodyScope(refined.PredicateScope!), returnType: null);
         var own = again.Attempt(context, (child, builder) => Predicate(refined.Declaration, child, builder)).RetainTree();
 
         return own ?? throw new InvalidOperationException($"ICE: the predicate of {refined.Name} bound where it is declared and not under a test of it.");

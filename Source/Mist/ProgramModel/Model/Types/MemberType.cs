@@ -12,12 +12,12 @@ namespace Mist.ProgramModel.Model.Types;
 /// <summary>
 /// Base of the types that inherit and declare members: classes, structs and abstracts.
 /// </summary>
-internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParameters, IMethodHost, IHasAttributes, IStorageWriteMember
+internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParameters, IMethodHost, IHasAttributes, IStorageWriteMember, IPendingMembers
 {
     public List<PackedRegion> PackedRegions { get; } = [];
 
     private MemberSupply? supply;
-    private MemberParts owed;
+    private int owed;
 
     protected MemberType(
         string name,
@@ -130,7 +130,7 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
         }
     } = [];
 
-    internal bool OwesDeclarations => (owed & MemberParts.Declarations) != 0;
+    internal bool OwesDeclarations => MemberSettlement.Owes(owed, (int)MemberParts.Declarations);
 
     internal void Owe(MemberSupply source, MemberParts parts)
     {
@@ -140,7 +140,7 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
 
     internal void Owe(MemberParts parts)
     {
-        owed |= parts;
+        owed = MemberSettlement.Add(owed, (int)parts);
     }
 
     /// <summary>
@@ -149,11 +149,9 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
     /// </summary>
     internal void Settle(MemberParts parts)
     {
-        while((owed & parts) is var due and not MemberParts.None)
+        if(MemberSettlement.Owes(owed, (int)parts))
         {
-            var next = (MemberParts)((int)due & -(int)due);
-            owed &= ~next;
-            supply!.Supply(this, next);
+            MemberSettlement.Settle(this, (int)parts);
         }
     }
 
@@ -162,17 +160,59 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
     /// separate lists because type kinds admit different subsets of them; this walk restores the single
     /// view the grammar's <c>Delegate</c> trait describes. Includes bodiless delegates.
     /// </summary>
-    internal virtual IEnumerable<Method> EnumerateDelegates()
+    internal IEnumerable<Method> EnumerateDelegates()
     {
-        foreach(var method in MethodsList)
+        for(var group = DelegateTraversal.First(); group != DelegateGroup.None; group = DelegateTraversal.After(group, this))
         {
-            yield return method;
-        }
+            switch(group)
+            {
+                case DelegateGroup.Methods:
+                    foreach(var method in MethodsList)
+                    {
+                        yield return method;
+                    }
 
-        foreach(var op in OperatorsList)
-        {
-            yield return op;
+                    break;
+
+                case DelegateGroup.Operators:
+                    foreach(var op in OperatorsList)
+                    {
+                        yield return op;
+                    }
+
+                    break;
+
+                case DelegateGroup.Constructors:
+                    foreach(var constructor in ((ConcreteType)this).ConstructorsList)
+                    {
+                        yield return constructor;
+                    }
+
+                    break;
+
+                case DelegateGroup.CastOperators:
+                    foreach(var castOperator in CastOperatorsList)
+                    {
+                        yield return castOperator;
+                    }
+
+                    break;
+
+                default:
+                    throw new InvalidOperationException($"ICE: no delegates are kept as '{group}'.");
+            }
         }
+    }
+
+    int IPendingMembers.Pending
+    {
+        get => owed;
+        set => owed = value;
+    }
+
+    void IPendingMembers.Supply(int part)
+    {
+        supply!.Supply(this, (MemberParts)part);
     }
 
     IReadOnlyList<ITypeParameter> IGenericDeclaration.TypeParameters => TypeParametersList;

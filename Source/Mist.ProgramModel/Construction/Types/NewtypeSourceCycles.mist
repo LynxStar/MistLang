@@ -1,0 +1,54 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Types;
+
+public static class NewtypeSourceCycles
+{
+    public static IReadOnlyList<INewtype> Find(Standard.IEnumerable<INewtype> newtypes)
+    {
+        var visited = new HashSet<INewtype>();
+        var cycles = new List<INewtype>();
+
+        foreach (var start in newtypes)
+        {
+            var path = new List<INewtype>();
+            var indices = new Dictionary<INewtype, int>();
+            INewtype? current = start;
+            while (current is INewtype reached)
+            {
+                if (indices.ContainsKey(reached))
+                {
+                    for (var index = indices[reached]; index < path.Count; index = index + 1)
+                    {
+                        cycles.Add(path[index]);
+                    }
+
+                    break;
+                }
+
+                if (!visited.Add(reached))
+                {
+                    break;
+                }
+
+                indices.Add(reached, path.Count);
+                path.Add(reached);
+                current = SourceOf(reached);
+            }
+        }
+
+        return cycles;
+    }
+
+    private static INewtype? SourceOf(INewtype newtype)
+    {
+        var source = newtype.SourceType;
+        if (source is IConstructedType constructed)
+        {
+            return constructed.Definition as INewtype;
+        }
+
+        return source as INewtype;
+    }
+}

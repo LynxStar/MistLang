@@ -93,7 +93,7 @@ internal sealed partial class ScopeResolver
 
     public static bool HasSlot(IReadOnlyList<TypeParameter> parameters, int written)
     {
-        return Enumerable.Range(0, written).Any(position => SlotAt(parameters, written, position) is { IsDependent: true, IsPack: false });
+        return Enumerable.Range(0, written).Any(position => PackBinding.SlotAt(parameters, written, position) is { IsDependent: true, IsPack: false });
     }
 
     private T WithSlotValues<T>(ISlotValueBinder? values, Func<T> resolve)
@@ -109,23 +109,6 @@ internal sealed partial class ScopeResolver
         {
             slotValues = enclosing;
         }
-    }
-
-    private static TypeParameter? SlotAt(IReadOnlyList<TypeParameter> parameters, int written, int position)
-    {
-        if(PackBinding.AbsorbingSlot(parameters) is not { } absorbing)
-        {
-            return position < parameters.Count ? parameters[position] : null;
-        }
-
-        if(position < absorbing)
-        {
-            return parameters[position];
-        }
-
-        var fromEnd = parameters.Count - (written - position);
-
-        return fromEnd > absorbing ? parameters[fromEnd] : null;
     }
 
     private IMistType? SlotValue(TypeArgumentNode argument, TypeParameter slot, Scope scope)

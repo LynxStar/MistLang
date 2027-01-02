@@ -145,7 +145,7 @@ internal sealed partial class ScopeResolver
 
         for(var i = 0; i < nodes.Count; i++)
         {
-            var slot = parameters is null ? null : SlotAt(parameters, nodes.Count, i);
+            var slot = parameters is null ? null : PackBinding.SlotAt(parameters, nodes.Count, i);
 
             if(slot is { IsDependent: true, IsPack: false } && SlotValue(nodes[i], slot, scope) is { } value)
             {

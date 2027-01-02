@@ -12,9 +12,8 @@ public sealed class OperatorParameterCountTests
     [InlineData(3)]
     public void LogicalNotArityErrorExpectsOneParameter(int count)
     {
-        var arguments = OperatorBuilder.GetParameterCountErrorArguments(OperatorKind.Exclamation, count);
+        var arguments = OperatorBuilder.CountArguments(OperatorDeclarations.ExpectedCounts(OperatorKind.Exclamation, count)!, count);
 
-        Assert.NotNull(arguments);
         Assert.Collection(arguments,
             expected =>
             {

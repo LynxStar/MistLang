@@ -16,56 +16,33 @@ namespace Mist.ProgramModel.Model;
 /// </summary>
 internal sealed class TaskDropRegistry
 {
-    private readonly HashSet<Method> dropping = [];
-    private readonly Dictionary<Method, HashSet<Method>> callees = [];
+    private readonly TaskCallLog log = new();
 
     /// <summary>
     /// The bodies dropping a task, whether the author wrote the drop, wrote it as an await, or the
     /// binder supplied it.
     /// </summary>
-    public IReadOnlySet<Method> Dropping => dropping;
+    public IReadOnlySet<Method> Dropping => new RecordedSet(log.Dropping);
 
     public void RecordDrop(Method? enclosing)
     {
-        if(enclosing is not null)
-        {
-            _ = dropping.Add(enclosing);
-        }
+        log.RecordDrop(enclosing);
     }
 
     public void RecordCall(Method? enclosing, Method? callee)
     {
-        if(enclosing is null || callee is null || ReferenceEquals(enclosing, callee))
-        {
-            return;
-        }
-
-        if(!callees.TryGetValue(enclosing, out var set))
-        {
-            set = [];
-            callees[enclosing] = set;
-        }
-
-        _ = set.Add(callee);
+        log.RecordCall(enclosing, callee);
     }
 
     public void Absorb(TaskDropRegistry attempted)
     {
-        dropping.UnionWith(attempted.dropping);
-
-        foreach(var (enclosing, called) in attempted.callees)
-        {
-            foreach(var callee in called)
-            {
-                RecordCall(enclosing, callee);
-            }
-        }
+        log.Absorb(attempted.log);
     }
 
     public IReadOnlySet<Method> CalleesOf(Method method)
     {
-        return callees.TryGetValue(method, out var set) ? set : new HashSet<Method>();
+        return new RecordedSet(log.CalleesOf(method));
     }
 
-    public IEnumerable<Method> Callers => callees.Keys;
+    public IEnumerable<Method> Callers => log.Callers.Cast<Method>();
 }

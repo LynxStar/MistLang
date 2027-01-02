@@ -1,0 +1,162 @@
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public enum LocalDeclarationForm
+{
+    None,
+    Typed,
+    Inferred,
+    InferredTuple,
+    TypedTuple,
+    Uninitialized,
+}
+
+public enum WithTailForm
+{
+    None,
+    Inferred,
+    Typed,
+    Discard,
+    Push,
+}
+
+public enum DeconstructionSourceStatus
+{
+    Ready,
+    PriorFailure,
+    NotTuple,
+    WrongArity,
+}
+
+public enum DeconstructionResult
+{
+    Unsupported,
+    Inferred,
+    TypedLiteral,
+    TypedReads,
+}
+
+public readonly struct DeconstructionSource
+{
+    public DeconstructionSourceStatus Status { get; }
+    public IReadOnlyList<IMistType>? Elements { get; }
+    public int ActualCount { get; }
+
+    public DeconstructionSource(DeconstructionSourceStatus status, IReadOnlyList<IMistType>? elements, int actualCount)
+    {
+        this.Status = status;
+        this.Elements = elements;
+        this.ActualCount = actualCount;
+    }
+}
+
+public readonly struct DeconstructionTarget
+{
+    public IMistType Type { get; }
+    public bool TypeIsFailed { get; }
+    public bool IsFailed { get; }
+
+    public DeconstructionTarget(IMistType resolved, bool typeIsFailed, bool isFailed)
+    {
+        this.Type = resolved;
+        this.TypeIsFailed = typeIsFailed;
+        this.IsFailed = isFailed;
+    }
+}
+
+public static class DeclarationBinding
+{
+    public static LocalDeclarationForm LocalForm(StatementNode node)
+    {
+        if (node is VariableDeclarationStatementStatementNode initialized)
+        {
+            var declaration = initialized.VariableDeclaration;
+            if (declaration is TypedVariableDeclarationVariableDeclarationStatementNode) { return LocalDeclarationForm.Typed; }
+            if (declaration is InferredVariableDeclarationVariableDeclarationStatementNode) { return LocalDeclarationForm.Inferred; }
+            if (declaration is VarTupleDeconstructionVariableDeclarationStatementNode) { return LocalDeclarationForm.InferredTuple; }
+            if (declaration is TypedTupleDeconstructionVariableDeclarationStatementNode) { return LocalDeclarationForm.TypedTuple; }
+        }
+        if (node is UninitializedVariableStatementStatementNode) { return LocalDeclarationForm.Uninitialized; }
+        return LocalDeclarationForm.None;
+    }
+
+    public static WithTailForm TailForm(StatementNode node)
+    {
+        if (node is WithVarDeclarationStatementStatementNode) { return WithTailForm.Inferred; }
+        if (node is WithTypedDeclarationStatementStatementNode) { return WithTailForm.Typed; }
+        if (node is WithDiscardDeclarationStatementStatementNode) { return WithTailForm.Discard; }
+        if (node is WithPushStatementStatementNode) { return WithTailForm.Push; }
+        return WithTailForm.None;
+    }
+
+    public static bool IsReadonlyBinding(bool hasReadonlyModifier, OwnershipSpecifierNode? specifier)
+    {
+        return hasReadonlyModifier || specifier is ReadonlyRefSpecifierOwnershipSpecifierNode;
+    }
+
+    public static bool IsDiscard(string name)
+    {
+        return name == "_";
+    }
+
+    public static DeconstructionSource CheckSource(IMistType source, bool priorFailure, int targetCount)
+    {
+        if (priorFailure)
+        {
+            return new DeconstructionSource(DeconstructionSourceStatus.PriorFailure, void, 0);
+        }
+
+        if (source is ITupleType tuple)
+        {
+            var elements = tuple.ElementTypes;
+            var actual = elements.Count;
+            if (actual == targetCount)
+            {
+                return new DeconstructionSource(DeconstructionSourceStatus.Ready, elements, actual);
+            }
+
+            return new DeconstructionSource(DeconstructionSourceStatus.WrongArity, void, actual);
+        }
+
+        return new DeconstructionSource(DeconstructionSourceStatus.NotTuple, void, 0);
+    }
+
+    public static DeconstructionTarget PlanTarget(
+        IMistType? elementType, IMistType recoveryType, IMistType? declaredType, bool declaredTypeFailed, bool elementFailed)
+    {
+        return new DeconstructionTarget(declaredType ?? elementType ?? recoveryType, declaredTypeFailed, elementType is void || elementFailed);
+    }
+
+    public static DeconstructionResult Complete(
+        DeconstructionSourceStatus source, IReadOnlyList<TypeResolution> declared, bool isLiteral)
+    {
+        if (source != DeconstructionSourceStatus.Ready)
+        {
+            return DeconstructionResult.Unsupported;
+        }
+
+        if (declared.Count == 0)
+        {
+            return DeconstructionResult.Inferred;
+        }
+
+        for (var i = 0; i < declared.Count; i = i + 1)
+        {
+            if (declared[i].IsFailed)
+            {
+                return DeconstructionResult.Unsupported;
+            }
+        }
+
+        if (isLiteral)
+        {
+            return DeconstructionResult.TypedLiteral;
+        }
+
+        return DeconstructionResult.TypedReads;
+    }
+}

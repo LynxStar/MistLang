@@ -1,0 +1,28 @@
+namespace Mist.ProgramModel.Construction;
+
+public static class CharacterLiteralValues
+{
+    public static char? Decode(string lexeme)
+    {
+        if (lexeme.Length == 3 && lexeme[0] == '\'' && lexeme[2] == '\'')
+        {
+            var raw = lexeme[1];
+            if (raw != '\'' && raw != '\\')
+            {
+                return raw;
+            }
+        }
+
+        if (lexeme.Length == 4 && lexeme[0] == '\'' && lexeme[1] == '\\' && lexeme[3] == '\'')
+        {
+            var escape = lexeme[2];
+            if (escape == '\\' || escape == '"' || escape == '\'') { return escape; }
+            if (escape == 'n') { return '\n'; }
+            if (escape == 'r') { return '\r'; }
+            if (escape == 't') { return '\t'; }
+            if (escape == '0') { return '\0'; }
+        }
+
+        return void;
+    }
+}

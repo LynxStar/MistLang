@@ -41,6 +41,8 @@ internal static class StatedMethodArguments
             BoundReceiverType = group.BoundReceiverType,
             EnclosingType = group.EnclosingType,
             CallerConditions = group.CallerConditions,
+            ReceiverCaptures = group.ReceiverCaptures,
+            ClosingCaptures = group.ClosingCaptures,
             StatedTypeArguments = bound.Arguments,
             StatedShared = readings.Shared,
             StatedSharedCaptures = readings.SharedCaptures,

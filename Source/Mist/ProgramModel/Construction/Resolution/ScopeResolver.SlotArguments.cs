@@ -1,8 +1,8 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -35,10 +35,9 @@ internal sealed partial class ScopeResolver
     public IMistType ResolveReturnType(TypeReferenceNode node, Scope scope, IReadOnlyList<Parameter> parameters)
     {
         var enclosing = returnLength;
-        returnLength = node is { SingleTypeRefs.Length: 0 } && !HasOptionalToken(node.First)
-            && GetArrayRank(node.First) is NamedSizedArrayRankArrayRankSuffixNode own
-                ? (own, parameters)
-                : null;
+        returnLength = ArrayRankResolution.ReturnRank(node, HasOptionalToken(node.First)) is { } own
+            ? (own, parameters)
+            : null;
 
         try
         {
@@ -125,7 +124,7 @@ internal sealed partial class ScopeResolver
     }
 
     internal IMistType? SlotValue(
-        QualifiedIdentifierNode name, Storm.Runtime.SyntaxNode written, TypeParameter slot, Scope scope, IReadOnlyList<Parameter>? returnParameters)
+        QualifiedIdentifierNode name, Storm.Runtime.SyntaxNode written, TypeParameter slot, Scope scope, IReadOnlyList<IParameter>? returnParameters)
     {
         var first = name.IDENTIFIER.Lexeme;
 
@@ -155,51 +154,18 @@ internal sealed partial class ScopeResolver
             return null;
         }
 
-        if(name.IDENTIFIERs.Length == 0 && returnParameters?.FirstOrDefault(parameter => string.Equals(parameter.Name, first, StringComparison.Ordinal)) is { } named)
+        if(ArrayRankResolution.Find(name, returnParameters) is { } named)
         {
-            return ReturnLength(named, slot, name);
+            return ArrayRankResolution.ReturnLength(named, slot, name, this);
         }
 
         ReportResolutionFailure(ProgramModelDiagnostics.SlotValueOutsideBody, written, null, new NameValue(stem));
         return ErrorType.Instance;
     }
 
-    private IMistType ReturnLength(Parameter parameter, TypeParameter slot, QualifiedIdentifierNode name)
-    {
-        if(parameter.Modifier is not { IsReadonly: true, IsRef: false })
-        {
-            ReportResolutionFailure(ProgramModelDiagnostics.ReturnLengthNotReadonly, name, null, new NameValue(parameter.Name));
-            return ErrorType.Instance;
-        }
-
-        return new ParameterValue(parameter, slot.Domain is { } domain ? ConversionRelation.Unrefined(domain) : LookupWellKnown(WellKnownTypes.Int32), name);
-    }
-
     internal IMistType ResolveNamedLength(NamedSizedArrayRankArrayRankSuffixNode rank, IMistType elementType, Scope scope)
     {
-        var definition = LookupWellKnown(WellKnownTypes.Array);
-
-        if(definition is not IHasTypeParameters { TypeParametersList: [_, { IsDependent: true } slot] })
-        {
-            ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, rank, null, new NameValue(WellKnownTypes.Array.FullyQualifiedName));
-            return ErrorType.Instance;
-        }
-
-        var parameters = returnLength is { } own && ReferenceEquals(own.Rank, rank) ? own.Parameters : null;
-        var length = SlotValue(rank.Length, rank.Length, slot, scope, parameters) ?? ResolveNamedRefinement(rank.Length, slot, scope);
-
-        if(length is ErrorType && rank.Length.IDENTIFIERs.Length == 0
-            && parameters?.Any(parameter => string.Equals(parameter.Name, rank.Length.IDENTIFIER.Lexeme, StringComparison.Ordinal)) == true)
-        {
-            return ErrorType.Instance;
-        }
-
-        if(length is not (ParameterValue or ErrorType))
-        {
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, [elementType, length], rank, boundIn: scope);
-        }
-
-        return ConstructLengthIndexed(WellKnownTypes.Array, elementType, length);
+        return ArrayRankResolution.NamedLength(rank, elementType, new ArraySite(this, scope));
     }
 
     private IMistType ResolveNamedRefinement(QualifiedIdentifierNode name, TypeParameter slot, Scope scope)

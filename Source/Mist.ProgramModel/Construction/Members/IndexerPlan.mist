@@ -1,0 +1,142 @@
+using System;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+
+namespace Mist.ProgramModel.Construction.Members;
+
+public abstract IIndexerFacts
+{
+    ITypeParameter? Slot(IMistType host);
+    IMistType Storage(IMistType declared);
+    OwnershipKind Mode(IMistType host);
+    bool HasNoDiscipline(ITypeParameter slot);
+    bool CanCopyOrAlias(IMistType host, IMistType storage);
+}
+
+public enum IndexerAction
+{
+    Ignore,
+    BuildGetter,
+    BuildSetter,
+    RejectInitAndClearSetter
+}
+
+public enum IndexerRefusal
+{
+    None,
+    Auto,
+    Body
+}
+
+public readonly struct IndexerStep
+{
+    public IndexerAction Action { get; }
+    public IndexerRefusal Refusal { get; }
+
+    public IndexerStep(IndexerAction action, IndexerRefusal refusal)
+    {
+        this.Action = action;
+        this.Refusal = refusal;
+    }
+}
+
+public readonly struct IndexerPublication
+{
+    public bool Include { get; }
+    public ITypeParameter? ReadCondition { get; }
+
+    public IndexerPublication(bool include, ITypeParameter? condition)
+    {
+        this.Include = include;
+        this.ReadCondition = condition;
+    }
+}
+
+public readonly struct IndexerPlan
+{
+    public bool RefuseAsync { get; }
+    public bool ValidateIntrinsic { get; }
+    private bool AllowAuto { get; }
+
+    public IndexerPlan(MemberModifiers owner, bool isAbstract)
+    {
+        this.RefuseAsync = owner.IsAsync;
+        this.ValidateIntrinsic = owner.IsIntrinsic;
+        this.AllowAuto = isAbstract || owner.IsIntrinsic;
+    }
+
+    public static BlockIndexerBodyIndexerBodyNode? Block(IndexerDeclarationNode node)
+    {
+        if (node.Body is BlockIndexerBodyIndexerBodyNode block && !block.Accessors.IsDefaultOrEmpty)
+        {
+            return block;
+        }
+
+        return void;
+    }
+
+    public IndexerStep Decide(AccessorShape shape)
+    {
+        if ((int)shape.Slot == (int)AccessorSlot.Init)
+        {
+            return new IndexerStep(IndexerAction.RejectInitAndClearSetter, IndexerRefusal.None);
+        }
+
+        if ((int)shape.Slot == (int)AccessorSlot.Unknown)
+        {
+            return new IndexerStep(IndexerAction.Ignore, IndexerRefusal.None);
+        }
+
+        var refusal = IndexerRefusal.None;
+        if (shape.IsAuto && !this.AllowAuto)
+        {
+            refusal = IndexerRefusal.Auto;
+        }
+        else if (!shape.IsAuto && this.ValidateIntrinsic)
+        {
+            refusal = IndexerRefusal.Body;
+        }
+
+        if ((int)shape.Slot == (int)AccessorSlot.Getter)
+        {
+            return new IndexerStep(IndexerAction.BuildGetter, refusal);
+        }
+
+        return new IndexerStep(IndexerAction.BuildSetter, refusal);
+    }
+
+    public static bool Empty(bool getter, bool setter)
+    {
+        return !getter && !setter;
+    }
+}
+
+public static class IndexerReads
+{
+    public static IndexerPublication Publish(bool getter, bool byRef, IMistType host, IMistType declared, IIndexerFacts facts)
+    {
+        if (getter && !byRef && facts.Slot(host) is ITypeParameter slot)
+        {
+            var storage = facts.Storage(declared);
+            var subject = storage;
+            if (storage is IQualifiedType qualified)
+            {
+                subject = qualified.ReferentType;
+            }
+
+            if (Object.ReferenceEquals(subject, slot))
+            {
+                if ((int)facts.Mode(host) == (int)OwnershipKind.Owned && facts.HasNoDiscipline(slot))
+                {
+                    return new IndexerPublication(true, slot);
+                }
+
+                return new IndexerPublication(facts.CanCopyOrAlias(host, storage), void);
+            }
+        }
+
+        return new IndexerPublication(true, void);
+    }
+}

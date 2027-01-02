@@ -59,24 +59,4 @@ internal static partial class OverloadResolution
         return HasLength(argument, interner)
             && ConversionClassifier.IsImplicit(ConversionRelation.Unrefined(argument), ConversionRelation.Unrefined(parameter), interner);
     }
-
-    private static int CompareErasures(IMistType argument, IMistType left, IMistType right, TypeInterner interner)
-    {
-        var sized = ConversionClassifier.Normalized(ConversionRelation.Unrefined(argument), interner);
-        left = ConversionClassifier.Normalized(ConversionRelation.Unrefined(left), interner);
-        right = ConversionClassifier.Normalized(ConversionRelation.Unrefined(right), interner);
-
-        var leftOnlyErases = ConversionClassifier.AgreesUpToUnknownValues(sized, left);
-        var rightOnlyErases = ConversionClassifier.AgreesUpToUnknownValues(sized, right);
-
-        if(leftOnlyErases != rightOnlyErases)
-        {
-            return leftOnlyErases ? -1 : 1;
-        }
-
-        var leftToRight = ConversionClassifier.AgreesUpToUnknownValues(left, right);
-        var rightToLeft = ConversionClassifier.AgreesUpToUnknownValues(right, left);
-
-        return leftToRight == rightToLeft ? 0 : leftToRight ? -1 : 1;
-    }
 }

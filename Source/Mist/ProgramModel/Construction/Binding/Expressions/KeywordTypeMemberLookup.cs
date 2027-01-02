@@ -1,6 +1,7 @@
-using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -10,38 +11,39 @@ internal static class KeywordTypeMemberLookup
     public static (Expression Receiver, MemberResolution.MemberLookup Lookup)? Resolve(
         Expression receiver, string memberName, SyntaxNode node, BindingContext ctx, BuilderContext context)
     {
-        if(receiver is not TypeLiteralExpression
-            {
-                Node: TypeLiteralExpressionPrimaryNode
-                {
-                    TypeRef: { First: PrimitiveSingleTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null }, SingleTypeRefs.Length: 0 },
-                },
-            } literal)
+        if(receiver is not TypeLiteralExpression literal
+            || KeywordMembers.Resolve(literal.Node, literal, literal.ReferencedType, new Steps(memberName, node, ctx.Scope, context)) is not { } member)
         {
             return null;
         }
 
-        // A keyword remains a Type value unless its represented type answers a static member.
-        var lookup = MemberResolution.Resolve(
-            literal.ReferencedType, memberName, MemberVisibility.StaticOnly, node, context, ctx.Scope,
-            allowExtensionProperties: true, reportMissing: false);
+        var answer = member.Answer;
+        return ((Expression)member.Receiver,
+            new MemberResolution.MemberLookup(answer.Found, (ConstructedType?)answer.Constructed, answer.IsReported));
+    }
 
-        if(lookup.Found is not NotFoundResult)
+    private sealed class Steps(string memberName, SyntaxNode node, Scope scope, BuilderContext context) : IKeywordMemberSteps
+    {
+        public MemberAnswer Static(IMistType represented, bool reportMissing)
         {
-            return (new TypeReferenceExpression(literal.Node, literal.ReferencedType), lookup);
+            return Answer(represented, MemberVisibility.StaticOnly, reportMissing);
         }
 
-        var reflected = MemberResolution.Resolve(
-            literal.Type, memberName, MemberVisibility.InstanceOnly, node, context, ctx.Scope,
-            allowExtensionProperties: true, reportMissing: false);
-
-        if(reflected.Found is not NotFoundResult)
+        public MemberAnswer Instance(IMistType metatype)
         {
-            return (literal, reflected);
+            return Answer(metatype, MemberVisibility.InstanceOnly, reportMissing: false);
         }
 
-        return (new TypeReferenceExpression(literal.Node, literal.ReferencedType), MemberResolution.Resolve(
-            literal.ReferencedType, memberName, MemberVisibility.StaticOnly, node, context, ctx.Scope,
-            allowExtensionProperties: true));
+        public IFailureValue Named(SyntaxNode keyword, IMistType represented)
+        {
+            return new TypeReferenceExpression(keyword, represented);
+        }
+
+        private MemberAnswer Answer(IMistType subject, MemberVisibility visibility, bool reportMissing)
+        {
+            var (found, constructed, reported) = MemberResolution.Resolve(
+                subject, memberName, visibility, node, context, scope, allowExtensionProperties: true, reportMissing);
+            return new MemberAnswer(found, constructed, reported);
+        }
     }
 }

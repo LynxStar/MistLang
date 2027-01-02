@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Storm.Runtime;
@@ -14,13 +15,15 @@ internal sealed class ExtensionPropertyAccessExpression(
     Expression receiver,
     Property property,
     string carrierName,
-    IMistType type) : Expression(node)
+    IMistType type) : Expression(node), IBlockPropertyRead
 {
     public Expression Receiver { get; } = receiver;
 
     public Property Property { get; } = property;
 
     public ExtensionBlock? Block { get; init; }
+
+    IExtensionBlock? IBlockPropertyRead.ReadBlock => Block;
 
     public TypeSubstitution? BlockClosing { get; init; }
 

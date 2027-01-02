@@ -1,0 +1,108 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model;
+
+public abstract IGenericCallFacts
+{
+    IExtensionBlock? BlockOf(IMethod method);
+}
+
+public abstract IBlockPropertyRead
+{
+    IExtensionBlock? ReadBlock { get; }
+}
+
+public sealed class GenericCallGroup
+{
+    private readonly List<IReadOnlyList<IMistType>> arguments;
+
+    public IMethod Method { get; }
+    public IReadOnlyList<IReadOnlyList<IMistType>> Arguments => this.arguments;
+
+    public GenericCallGroup(IMethod method)
+    {
+        this.arguments = new List<IReadOnlyList<IMistType>>();
+        this.Method = method;
+    }
+
+    internal void Add(IReadOnlyList<IMistType> typeArguments)
+    {
+        this.arguments.Add(typeArguments);
+    }
+}
+
+public sealed class GenericCallLog
+{
+    private readonly IGenericCallFacts facts;
+    private readonly Dictionary<IMethod, GenericCallGroup> byMethod;
+    private readonly List<GenericCallGroup> calls;
+    private readonly List<IMethod> blockCalls;
+    private readonly List<IBlockPropertyRead> blockReads;
+
+    public GenericCallLog(IGenericCallFacts facts)
+    {
+        this.facts = facts;
+        this.byMethod = new Dictionary<IMethod, GenericCallGroup>();
+        this.calls = new List<GenericCallGroup>();
+        this.blockCalls = new List<IMethod>();
+        this.blockReads = new List<IBlockPropertyRead>();
+    }
+
+    public IReadOnlyList<GenericCallGroup> Calls => this.calls;
+    public IReadOnlyList<IMethod> BlockCalls => this.blockCalls;
+    public IReadOnlyList<IBlockPropertyRead> BlockReads => this.blockReads;
+
+    public void Record(IMethod method, IReadOnlyList<IMistType> typeArguments)
+    {
+        if (method.TypeParameters.Count > 0)
+        {
+            this.GroupOf(method).Add(typeArguments);
+        }
+        else if (IsGeneric(this.facts.BlockOf(method)))
+        {
+            this.blockCalls.Add(method);
+        }
+    }
+
+    public void RecordRead(IBlockPropertyRead read)
+    {
+        if (IsGeneric(read.ReadBlock))
+        {
+            this.blockReads.Add(read);
+        }
+    }
+
+    public void Absorb(GenericCallLog attempted)
+    {
+        foreach (var group in attempted.calls)
+        {
+            foreach (var typeArguments in group.Arguments)
+            {
+                this.Record(group.Method, typeArguments);
+            }
+        }
+
+        this.blockCalls.AddRange(attempted.blockCalls);
+        this.blockReads.AddRange(attempted.blockReads);
+    }
+
+    private GenericCallGroup GroupOf(IMethod method)
+    {
+        if (this.byMethod.ContainsKey(method))
+        {
+            return this.byMethod[method];
+        }
+
+        var group = new GenericCallGroup(method);
+        this.byMethod.Add(method, group);
+        this.calls.Add(group);
+        return group;
+    }
+
+    private static bool IsGeneric(IExtensionBlock? block)
+    {
+        return block is IExtensionBlock declared && declared.TypeParameters.Count > 0;
+    }
+}

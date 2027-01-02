@@ -8,7 +8,9 @@ namespace Mist.Tests.Driver;
 [Trait("Tier", "1")]
 public sealed class ProjectFileParserGeneratorTests
 {
-    private const string Manifest = "/probe/consumer/mist.toml";
+    private static readonly string Probe = Path.GetFullPath("probe");
+    private static readonly string Consumer = Path.Combine(Probe, "consumer");
+    private static readonly string Manifest = Path.Combine(Consumer, ProjectFileParser.FileName);
 
     [Fact]
     public void AbsentSurfacePreservesOrdinaryConfiguration()
@@ -32,9 +34,10 @@ public sealed class ProjectFileParserGeneratorTests
         entry["arguments"] = new TomlArray { "Mist.Common.Source.NodeOrigin", "second" };
         entry["seed"] = true;
         var config = Read(new TomlTable { ["source_generators"] = new TomlTable { ["StormMist"] = entry } }, bag);
-        var reference = Assert.Single(config!.Generators);
-        Assert.Equal("/probe/StormMist/mist.toml", reference.ProjectPath);
-        Assert.Equal<string>(["/probe/consumer/Grammar/Main.storm", "/probe/consumer/Grammar/tokens.storm"], reference.Inputs);
+        Assert.NotNull(config);
+        var reference = Assert.Single(config.Generators);
+        Assert.Equal(Path.Combine(Probe, "StormMist", ProjectFileParser.FileName), reference.ProjectPath);
+        Assert.Equal<string>([Path.Combine(Consumer, "Grammar", "Main.storm"), Path.Combine(Consumer, "Grammar", "tokens.storm")], reference.Inputs);
         Assert.Equal<string>(["Mist.Common.Source.NodeOrigin", "second"], reference.Arguments);
         Assert.Equal(TimeSpan.FromSeconds(600), reference.TimeLimit);
         Assert.True(reference.Seed);
@@ -133,8 +136,9 @@ public sealed class ProjectFileParserGeneratorTests
             ["source_generators"] = new TomlTable { ["StormMist"] = entry },
             ["seed_sources"] = new TomlTable { ["path"] = "capture", ["provenance"] = "capture.json" }
         }, bag);
-        Assert.Equal(TimeSpan.FromSeconds(12), Assert.Single(config!.Generators).TimeLimit);
-        Assert.Equal(new SeedSources("/probe/consumer/capture", "/probe/consumer/capture.json"), config.SeedSources);
+        Assert.NotNull(config);
+        Assert.Equal(TimeSpan.FromSeconds(12), Assert.Single(config.Generators).TimeLimit);
+        Assert.Equal(new SeedSources(Path.Combine(Consumer, "capture"), Path.Combine(Consumer, "capture.json")), config.SeedSources);
         Assert.Empty(bag.Admitted);
     }
 

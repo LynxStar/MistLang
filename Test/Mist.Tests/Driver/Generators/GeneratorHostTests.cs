@@ -1,4 +1,3 @@
-using System.Text;
 using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
@@ -24,6 +23,8 @@ public sealed class GeneratorHostTests
         _ = Assert.Single(invocation.Environment);
         Assert.Equal(fixture.Request.Reference.TimeLimit, invocation.Timeout);
         var request = fixture.Files.Text(Path.Combine(invocation.WorkingDirectory, "request.txt")).Split('\n');
+        Assert.True(Path.IsPathFullyQualified(request[0]));
+        Assert.True(Path.IsPathFullyQualified(request[1]));
         Assert.Equal("one", fixture.Files.Text(request[0]));
         Assert.Equal("two", fixture.Files.Text(request[1]));
         Assert.Equal("", request[2]);
@@ -74,13 +75,14 @@ public sealed class GeneratorHostTests
     {
         var fixture = new Fixture();
         var previous = fixture.Host.Prepare(fixture.Request, new DiagnosticBag());
+        Assert.NotNull(previous);
         fixture.Mode = mode;
         var changed = fixture.Request with { Reference = fixture.Request.Reference with { Arguments = ["different"] } };
         var diagnostics = new DiagnosticBag();
         Assert.Null(fixture.Host.Prepare(changed, diagnostics));
         Assert.True(diagnostics.HasErrors);
         _ = Assert.Single(fixture.Cache.Entries, entry => entry.Key.StartsWith("runs", StringComparison.Ordinal));
-        Assert.Contains(previous!, fixture.Cache.Entries.Values);
+        Assert.Contains(previous, fixture.Cache.Entries.Values);
         Assert.Same(mode is "list" or "protocol" ? DriverDiagnostics.GeneratorOutputInvalid : DriverDiagnostics.GeneratorRunFailed,
             Assert.Single(diagnostics.Admitted).Descriptor);
     }
@@ -100,7 +102,7 @@ public sealed class GeneratorHostTests
         Assert.Equal("text: remains {unparsed}", diagnostic.Message);
         Assert.Equal(2, diagnostic.Location.Lines!.Value.Start.Line);
         Assert.Equal(3, diagnostic.Location.Lines.Value.Start.Column);
-        Assert.Equal("/consumer/grammar/a.txt", diagnostic.Location.Path);
+        Assert.Equal(fixture.Request.Reference.Inputs[0], diagnostic.Location.Path);
         Assert.Equal(error, diagnostics.HasErrors);
         if(!error)
         {
@@ -126,7 +128,7 @@ public sealed class GeneratorHostTests
     public void MissingInputStopsBeforeCompile()
     {
         var fixture = new Fixture();
-        _ = fixture.Files.Content.Remove("/consumer/grammar/a.txt");
+        fixture.Files.Remove(fixture.Request.Reference.Inputs[0]);
         var diagnostics = new DiagnosticBag();
         Assert.Null(fixture.Host.Prepare(fixture.Request, diagnostics));
         Assert.Same(DriverDiagnostics.GeneratorInputNotFound, Assert.Single(diagnostics.Admitted).Descriptor);
@@ -181,9 +183,12 @@ public sealed class GeneratorHostTests
         }
 
         var fixture = new Fixture();
-        fixture.Files.Put("/consumer/a:b.txt", "colon");
-        fixture.Files.Put("/consumer/a_b.txt", "underscore");
-        var reference = fixture.Request.Reference with { Inputs = ["/consumer/a:b.txt", "/consumer/a_b.txt"] };
+        var consumer = Path.GetDirectoryName(fixture.Request.ConsumerManifest)!;
+        var colon = Path.Combine(consumer, "a:b.txt");
+        var underscore = Path.Combine(consumer, "a_b.txt");
+        fixture.Files.Put(colon, "colon");
+        fixture.Files.Put(underscore, "underscore");
+        var reference = fixture.Request.Reference with { Inputs = [colon, underscore] };
         var request = fixture.Request with
         {
             Reference = reference,
@@ -199,7 +204,7 @@ public sealed class GeneratorHostTests
 
     private sealed class Fixture
     {
-        public MemoryFiles Files { get; } = new();
+        public MemoryGeneratorFiles Files { get; } = new();
         public MemoryCache Cache { get; } = new();
         public List<DotnetInvocation> Invocations { get; } = [];
         public GeneratorHost Host { get; }
@@ -210,10 +215,14 @@ public sealed class GeneratorHostTests
 
         public Fixture()
         {
-            Files.Put("/consumer/grammar/a.txt", "one");
-            Files.Put("/consumer/grammar/b.txt", "two");
-            var reference = new GeneratorReference("G", "/G/mist.toml", ["/consumer/grammar/a.txt", "/consumer/grammar/b.txt"], ["arg"], TimeSpan.FromSeconds(10));
-            Request = new GeneratorRequest("tool", "compiled-key", "Consumer", "/consumer/mist.toml", reference,
+            var consumer = Path.GetFullPath("consumer");
+            var first = Path.Combine(consumer, "grammar", "a.txt");
+            var second = Path.Combine(consumer, "grammar", "b.txt");
+            Files.Put(first, "one");
+            Files.Put(second, "two");
+            var reference = new GeneratorReference("G", Path.GetFullPath(Path.Combine("G", ProjectFileParser.FileName)),
+                [first, second], ["arg"], TimeSpan.FromSeconds(10));
+            Request = new GeneratorRequest("tool", "compiled-key", "Consumer", Path.Combine(consumer, ProjectFileParser.FileName), reference,
                 new ProjectConfiguration("G", "G", [], ProjectType: MistProjectType.SourceGenerator),
                 [.. reference.Inputs.Select(path => new ContentHash(path, GeneratorProvenance.Hash(Files.Read(path))))]);
             Host = new GeneratorHost(Cache, Files, invocation =>
@@ -222,8 +231,9 @@ public sealed class GeneratorHostTests
                 var folder = invocation.WorkingDirectory;
                 Files.Put(Path.Combine(folder, "Generated.mist"), "namespace Demo; class Generated {}");
                 Files.Put(Path.Combine(folder, "outputs.txt"), Mode == "list" ? "../escape.mist" : "Generated.mist");
+                var copied = Files.Text(Path.Combine(folder, "request.txt")).Split('\n', 2)[0];
                 Files.Put(Path.Combine(folder, "diagnostics.txt"), Mode is "warning" or "error"
-                    ? $"/consumer/grammar/a.txt(2,3): {Mode} G0001: text: remains {{unparsed}}"
+                    ? $"{copied}(2,3): {Mode} G0001: text: remains {{unparsed}}"
                     : Mode == "protocol" ? "invalid" : "");
                 return new DotnetOutcome(Mode == "exit" ? 1 : 0, "captured", "error detail", Mode == "timeout");
             }, (_, staging, _) =>
@@ -246,7 +256,7 @@ public sealed class GeneratorHostTests
                 return cached;
             }
 
-            var staging = "/cache/" + kind + "/" + key;
+            var staging = Path.GetFullPath(Path.Combine("cache", kind, key));
             if(produce(staging) is not { } record)
             {
                 return null;
@@ -255,41 +265,6 @@ public sealed class GeneratorHostTests
             var entry = new CachedGeneration(staging, record);
             Entries.Add(identity, entry);
             return entry;
-        }
-    }
-
-    private sealed class MemoryFiles : IGeneratorFiles
-    {
-        public Dictionary<string, byte[]> Content { get; } = new(StringComparer.Ordinal);
-
-        public bool Exists(string path)
-        {
-            return Content.ContainsKey(path);
-        }
-
-        public byte[] Read(string path)
-        {
-            return Content[path];
-        }
-
-        public void Write(string path, byte[] content)
-        {
-            Content[path] = content;
-        }
-
-        public IEnumerable<string> Files(string folder)
-        {
-            return Content.Keys.Where(path => path.StartsWith(folder + "/", StringComparison.Ordinal));
-        }
-
-        public string Text(string path)
-        {
-            return Encoding.UTF8.GetString(Read(path));
-        }
-
-        public void Put(string path, string content)
-        {
-            Write(path, Encoding.UTF8.GetBytes(content));
         }
     }
 }

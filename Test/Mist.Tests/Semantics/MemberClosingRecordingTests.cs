@@ -199,6 +199,36 @@ public sealed class MemberClosingRecordingTests
     }
 
     [Fact]
+    public void AnEnumerationInheritedFromGenericBasesRecordsEachMemberThroughItsPath()
+    {
+        var derived = new ClassType("Derived<,>", "Probe", f.Types, null, null) { Modifiers = DeclarationFragments.Public };
+        _ = DeclarationFragments.Parameter(derived, derived.Scope, "TOther");
+        var item = DeclarationFragments.Parameter(derived, derived.Scope, "TItem");
+        derived.BaseType = f.Built.Interner.GetOrCreateConstructedType(owner, [item]);
+        var cursor = new ClassType("Cursor<>", "Probe", f.Types, null, null) { Modifiers = DeclarationFragments.Public };
+        var element = DeclarationFragments.Parameter(cursor, cursor.Scope, "U");
+        var moveNext = DeclarationFragments.Method(cursor, "MoveNext", f.Built.Type("Boolean"));
+        var current = new Property("Current", element, DeclarationFragments.Public)
+        {
+            Scope = new MemberScope(cursor.Scope),
+            DeclaringType = cursor,
+            Getter = new PropertyAccessor { IsAuto = true },
+        };
+        cursor.PropertiesList.Add(current);
+        var reader = new ClassType("Reader<>", "Probe", f.Types, null, null) { Modifiers = DeclarationFragments.Public };
+        var read = DeclarationFragments.Parameter(reader, reader.Scope, "V");
+        reader.BaseType = f.Built.Interner.GetOrCreateConstructedType(cursor, [read]);
+        var getEnumerator = DeclarationFragments.Method(owner, "GetEnumerator", f.Built.Interner.GetOrCreateConstructedType(reader, [slot]));
+        var collection = f.Built.Interner.GetOrCreateConstructedType(derived, [f.Built.Type("String"), Integer]);
+
+        var members = EnumerableElement.Members(collection, HandBuiltModel.Node(), f.Scope, f.Builder);
+
+        Assert.Equal(new EnumerationMembers(getEnumerator, moveNext, current), members);
+        Assert.Equal([getEnumerator.Scope, moveNext.Scope, current.Scope], Registry.MemberClosings.Select(closing => closing.Target));
+        Assert.Equal([Integer, Integer, Integer], Registry.MemberClosings.Select((closing, i) => closing.Substitution.Bindings[i == 0 ? slot : element]));
+    }
+
+    [Fact]
     public void AnExplicitCastRecordsTheSelectedOperatorWithItsReceiverArguments()
     {
         var open = f.Built.Interner.GetOrCreateConstructedType(owner, [slot]);

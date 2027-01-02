@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public enum ConformanceRefusal
+{
+    SourceNotConcrete,
+    TargetNotAbstract,
+    UnresolvedSlot,
+    UnsatisfiedMapping
+}
+
+public abstract IConformanceClosing
+{
+    IMistType Apply(IMistType written);
+    IReadOnlyList<IParameter>? Expand(IParameter parameter);
+}
+
+public sealed class NamedAbstract
+{
+    public IMistType Definition { get; }
+    public IReadOnlyList<IMistType>? Arguments { get; }
+
+    public NamedAbstract(IMistType definition, IReadOnlyList<IMistType>? arguments)
+    {
+        this.Definition = definition;
+        this.Arguments = arguments;
+    }
+}
+
+public sealed class ReachedAbstract
+{
+    public IMistType Declarer { get; }
+    public IAbstractType Definition { get; }
+    public IConformanceClosing Closing { get; }
+
+    public ReachedAbstract(IMistType declarer, IAbstractType definition, IConformanceClosing closing)
+    {
+        this.Declarer = declarer;
+        this.Definition = definition;
+        this.Closing = closing;
+    }
+}
+
+public abstract IConformanceEntities
+{
+    IMistType ResolveConformer();
+    NamedAbstract ResolveAbstract();
+    bool IsFailed(IMistType resolved);
+    IMistType Construct(IMistType conforming, IMistType definition, IReadOnlyList<IMistType> arguments);
+    IReadOnlyList<ReachedAbstract> Reached(IConcreteType conformer, IMistType named);
+    LookupResult Find(IConcreteType conformer, MemberMappingNode mapping);
+    IReadOnlyList<IMethod>? MethodsOf(LookupResult source);
+    IConformanceClosing ClosingOfProperty(PropertyResult source);
+    IConformanceClosing ClosingOfMethod(LookupResult source, IMethod method);
+    IMistType Applied(IMistType written, IMistType declarer, IConcreteType conformer);
+    string? MethodSignature(IMethod method, IConformanceClosing? closing);
+    string? TypeSignature(IMistType written, IMethod? within);
+    IMethod CopyMethod(IMethod method, IMistType returnType, IReadOnlyList<IParameter> parameters);
+    IParameter CopyParameter(IParameter parameter, IMistType closed);
+    IProperty CopyProperty(IProperty property, IMistType closed);
+    IMemberMapping MapMethod(IConcreteType conformer, IMethod source, IMethod target, IMethod declared, IMistType declarer);
+    IMemberMapping MapProperty(IProperty source, IProperty target, IMistType declarer);
+    IConformanceDeclaration Declare(
+        IConcreteType conformer, IMistType named, IReadOnlyList<IMemberMapping> mappings, IReadOnlyList<string> unresolved);
+    void AddToConformer(IConcreteType conformer, IConformanceDeclaration conformance);
+    void AddToProgram(IConformanceDeclaration conformance);
+    void Refuse(ConformanceRefusal refusal, IMistType conforming, IMistType named, MemberMappingNode? mapping);
+}
+
+internal sealed class MappedSlotFilling : IConformanceClosing
+{
+    private readonly IConformanceEntities entities;
+    private readonly IMistType declarer;
+    private readonly IConcreteType conformer;
+
+    public MappedSlotFilling(IConformanceEntities entities, IMistType declarer, IConcreteType conformer)
+    {
+        this.entities = entities;
+        this.declarer = declarer;
+        this.conformer = conformer;
+    }
+
+    public IMistType Apply(IMistType written)
+    {
+        return this.entities.Applied(written, this.declarer, this.conformer);
+    }
+
+    public IReadOnlyList<IParameter>? Expand(IParameter parameter)
+    {
+        return void;
+    }
+}
+
+internal sealed class MappedSlot
+{
+    public IMistType Declarer { get; }
+    public IMethod? Declared { get; }
+    public IMethod? Method { get; }
+    public IProperty? Property { get; }
+    public IConformanceClosing? Filling { get; }
+
+    public MappedSlot(IMistType declarer, IMethod? declared, IMethod? method, IProperty? property, IConformanceClosing? filling)
+    {
+        this.Declarer = declarer;
+        this.Declared = declared;
+        this.Method = method;
+        this.Property = property;
+        this.Filling = filling;
+    }
+}
+
+public sealed class ConformanceMapping
+{
+    private readonly WithDeclarationNode declaration;
+    private readonly IConformanceEntities entities;
+
+    public ConformanceMapping(WithDeclarationNode declaration, IConformanceEntities entities)
+    {
+        this.declaration = declaration;
+        this.entities = entities;
+    }
+
+    public void Build()
+    {
+        var conforming = this.entities.ResolveConformer();
+        var written = this.entities.ResolveAbstract();
+        var named = written.Definition;
+        if (written.Arguments is IReadOnlyList<IMistType> arguments)
+        {
+            if (this.entities.IsFailed(named))
+            {
+                return;
+            }
+
+            named = this.entities.Construct(conforming, named, arguments);
+        }
+
+        if (this.entities.IsFailed(conforming) || this.entities.IsFailed(named))
+        {
+            return;
+        }
+
+        if (conforming is IConcreteType conformer)
+        {
+            if (DefinitionOf(named) is IAbstractType)
+            {
+                this.Register(conformer, named);
+            }
+            else
+            {
+                this.entities.Refuse(ConformanceRefusal.TargetNotAbstract, conforming, named, void);
+            }
+        }
+        else
+        {
+            this.entities.Refuse(ConformanceRefusal.SourceNotConcrete, conforming, named, void);
+        }
+    }
+
+    public static bool SameReturnPassing(MemberModifiers slot, MemberModifiers filler)
+    {
+        return slot.IsRef == filler.IsRef && slot.ReturnsReadonlyRef == filler.ReturnsReadonlyRef;
+    }
+
+    private static IMistType DefinitionOf(IMistType named)
+    {
+        if (named is IConstructedType constructed)
+        {
+            return constructed.Definition;
+        }
+
+        return named;
+    }
+
+    private void Register(IConcreteType conformer, IMistType named)
+    {
+        var mappings = new List<IMemberMapping>();
+        var unresolved = new List<string>();
+        foreach (var mapping in this.declaration.Mappings)
+        {
+            var resolved = this.Resolve(conformer, named, mapping);
+            if (resolved.Count > 0)
+            {
+                mappings.AddRange(resolved);
+            }
+            else
+            {
+                unresolved.Add(mapping.TargetName.Lexeme);
+            }
+        }
+
+        var conformance = this.entities.Declare(conformer, named, mappings, unresolved);
+        this.entities.AddToConformer(conformer, conformance);
+        // Dropping the program's list silently disables ClrDeclarationAnalyzer.ForeignTarget.
+        this.entities.AddToProgram(conformance);
+    }
+
+    private List<IMemberMapping> Resolve(IConcreteType conformer, IMistType named, MemberMappingNode mapping)
+    {
+        var slots = this.FindSlots(conformer, named, mapping.TargetName.Lexeme);
+        if (slots.Count == 0)
+        {
+            this.entities.Refuse(ConformanceRefusal.UnresolvedSlot, conformer, named, mapping);
+            return new List<IMemberMapping>();
+        }
+
+        var resolved = this.Pair(conformer, slots, this.entities.Find(conformer, mapping));
+        if (resolved.Count == 0)
+        {
+            this.entities.Refuse(ConformanceRefusal.UnsatisfiedMapping, conformer, named, mapping);
+        }
+
+        return resolved;
+    }
+
+    private List<MappedSlot> FindSlots(IConcreteType conformer, IMistType named, string name)
+    {
+        var slots = new List<MappedSlot>();
+        var reached = this.entities.Reached(conformer, named);
+        var parameterized = DeclaresAParameterizedSlot(reached);
+        foreach (var each in reached)
+        {
+            IConformanceClosing? filling = void;
+            if (parameterized)
+            {
+                filling = new MappedSlotFilling(this.entities, each.Declarer, conformer);
+            }
+
+            foreach (var method in each.Definition.Methods)
+            {
+                if (method.Name == name)
+                {
+                    slots.Add(new MappedSlot(each.Declarer, method, this.Close(method, each.Closing), void, filling));
+                }
+            }
+
+            foreach (var property in each.Definition.Properties)
+            {
+                if (property.Name == name)
+                {
+                    slots.Add(new MappedSlot(each.Declarer, void, void, this.CloseProperty(property, each.Closing), filling));
+                }
+            }
+        }
+
+        return slots;
+    }
+
+    private static bool DeclaresAParameterizedSlot(IReadOnlyList<ReachedAbstract> reached)
+    {
+        foreach (var each in reached)
+        {
+            foreach (var slot in each.Definition.TypeSlots)
+            {
+                if (slot.TypeParameters.Count > 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private List<IMemberMapping> Pair(IConcreteType conformer, List<MappedSlot> slots, LookupResult source)
+    {
+        var mappings = new List<IMemberMapping>();
+        foreach (var slot in slots)
+        {
+            if (slot.Property is IProperty property)
+            {
+                if (source is PropertyResult found && this.Answers(slot, property, found))
+                {
+                    mappings.Add(this.entities.MapProperty(found.Declared, property, slot.Declarer));
+                }
+            }
+            else if (slot.Method is IMethod method && slot.Declared is IMethod declared
+                && this.entities.MethodsOf(source) is IReadOnlyList<IMethod> candidates)
+            {
+                var matching = this.Matching(slot, method, source, candidates);
+                if (matching.Count > 1)
+                {
+                    return new List<IMemberMapping>();
+                }
+
+                if (matching.Count == 1)
+                {
+                    mappings.Add(this.entities.MapMethod(conformer, matching[0], method, declared, slot.Declarer));
+                }
+            }
+        }
+
+        return mappings;
+    }
+
+    private bool Answers(MappedSlot slot, IProperty property, PropertyResult found)
+    {
+        var closing = this.entities.ClosingOfProperty(found);
+        var required = property.Type;
+        if (slot.Filling is IConformanceClosing filling)
+        {
+            required = filling.Apply(required);
+        }
+
+        return this.entities.TypeSignature(required, void) is string asked
+            && this.entities.TypeSignature(closing.Apply(found.Declared.Type), void) is string given && asked == given;
+    }
+
+    private List<IMethod> Matching(MappedSlot slot, IMethod method, LookupResult source, IReadOnlyList<IMethod> candidates)
+    {
+        var filled = method;
+        if (slot.Filling is IConformanceClosing filling)
+        {
+            filled = this.Close(method, filling);
+        }
+
+        var matching = new List<IMethod>();
+        for (var i = 0; i < candidates.Count && matching.Count < 2; i = i + 1)
+        {
+            var closing = this.entities.ClosingOfMethod(source, candidates[i]);
+            if (SameReturnPassing(method.Modifiers, candidates[i].Modifiers) && this.SameSignature(filled, candidates[i], closing))
+            {
+                matching.Add(candidates[i]);
+            }
+        }
+
+        return matching;
+    }
+
+    private bool SameSignature(IMethod filled, IMethod candidate, IConformanceClosing closing)
+    {
+        return this.entities.MethodSignature(filled, void) is string asked
+            && this.entities.MethodSignature(candidate, closing) is string given && asked == given
+            && this.entities.TypeSignature(filled.ReturnType, filled) is string askedReturn
+            && this.entities.TypeSignature(closing.Apply(candidate.ReturnType), candidate) is string givenReturn && askedReturn == givenReturn;
+    }
+
+    private IMethod Close(IMethod method, IConformanceClosing closing)
+    {
+        var returnType = closing.Apply(method.ReturnType);
+        var parameters = new List<IParameter>();
+        foreach (var parameter in method.Parameters)
+        {
+            if (closing.Expand(parameter) is IReadOnlyList<IParameter> expanded)
+            {
+                parameters.AddRange(expanded);
+            }
+            else
+            {
+                parameters.Add(this.CloseParameter(parameter, closing));
+            }
+        }
+
+        var unchanged = Object.ReferenceEquals(returnType, method.ReturnType) && parameters.Count == method.Parameters.Count;
+        for (var i = 0; i < parameters.Count && unchanged; i = i + 1)
+        {
+            unchanged = Object.ReferenceEquals(parameters[i], method.Parameters[i]);
+        }
+
+        if (unchanged)
+        {
+            return method;
+        }
+
+        return this.entities.CopyMethod(method, returnType, parameters);
+    }
+
+    private IParameter CloseParameter(IParameter parameter, IConformanceClosing closing)
+    {
+        var closed = closing.Apply(parameter.Type);
+        if (Object.ReferenceEquals(closed, parameter.Type))
+        {
+            return parameter;
+        }
+
+        return this.entities.CopyParameter(parameter, closed);
+    }
+
+    private IProperty CloseProperty(IProperty property, IConformanceClosing closing)
+    {
+        var closed = closing.Apply(property.Type);
+        if (Object.ReferenceEquals(closed, property.Type))
+        {
+            return property;
+        }
+
+        return this.entities.CopyProperty(property, closed);
+    }
+}

@@ -52,10 +52,16 @@ public sealed class PackedEnumBindingTests
     [Fact]
     public void ASkipPastWhatTheCompilerCountsIsRetainedForASourceDiagnostic()
     {
-        var declaration = Declaration("A, _: 200000000, B");
+        var declaration = ParsedSyntax.Parse(
+            "enum Access { A, _: 18446744073709551616, B, _, default None, C = (1 << 200000000) }",
+            MistParser.WithPositions.ParseEnumDeclaration);
         var skip = declaration.Members!.EnumMembers[0];
         var type = Bind(declaration);
         Assert.Same(skip, type.FlagLimitError);
+        Assert.Equal(PackedEnumBinder.MostFlags, type.FlagWidth);
+        Assert.Null(type.MembersList[1].Value);
+        Assert.Equal(BigInteger.Zero, type.MembersList[2].FlagBits);
+        Assert.Equal(BigInteger.Zero, type.SkippedFlags);
     }
 
     [Fact]
@@ -155,7 +161,9 @@ public sealed class PackedEnumBindingTests
     [Fact]
     public void CircularAllocationRetainsTheMemberWhoseShiftCountChanges()
     {
-        var declaration = Declaration("A, B = (1 << (2 & ~A)), C");
+        var declaration = ParsedSyntax.Parse(
+            "enum Access { A, B = (1 << (2 & ~A)), Also = B, C }",
+            MistParser.WithPositions.ParseEnumDeclaration);
         var shifted = declaration.Members!.EnumMembers[0];
         var type = Bind(declaration);
 
@@ -173,25 +181,63 @@ public sealed class PackedEnumBindingTests
         Assert.Equal(BigInteger.One, type.OwnedFlags);
     }
 
+    [Fact]
+    public void ACloneReadsQualifiedSourceNamesAndLeavesInvalidReferencesUnbound()
+    {
+        var declaration = ParsedSyntax.Parse(
+            "enum Source { A, Bad = Later, Both = (Source.A | A), _: 71, Later, Rest = ~Both }",
+            MistParser.WithPositions.ParseEnumDeclaration);
+        var source = new EnumType("Source", "Probe", null, null, declaration);
+        var type = BindWithStorage(declaration, source, 12, null);
+
+        Assert.Null(type.MembersList[1].Value);
+        Assert.Null(type.MembersList[1].FlagBits);
+        Assert.Equal(BigInteger.One, type.MembersList[2].FlagBits);
+        Assert.Equal(BigInteger.One << 72, type.MembersList[4].FlagBits);
+        Assert.Equal((BigInteger.One << 72) | 1, type.OwnedFlags);
+        Assert.Equal(96, type.FlagWidth);
+        _ = Assert.IsType<BigInteger>(Assert.IsType<LiteralExpression>(type.MembersList[0].Value).Value);
+    }
+
+    [Fact]
+    public void SignedBackingKeepsRawFlagsAndBoxesOnlyFittingValues()
+    {
+        var declaration = ParsedSyntax.Parse("enum Access { High = 128, Beyond = 256 }", MistParser.WithPositions.ParseEnumDeclaration);
+        var type = BindWithStorage(declaration, null, 3, "SByte");
+
+        Assert.Equal(8, type.FlagWidth);
+        Assert.Equal(new BigInteger(128), type.MembersList[0].FlagBits);
+        Assert.Equal(sbyte.MinValue, Assert.IsType<LiteralExpression>(type.MembersList[0].Value).Value);
+        Assert.Equal(new BigInteger(256), Assert.IsType<LiteralExpression>(type.MembersList[1].Value).Value);
+    }
+
     private static EnumType Bind(EnumDeclarationNode declaration)
     {
+        return BindWithStorage(declaration, null, null, null);
+    }
+
+    private static EnumType BindWithStorage(EnumDeclarationNode declaration, EnumType? source, int? length, string? backing)
+    {
+        var fragments = new BindingFragments();
         var type = new EnumType("Access", "Probe", null, null, declaration)
         {
             IsFlags = true,
-            Packing = new PackedRegion(BindingFragments.At<PackedSpecifierNode>(), true, null, null),
+            PackedSource = source,
+            HasFlagBacking = backing is not null,
+            UnderlyingType = backing is null ? null : fragments.Built.Type(backing),
+            Packing = new PackedRegion(BindingFragments.At<PackedSpecifierNode>(), true, length, null),
         };
         foreach(var member in new[] { declaration.Members!.EnumMember }.Concat(declaration.Members.EnumMembers).Where(member => member.Name.Lexeme != "_"))
         {
             type.MembersList.Add(new EnumMember(member.Name.Lexeme, member.IsDefault is not null, null, member));
         }
 
-        var fragments = new BindingFragments();
         foreach(var primitive in new[] { "UInt16", "UInt32", "UInt64" })
         {
             _ = fragments.Built.Model.RegisterType(fragments.Built.Type(primitive));
         }
 
-        PackedEnumBinder.Bind(type, fragments.Builder);
+        EnumMemberBinder.BindAll(type, fragments.Builder);
         return type;
     }
 

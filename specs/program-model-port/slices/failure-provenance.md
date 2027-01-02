@@ -61,3 +61,40 @@ found, and whether the access is conditional. `FailureProvenance` decides what t
 | `Construction/Binding/BoundFailureView.cs` | Reads an expression class as a `BoundOperation` | The bound expressions are Mist's |
 | `Construction/Binding/PriorFailure.cs`, `FailureDependency.cs` | Keep the binder and Stage 5 call sites, and hand each question to the slice | Their callers are Mist's |
 | `Expression : IFailureValue` | Lets the slice hold a node | `Expression` is Mist's |
+
+`AssignmentTargets.HasFailedType`, `LocalFunctionBinder.IsRejected` and `EmptySpread.InOrder` stay C# services that the
+view calls. They read the model for other paths too.
+
+## Cost
+
+Measured on an Apple arm64 machine with .NET 10, Release harness over the Debug compiler assemblies, best of five runs
+after warm-up. The machine was shared, so the times are rough and the byte counts exact. The seed twin allocates what
+the Mist slice does.
+
+| Question | Before | This contract, in Mist |
+|---|---|---|
+| Reported: a local | 89 ns, 0 B | 127 ns, 0 B |
+| Reported: a sound tree of 7 operators over 8 locals | 1,779 ns, 392 B | 3,296 ns, 448 B |
+| Reported: an array literal of 8 locals | 885 ns, 216 B | 1,575 ns, 0 B |
+| Reported: a coalesce | 239 ns, 152 B | 377 ns, 64 B |
+| Needs analysis: the same tree | 1,852 ns, 1,064 B | 3,434 ns, 448 B |
+| Needs analysis: a 3-tuple | 401 ns, 232 B | 657 ns, 0 B |
+| Analysis inputs, all read: a 3-tuple | 177 ns, 232 B | 345 ns, 176 B |
+| Analysis inputs: a local without any | 102 ns, 0 B | 163 ns, 80 B |
+| Error slot: a tuple holding a constructed tuple | 109 ns, 96 B | 149 ns, 0 B |
+
+A node costs about 100 ns more. The materialized list of `AnalysisInputs` is the last column of the two rows that name it.
+
+The slice compares its enums as bytes. `==` on a Mist enum is emitted as `object.Equals`, which boxes both sides and
+took the operator tree to 17,824 B (MIST-4901).
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| Roles by shape, short circuits, error slots, and each reported and pending rule with its negative | `FailureProvenanceTests`, Tier 1 |
+| The view keeps the model's nodes in evaluation order | The last two cases of `FailureProvenanceTests`, Tier 1 |
+| Bound expressions answer as before | `OperationFailureTests`, `FailureDependencyTests`, `FailureDependencyWrappedInputTests`, `PriorFailureConversionTests`, unchanged |
+| One complaint for a reported mistake, one for an input analysis refuses, and the withheld one replayed where analysis finds nothing | `FailureProvenanceTargetTests`, Tier 4 |
+| The Mist path ran | The same test compares the assembly of each type with the one the build selected |
+| Everything else is unchanged | The full suite on both builds |

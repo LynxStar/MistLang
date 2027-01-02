@@ -3,7 +3,7 @@ using Mist.ProgramModel.Model.Enums;
 
 namespace Mist.ProgramModel.Construction.Resolution;
 
-internal interface IAliasClosing
+internal interface IAliasExpansionClosing
 {
     IMistType Qualify(IMistType referent, OwnershipKind ownership);
     int? AbsorbingSlot(ITypeAlias alias);
@@ -13,7 +13,7 @@ internal interface IAliasClosing
 
 internal static class AliasExpansion
 {
-    public static IMistType Expand(IMistType subject, IAliasClosing closing)
+    public static IMistType Expand(IMistType subject, IAliasExpansionClosing closing)
     {
         if(subject is IQualifiedType qualified)
         {
@@ -26,7 +26,7 @@ internal static class AliasExpansion
             : subject;
     }
 
-    private static IReadOnlyList<IMistType> Bound(ITypeAlias alias, IReadOnlyList<IMistType> arguments, IAliasClosing closing)
+    private static IReadOnlyList<IMistType> Bound(ITypeAlias alias, IReadOnlyList<IMistType> arguments, IAliasExpansionClosing closing)
     {
         return closing.AbsorbingSlot(alias) is { } absorbing && alias.TypeParameters[absorbing].Domain is { } domain
             ? closing.BindPack(alias, arguments, absorbing, domain) ?? arguments

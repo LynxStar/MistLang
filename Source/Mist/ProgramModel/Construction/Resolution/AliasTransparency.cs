@@ -25,7 +25,7 @@ internal static class AliasTransparency
         return AliasExpansion.Expand(type, interner is null ? Uninterned : new AliasClosing(interner));
     }
 
-    private sealed class AliasClosing(TypeInterner? interner) : IAliasClosing
+    private sealed class AliasClosing(TypeInterner? interner) : IAliasExpansionClosing
     {
         public IMistType Qualify(IMistType referent, OwnershipKind ownership)
         {

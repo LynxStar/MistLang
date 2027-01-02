@@ -23,7 +23,7 @@ reference it was given and never copies or changes it.
 | `TargetName` and its guard | `static SingleTypeRefNode? SubstitutionTarget(RefinableTypeExpressionNode written)` | Borrows the syntax node | The named or nested generic node itself, inside any parentheses. Absent for a union, a refinement, an array, an optional or any other form | Recursion as deep as the parentheses. No allocation |
 | `ResolveTarget` | Private to `TypeAliasConstruction` | The constituent list goes to the composite record and to the interner | Constituents keep their references and order | Left to right. One list, for a union only |
 | `ResolvePossiblyRefined` | Private to `TypeAliasConstruction` | None | A failed constituent marks the alias before its refinement is made, and the rest still resolves | One resolution for each constituent |
-| `AliasTransparency.Expand(type, interner)` | `static IMistType AliasExpansion.Expand(IMistType subject, IAliasClosing closing)` | Pure, apart from interning | The subject itself when it is no construction over an alias with a target. A qualified type is itself when its referent is | The referent first. One level of alias, as before |
+| `AliasTransparency.Expand(type, interner)` | `static IMistType AliasExpansion.Expand(IMistType subject, IAliasExpansionClosing closing)` | Pure, apart from interning | The subject itself when it is no construction over an alias with a target. A qualified type is itself when its referent is | The referent first. One level of alias, as before |
 | The pack binding in `Expand` | Private to `AliasExpansion` | Borrows the written arguments | The arguments as written without an absorbing slot, without its domain, or when the list is short | The domain is read only for an absorbing slot |
 
 The target stays lazy. `BindTarget` receives a function, and `ConstructorConstraintClosures` runs it while it records
@@ -44,7 +44,7 @@ Each member of the two adapters reads one fact or calls one existing service. No
 | `Refine` | `TypeInterner.CreateRefinedType` with the alias's name and `PredicateParameters.Of` |
 | `Unite` | `CompositeApplications.Record`, then `GetOrCreateUnionType` |
 
-| `IAliasClosing` | Calls |
+| `IAliasExpansionClosing` | Calls |
 |---|---|
 | `Qualify` | `GetOrCreateQualifiedType`, or `QualifiedType.Create` without an interner |
 | `AbsorbingSlot`, `BindPack` | `PackBinding`. Without an interner, each binding uses a new one |
@@ -58,7 +58,7 @@ Paths are under `Source/Mist/ProgramModel/Construction`.
 |---|---|---|
 | `Types/TypeAliasConstruction.ProgramModelSeed.cs`, `Resolution/AliasExpansion.ProgramModelSeed.cs` | Twins for the default build. The selected build excludes them | The default build starts from a Mist compiler |
 | `Types/TypeAliasBuilder.cs` | Implements `ITypeAliasEntities` and holds the `finally` | Aliases, the resolver, constraints and the interner are Mist's, and Mist can clean up on every exit |
-| `Resolution/AliasTransparency.cs` | Implements `IAliasClosing` | Substitution, pack binding and the interner are Mist's |
+| `Resolution/AliasTransparency.cs` | Implements `IAliasExpansionClosing` | Substitution, pack binding and the interner are Mist's |
 
 ## Cost
 
@@ -85,7 +85,7 @@ slower on the Mist syntax on both sides of the change, so this path is not the c
 | Claim | Where |
 |---|---|
 | The substitution target of each written form, the order of effects, failure, cycles, the error type kept after a cycle, and a build that can begin again | `TypeAliasConstructionTests`, Tier 1, on recorded effects |
-| Unchanged subjects, one-level expansion, ownership and closing order, absorbing-slot domain selection, bound argument identity and fallback | `AliasExpansionTests`, Tier 1, directly through `AliasExpansion.Expand` with a stub `IAliasClosing`; model inputs are constructed without an interner |
+| Unchanged subjects, one-level expansion, ownership and closing order, absorbing-slot domain selection, bound argument identity and fallback | `AliasExpansionTests`, Tier 1, directly through `AliasExpansion.Expand` with a stub `IAliasExpansionClosing`; model inputs are constructed without an interner |
 | Constructed, unresolved and qualified aliases, packs with and without a domain, short lists, and both interner cases | `AliasTransparencyTests`, Tier 2, through the adapter, pack binding, substitution and interner |
 | Forward chains, self and mutual cycles at their anchor, failure through a chain, and a build after an exception | `TypeAliasResolutionTests`, Tier 2, with the real resolver |
 | Constraints before the target | `TypeAliasConstraintRegistrationTests`, Tier 2 |

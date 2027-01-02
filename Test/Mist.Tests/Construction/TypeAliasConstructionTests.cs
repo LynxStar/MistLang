@@ -142,7 +142,7 @@ public sealed class TypeAliasConstructionTests
         var target = GetType().Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(attribute => attribute.Key == "ProgramModelTarget").Value;
         var compiler = typeof(TypeAliasBuilder).Assembly;
-        Type[] decisions = [typeof(TypeAliasConstruction), typeof(ITypeAliasEntities), typeof(AliasExpansion), typeof(IAliasClosing)];
+        Type[] decisions = [typeof(TypeAliasConstruction), typeof(ITypeAliasEntities), typeof(AliasExpansion), typeof(IAliasExpansionClosing)];
 
         Assert.All(decisions, type => Assert.Equal(target, type.Assembly.GetName().Name));
         Assert.All(decisions, type => Assert.Equal(target == compiler.GetName().Name, compiler.GetType(type.FullName!) is not null));

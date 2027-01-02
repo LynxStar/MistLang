@@ -126,7 +126,7 @@ public sealed class AliasExpansionTests
         return new TypeAlias("Alias", "Tests", null, null, new TypeAliasDeclarationNode()) { AliasedType = target };
     }
 
-    private sealed class Closing : IAliasClosing
+    private sealed class Closing : IAliasExpansionClosing
     {
         public Func<ITypeAlias, int?> FindSlot { get; init; } = _ => throw new InvalidOperationException();
         public Func<ITypeAlias, IReadOnlyList<IMistType>, int, IMistType, IReadOnlyList<IMistType>?> Bind { get; init; }

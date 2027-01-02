@@ -5,14 +5,15 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-internal enum EntryOutcome
+internal sealed record UnionEntry(IMistType Constituent, IMistType Shape, EntryOutcome Outcome, IReadOnlyList<TupleSlot> Slots) : IUnionCandidate
 {
-    Selected,
-    RuledOut,
-    Possible,
-}
+    IReadOnlyList<ITupleLeaf> IUnionCandidate.Slots => Slots;
 
-internal sealed record UnionEntry(IMistType Constituent, IMistType Shape, EntryOutcome Outcome, IReadOnlyList<TupleSlot> Slots);
+    public UnionEntry WithOutcome(EntryOutcome outcome)
+    {
+        return outcome == Outcome ? this : this with { Outcome = outcome };
+    }
+}
 
 internal sealed record UnionConversion(IMistType Source, UnionType Target, IReadOnlyList<UnionEntry> Entries)
 {
@@ -23,62 +24,21 @@ internal sealed record UnionConversion(IMistType Source, UnionType Target, IRead
 
     public static UnionConversion Bind(IUnionRepresentation? representation, IMistType source, UnionType target, Expression? value)
     {
-        var literal = value as TupleLiteralExpression;
-        var members = target.Constituents.Select(member => new UnionEntry(member, ConvertedValue.Inner(member), EntryOutcome.RuledOut,
-            value is not null && ReferenceEquals(source, value.Type) ? [.. TupleSlot.Bind(value, member)] : [])).ToList();
-        if(literal?.UnionEntry is { } entry && ReferenceEquals(source, literal.Type)
-            && (ReferenceEquals(entry.Target, target) || ConversionRelation.IsIdentity(entry.Target, target))
-            && members.Find(member => ReferenceEquals(member.Constituent, entry.Constituent) || ConversionRelation.IsIdentity(member.Constituent, entry.Constituent)) is { } bound)
+        var entries = new UnionEntry[target.Constituents.Count];
+        for(var i = 0; i < entries.Length; i++)
         {
-            return selected(bound);
+            var member = target.Constituents[i];
+            entries[i] = new UnionEntry(member, ConvertedValue.Inner(member), EntryOutcome.RuledOut,
+                value is not null && ReferenceEquals(source, value.Type) ? [.. TupleSlot.Bind(value, member)] : []);
         }
 
-        if(representation is null)
+        var outcomes = UnionSelection.Bind(source, target, entries, new UnionFacts(representation, value));
+        for(var i = 0; i < entries.Length; i++)
         {
-            return new UnionConversion(source, target, [.. members.Select(member => member with { Outcome = EntryOutcome.Possible })]);
+            entries[i] = entries[i].WithOutcome(outcomes[i]);
         }
 
-        var held = ConvertedValue.Inner(source);
-        var candidates = held is ITupleType tuple
-            ? members.FindAll(member => member.Shape is ITupleType shape && shape.ElementTypes.Count == tuple.ElementTypes.Count)
-            : members;
-
-        var alike = candidates.FindAll(member => candidates.Exists(other => !ReferenceEquals(other.Shape, member.Shape)
-            && representation.Spelt(other.Shape, member.Shape)));
-        if(alike.Count > 0)
-        {
-            var free = members.FindAll(member => ConversionClassifier.IsFree(held, member.Constituent, interner: null));
-            var identical = free.FindAll(member => ConversionClassifier.Classify(held, member.Shape) is ConversionKind.Identity);
-            var named = identical.Count == 1 ? identical : free;
-            if(named.Count == 1 && alike.Exists(member => ReferenceEquals(member.Shape, named[0].Shape)))
-            {
-                return selected(named[0]);
-            }
-        }
-
-        var reached = candidates.FindAll(member => !alike.Contains(member) && passes(member.Shape).IsProven);
-        if(reached.FindAll(member => representation.Spelt(held, member.Shape)) is [var exact])
-        {
-            return selected(exact);
-        }
-
-        var narrowest = reached.FindAll(member => reached.TrueForAll(other => representation.Check(member.Shape, other.Shape).IsProven));
-        return narrowest is [var first] ? selected(first)
-            : new UnionConversion(source, target, [.. members.Select(member => reached.Contains(member)
-                ? member with { Outcome = EntryOutcome.Possible } : member)]);
-
-        UnionConversion selected(UnionEntry chosen)
-        {
-            return new UnionConversion(source, target, [.. members.Select(member => ReferenceEquals(member, chosen)
-                ? member with { Outcome = EntryOutcome.Selected } : member)]);
-        }
-
-        ConversionEvidence passes(IMistType member)
-        {
-            return value is not null && ReferenceEquals(source, value.Type) && (literal is not null || held is not ITupleType)
-                ? representation.Check(value, member)
-                : representation.Check(source, member);
-        }
+        return new UnionConversion(source, target, entries);
     }
 
     public static bool Reaches(IMistType from, IMistType to)

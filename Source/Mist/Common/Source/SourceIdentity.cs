@@ -1,7 +1,9 @@
+using Mist.Common.Diagnostics;
+
 namespace Mist.Common.Source;
 
 /// Path and content hash distinguish coincident ranges while allowing repeated loads of the same text.
-public sealed class SourceIdentity : IEquatable<SourceIdentity>
+public sealed class SourceIdentity : IEquatable<SourceIdentity>, ISourceFile
 {
     public SourceIdentity(SourceText text)
     {
@@ -13,6 +15,13 @@ public sealed class SourceIdentity : IEquatable<SourceIdentity>
     public string Path => Text.Path;
 
     public string ContentHash => Text.ContentHash;
+
+    int ISourceFile.Length => Text.Contents.Length;
+
+    bool ISourceFile.IsSameFile(ISourceFile other)
+    {
+        return Equals(other as SourceIdentity);
+    }
 
     public bool Equals(SourceIdentity? other)
     {

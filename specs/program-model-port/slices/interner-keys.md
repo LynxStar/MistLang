@@ -4,7 +4,7 @@
 
 This slice owns equality and cached hash formation for the four structural keys used by
 `Construction/Resolution/TypeInterner.cs`. The C# interner keeps its pools, entity allocation
-and `ClassType.Project`. Union normalization is in the [interner lifetime](interner-lifetime.md) slice. `TypeIdentity` and `TypePairs` remain separate:
+and the projection of a definition, whose choice is the [class projection](class-projection-selection.md) slice. Union normalization is in the [interner lifetime](interner-lifetime.md) slice. `TypeIdentity` and `TypePairs` remain separate:
 semantic equivalence must not replace reference identity in a pool key.
 
 All four keys keep thin C# readonly struct representations, rather than records. Their

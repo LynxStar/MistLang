@@ -143,8 +143,8 @@ internal static class ExpressionBinder
             GenericNameExpressionPrimaryNode genericName => PostfixBinder.BindGenericName(genericName, ctx, context),
 
             ParenthesizedExpressionPrimaryNode paren => BindExpression(paren.Inner, ctx, context),
-            ArrayCreationExpressionPrimaryNode arrayCreation => BindArrayCreation(arrayCreation, ctx, context),
-            StackallocExpressionPrimaryNode allocation => BindStackalloc(allocation, ctx, context),
+            ArrayCreationExpressionPrimaryNode arrayCreation => (Expression)AllocationBinding.BindArray(arrayCreation, new AllocationSite(ctx, context)),
+            StackallocExpressionPrimaryNode allocation => (Expression)AllocationBinding.BindStack(allocation, new AllocationSite(ctx, context)),
             InterpolatedStringExpressionPrimaryNode interpStr => BindInterpolatedString(interpStr, ctx, context),
             ThisExpressionPrimaryNode thisExpr => BindThis(thisExpr, ctx, context),
             PrimitiveObjectCreationExpressionPrimaryNode primitiveCreation => BindConstruction(primitiveCreation,
@@ -551,95 +551,6 @@ internal static class ExpressionBinder
     private static bool LacksParameterlessConstructor(ConcreteType definition)
     {
         return definition is ClassType { IsIntrinsic: true } && definition.FullyQualifiedName != WellKnownTypes.ValueTaskGeneric.FullyQualifiedName;
-    }
-
-    private static Expression BindArrayCreation(ArrayCreationExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
-    {
-        var values = new SlotValueBinder(ctx, context);
-        var element = context.Resolver.ResolveWithFailure(values, () => ResolveElementType(node.Type, ctx, context));
-        var size = SizeOf(node.Size, ctx, context);
-        var (length, captures) = LengthOf(size, node.Size, WellKnownTypes.Array, context);
-        var arrayType = context.Resolver.ConstructLengthIndexed(WellKnownTypes.Array, element.Type, length);
-        return new ArrayCreationExpression(node, element.Type, size, arrayType)
-        {
-            ElementTypeIsFailed = element.IsFailed,
-            Captures = [.. values.Captures, .. captures],
-        };
-    }
-
-    private static (IMistType? Length, IReadOnlyList<SlotCapture> Captures) LengthOf(Expression size, ExpressionNode written, WellKnownType definition, BuilderContext context)
-    {
-        if(WrittenLength(size) is { } stated)
-        {
-            return (context.Resolver.LiftInt(stated), []);
-        }
-
-        return SlotValueBinder.CaptureLength(size, written, definition, context) is { } capture ? (capture.Value, [capture]) : (null, []);
-    }
-
-    private static int? WrittenLength(Expression size)
-    {
-        return size is LiteralExpression literal && IntegralConstant.Of(literal.Value) is { } written && written >= 0 && written <= int.MaxValue
-            ? (int)written
-            : null;
-    }
-
-    private static Expression SizeOf(ExpressionNode node, BindingContext ctx, BuilderContext context)
-    {
-        return ImplicitConversions.DeclaredAt(BindExpression(node, ctx, context), context.Resolver.LookupWellKnown(WellKnownTypes.Int32), context.ProgramModel.TypeInterner, (ctx.Scope, context));
-    }
-
-    /// <summary>
-    /// One syntax produces two types, and only the POSITION tells them apart: `stackalloc T[n]` says
-    /// nothing about mutability, so a readonly-span binding is what makes the result a readonly span.
-    /// Anything else -- including no target at all -- takes the mutable one, which converts to the
-    /// readonly span anyway and so is the answer that closes off least.
-    /// </summary>
-    private static Expression BindStackalloc(
-        StackallocExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
-    {
-        var values = new SlotValueBinder(ctx, context);
-        var elementType = context.Resolver.WithValues(values, () => ResolveElementType(node.Type, ctx, context));
-        var size = SizeOf(node.Size, ctx, context);
-
-        // Read off the DEFINITION rather than the target's own name, which carries its arguments and so
-        // never equals the bare declaration's.
-        var definition = ctx.TargetType is ConstructedType constructed
-            && constructed.Definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName
-                ? WellKnownTypes.ReadOnlySpan
-                : WellKnownTypes.Span
-                ;
-
-        var (length, captures) = LengthOf(size, node.Size, definition, context);
-
-        return new StackallocExpression(
-            node, elementType, size, context.Resolver.ConstructLengthIndexed(definition, elementType, length))
-        { Captures = [.. values.Captures, .. captures] };
-    }
-
-    private static IMistType ResolveElementType(ElementTypeRefNode elementTypeRef, BindingContext ctx, BuilderContext context)
-    {
-        var resolved = elementTypeRef switch
-        {
-            PrimitiveElementTypeRefElementTypeRefNode primitiveRef => context.Resolver.ResolveReservedAlias(primitiveRef.PrimitiveType),
-            UnknownElementTypeRefElementTypeRefNode => UnknownType.Instance,
-            NamedElementTypeRefElementTypeRefNode { TypeArgs: { } outerArgs, Nested: { } nested } namedRef =>
-                context.Resolver.ResolveNestedGeneric(namedRef.Name, outerArgs, nested, ctx.Scope, namedRef),
-            NamedElementTypeRefElementTypeRefNode namedRef => PackPosition.AsSingleType(
-                context.Resolver.ResolveNamed(namedRef.Name, namedRef.TypeArgs, ctx.Scope, namedRef), ctx.Scope, namedRef, context.Diagnostics),
-            FuncElementTypeRefElementTypeRefNode funcRef => context.Resolver.ResolveFunction(
-                funcRef.TypeArgs, ctx.Scope, funcRef),
-            ResultlessFuncElementTypeRefElementTypeRefNode resultless => context.Resolver.ResolveResultlessFunction(
-                resultless.ResultlessFunctionType, ctx.Scope),
-            TupleElementTypeRefElementTypeRefNode tupleRef => context.Resolver.Resolve(tupleRef.Tuple, ctx.Scope),
-            UnionElementTypeRefElementTypeRefNode unionRef => context.Resolver.Resolve(unionRef.Union, ctx.Scope),
-            _ => ErrorType.Instance,
-        };
-
-        return elementTypeRef is NamedElementTypeRefElementTypeRefNode { Pure: not null } or FuncElementTypeRefElementTypeRefNode { Pure: not null }
-            or PrimitiveElementTypeRefElementTypeRefNode { Pure: not null }
-            ? PureFunctionReference.Apply(resolved, elementTypeRef, context)
-            : resolved;
     }
 
     private static Expression BindInterpolatedString(InterpolatedStringExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)

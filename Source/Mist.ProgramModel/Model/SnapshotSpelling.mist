@@ -1,0 +1,63 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramModel.Model;
+
+public static class SnapshotSpelling
+{
+    public static string Of(IMistType subject, string? supplied, ITypeReading reading)
+    {
+        if (supplied is string chosen && !HoldsCapture(subject, reading) && !TypeSpelling.HoldsSlotRead(subject, reading))
+        {
+            return chosen;
+        }
+
+        return TypeSpelling.Spell(subject, reading, SpellingMode.Source, void, void);
+    }
+
+    public static string Qualified(IMistType subject, string? writtenArguments, ITypeReading reading)
+    {
+        return TypeSpelling.Spell(subject, reading, SpellingMode.Qualified, writtenArguments, void);
+    }
+
+    private static bool HoldsCapture(IMistType subject, ITypeReading reading)
+    {
+        if (subject is IConstructedType constructed)
+        {
+            return AnyHoldsCapture(constructed.TypeArguments, reading)
+                || (constructed.Enclosing is IConstructedType enclosing && HoldsCapture(enclosing, reading));
+        }
+
+        if (subject is IUnionType union)
+        {
+            return AnyHoldsCapture(union.Constituents, reading);
+        }
+
+        if (subject is ITupleType tuple)
+        {
+            return AnyHoldsCapture(tuple.ElementTypes, reading);
+        }
+
+        if (subject is IFunctionType function)
+        {
+            return AnyHoldsCapture(function.ParameterTypes, reading) || HoldsCapture(function.ReturnType, reading);
+        }
+
+        var form = (byte)reading.FormOf(subject);
+        return form == (byte)TypeForm.Captured || form == (byte)TypeForm.Held;
+    }
+
+    private static bool AnyHoldsCapture(IReadOnlyList<IMistType> types, ITypeReading reading)
+    {
+        for (var position = 0; position < types.Count; position = position + 1)
+        {
+            if (HoldsCapture(types[position], reading))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

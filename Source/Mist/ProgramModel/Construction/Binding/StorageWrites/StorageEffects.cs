@@ -1,7 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -29,127 +29,15 @@ internal sealed class StorageEffects(ProgramModelClass model)
 {
     private readonly TypeInterner interner = model.TypeInterner;
 
-    private Dictionary<Property, ExtensionBlock>? extensionProperties;
+    private readonly StorageAccesses accesses = new(new StorageClosings(model), StorageNodes.Instance);
 
     public void Collect(object root, MistType? owner, StorageEffect into)
     {
-        var written = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        var alsoRead = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var collection = new StorageCollection(accesses, StorageNodes.Instance, new Routines(this, owner, into), into);
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
-            switch(node)
-            {
-                case AssignmentExpression assignment:
-                    _ = written.Add(assignment.Target);
-
-                    if(assignment.IsCoalescing)
-                    {
-                        _ = alsoRead.Add(assignment.Target);
-                    }
-
-                    Write(assignment.Target, assignment.Value.Type, into);
-                    break;
-
-                case CompoundAssignmentExpression compound:
-                    _ = written.Add(compound.Target);
-                    _ = alsoRead.Add(compound.Target);
-                    Write(compound.Target, compound.Target.Type, into);
-
-                    if(compound.Operator is { } applied)
-                    {
-                        Operator(applied, [compound.Target.Type, compound.Value.Type], into);
-                    }
-
-                    break;
-
-                case MemberAccessExpression { Member: PropertyResult property } access when Reads(access, written, alsoRead):
-                    Accessor(property.Property, StorageAccess.Read, ReceiverConstructed(access), property.BaseConstructions, [], into);
-                    break;
-
-                case PropertyReferenceExpression reference when Reads(reference, written, alsoRead):
-                    Accessor(reference.Property, StorageAccess.Read, receiver: null, reference.BaseConstructions, [], into);
-                    break;
-
-                case IndexExpression { Indexer: { } indexer } index when Reads(index, written, alsoRead):
-                    Member(indexer, StorageAccess.Read, index.Receiver.Type, [.. index.Arguments.Select(argument => argument.Type)], into);
-                    break;
-
-                case ExtensionPropertyAccessExpression extension when Reads(extension, written, alsoRead):
-                    ExtensionAccessor(extension.Property, StorageAccess.Read, extension.Receiver.Type, [], into);
-                    break;
-
-                case InvocationExpression invocation:
-                    Call(invocation, owner, into);
-                    break;
-
-                case NewExpression creation:
-                    Construction(creation, into);
-                    break;
-
-                case DefaultExpression fallback:
-                    DefaultOf(fallback.Type, into);
-                    break;
-
-                case BinaryExpression { Operator: { } declared } binary:
-                    Operator(declared, [binary.Left.Type, binary.Right.Type], into);
-                    break;
-
-                case UnaryExpression { Operator: { } declared } unary:
-                    Operator(declared, [unary.Operand.Type], into);
-                    break;
-
-                case ImplicitConversionExpression { Operator: { } declared } conversion:
-                    Operator(declared, [conversion.Operand.Type, conversion.TargetType], into);
-                    break;
-
-                case CastExpression { Operator: { } declared } cast:
-                    Operator(declared, [cast.Operand.Type, cast.TargetType], into);
-                    break;
-
-                case ForEachStatement loop:
-                    Enumeration(loop, into);
-                    break;
-            }
-        }
-    }
-
-    private static bool Reads(Expression access, HashSet<Expression> written, HashSet<Expression> alsoRead)
-    {
-        return !written.Contains(access) || alsoRead.Contains(access);
-    }
-
-    private void Write(Expression target, IMistType value, StorageEffect into)
-    {
-        switch(target)
-        {
-            case FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { Member: FieldResult }:
-                Direct(target.Type, into);
-                break;
-
-            case MemberAccessExpression { Member: PropertyResult property } access:
-                Accessor(property.Property, StorageAccess.Write, ReceiverConstructed(access), property.BaseConstructions, [value], into);
-                break;
-
-            case PropertyReferenceExpression reference:
-                Accessor(reference.Property, StorageAccess.Write, receiver: null, reference.BaseConstructions, [value], into);
-                break;
-
-            case IndexExpression { Indexer: { } indexer } index:
-                Member(indexer, StorageAccess.Write, index.Receiver.Type, [.. index.Arguments.Select(argument => argument.Type), value], into);
-                break;
-
-            case IndexExpression element:
-                Direct(element.Type, into);
-                break;
-
-            case ExtensionPropertyAccessExpression extension:
-                ExtensionAccessor(extension.Property, StorageAccess.Write, extension.Receiver.Type, [value], into);
-                break;
-
-            case SpreadExpression spread:
-                Write(spread.Operand, value, into);
-                break;
+            collection.Visit(node);
         }
     }
 
@@ -161,62 +49,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
         IReadOnlyList<IMistType> foreignArguments,
         StorageEffect into)
     {
-        if(property.DeclaringType is null)
-        {
-            Foreign(foreignArguments, into);
-            return;
-        }
-
-        into.Edges.Add(new StorageEdge(property, side, TypeSubstitution.ForPath(receiver, path, interner)));
-    }
-
-    private void Member(Indexer indexer, StorageAccess side, IMistType receiverType, IReadOnlyList<IMistType> foreignArguments, StorageEffect into)
-    {
-        if(indexer.DeclaringType is not { } declaring || Ancestry.SubstitutionTo(receiverType, declaring, interner) is not { } substitution)
-        {
-            Foreign(foreignArguments, into);
-            return;
-        }
-
-        into.Edges.Add(new StorageEdge(indexer, side, substitution));
-    }
-
-    private void ExtensionAccessor(Property property, StorageAccess side, IMistType receiverType, IReadOnlyList<IMistType> foreignArguments, StorageEffect into)
-    {
-        if(extensionProperties is null)
-        {
-            extensionProperties = new Dictionary<Property, ExtensionBlock>(ReferenceEqualityComparer.Instance);
-
-            foreach(var declaring in model.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions))
-            {
-                foreach(var declared in declaring.PropertiesList)
-                {
-                    extensionProperties[declared] = declaring;
-                }
-            }
-        }
-
-        if(!extensionProperties.TryGetValue(property, out var block)
-            || BlockClosing(block, receiverType) is not { } closing)
-        {
-            Foreign([receiverType, .. foreignArguments], into);
-            return;
-        }
-
-        into.Edges.Add(new StorageEdge(property, side, closing));
-    }
-
-    private TypeSubstitution? BlockClosing(ExtensionBlock block, IMistType receiverType)
-    {
-        if(block.TypeParametersList.Count == 0)
-        {
-            return TypeSubstitution.Empty;
-        }
-
-        return block.ResolvedReceiverType is { } declared
-            && TypeArgumentInference.Unify(declared, receiverType, block.TypeParametersList, interner.Emitted) is { } arguments
-                ? TypeSubstitution.ForParameters(block.TypeParametersList, arguments)
-                : null;
+        accesses.Accessor(property, side == StorageAccess.Write, receiver, path, foreignArguments, into);
     }
 
     private void Call(InvocationExpression invocation, MistType? owner, StorageEffect into)
@@ -431,31 +264,44 @@ internal sealed class StorageEffects(ProgramModelClass model)
 
     private IMistType? ReceiverTypeOf(Expression callee)
     {
-        if(callee is not MemberAccessExpression access)
-        {
-            return null;
-        }
-
-        var type = access.Receiver is TypeReferenceExpression reference ? reference.ReferencedType : access.Receiver.Type;
-
-        return access.IsConditional ? OptionalLifting.NonVoidPortion(type, interner) : type;
+        return accesses.ReceiverType(callee);
     }
 
-    private ConstructedType? ReceiverConstructed(MemberAccessExpression access)
+    private static void Direct(IMistType type, IStorageEffect into)
     {
-        return ReceiverTypeOf(access) is { } type ? Ancestry.Unwrap(type) as ConstructedType : null;
-    }
-
-    private static void Direct(IMistType type, StorageEffect into)
-    {
-        TypeParameterOccurrences.Collect(type, into.Direct);
+        into.Mention(type);
     }
 
     private static void Foreign(IReadOnlyList<IMistType> argumentTypes, StorageEffect into)
     {
-        foreach(var type in argumentTypes)
+        StorageAccesses.Foreign(argumentTypes, into);
+    }
+
+    private sealed class Routines(StorageEffects effects, MistType? owner, StorageEffect into) : IStorageRoutines
+    {
+        public void Call(IFailureValue invocation)
         {
-            Direct(type, into);
+            effects.Call((InvocationExpression)invocation, owner, into);
+        }
+
+        public void Construction(IFailureValue creation)
+        {
+            effects.Construction((NewExpression)creation, into);
+        }
+
+        public void DefaultOf(IMistType defaulted)
+        {
+            effects.DefaultOf(defaulted, into);
+        }
+
+        public void Operator(IMethod applied, IReadOnlyList<IMistType> operands)
+        {
+            effects.Operator((Method)applied, operands, into);
+        }
+
+        public void Enumeration(object loop)
+        {
+            effects.Enumeration((ForEachStatement)loop, into);
         }
     }
 }

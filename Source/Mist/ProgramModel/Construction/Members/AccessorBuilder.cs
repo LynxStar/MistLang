@@ -1,7 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -22,141 +21,95 @@ internal sealed class AccessorBuilder
         AccessorPromiseNode? promise, ModifierNode? modifier, AccessorSite site, Storm.Runtime.SyntaxNode locationNode,
         bool isAuto, BlockNode? body, ExpressionNode? expression)
     {
-        return new PropertyAccessor
-        {
-            IsAuto = isAuto,
-            Accessibility = Narrowed(modifier, site, locationNode, ProgramModelDiagnostics.GetterModifierNotNarrower),
-            OwnModifiers = OwnModifiers(promise, site, locationNode),
-            Body = body is not null ? new Block(body) : null,
-            ExpressionBody = expression is not null ? new UnresolvedExpression(expression) : null,
-        };
+        return Build(promise, modifier, site, locationNode, isAuto, isSetter: false, isInit: false, body, expression);
     }
 
     public PropertyAccessor BuildSetter(
         AccessorPromiseNode? promise, ModifierNode? modifier, AccessorSite site, Storm.Runtime.SyntaxNode locationNode,
         bool isAuto, bool isInit, BlockNode? body, ExpressionNode? expression)
     {
-        return new PropertyAccessor
-        {
-            IsAuto = isAuto,
-            IsInit = isInit,
-            Accessibility = site is { IsQualified: true, IsAbstract: false } && modifier is PrivateModifierModifierNode
-                ? Accessibility.Private
-                : Narrowed(modifier, site, locationNode, ProgramModelDiagnostics.SetterModifierNotNarrower),
-            OwnModifiers = OwnModifiers(promise, site, locationNode),
-            Body = body is not null ? new Block(body) : null,
-            ExpressionBody = expression is not null ? new UnresolvedExpression(expression) : null,
-        };
+        return Build(promise, modifier, site, locationNode, isAuto, isSetter: true, isInit, body, expression);
     }
 
     public PropertyAccessor? BuildInitAccessor(
         AccessorPromiseNode? promise, ModifierNode? modifier, AccessorSite site, Storm.Runtime.SyntaxNode locationNode,
         bool isAuto, BlockNode? body, ExpressionNode? expression)
     {
-        if(site.IsAbstract)
+        var recovery = AccessorAccess.Init(site.IsAbstract, site.Owner.IsStatic);
+        if(recovery == InitRecovery.DropAbstract)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AbstractPropertyInitAccessor, locationNode, null, new NameValue(site.MemberName));
             return null;
         }
 
-        var isStatic = site.Owner.IsStatic;
-
-        if(isStatic)
+        if(recovery == InitRecovery.StaticSetter)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.StaticPropertyInitAccessor, locationNode, null, new NameValue(site.MemberName));
         }
 
-        // Built as a plain setter once refused, rather than dropped as the abstract case is, so a write to it is
-        // not refused again: the mistake is the declaration's, and it has been reported there.
-        return BuildSetter(promise, modifier, site with { IsAbstract = false }, locationNode, isAuto, isInit: !isStatic, body, expression);
+        return BuildSetter(promise, modifier, site, locationNode, isAuto, recovery == InitRecovery.Keep, body, expression);
     }
 
-    /// <summary>
-    /// The promise an accessor states for itself replaces its declaration's, and combines with its
-    /// TYPE's as a member's own would (purity spec Req 1.5 and 15.5): a pure type refuses a local
-    /// accessor, a local type yields to a pure one, and a readonly type keeps every accessor readonly.
-    /// </summary>
-    private MemberModifiers? OwnModifiers(AccessorPromiseNode? promise, AccessorSite site, Storm.Runtime.SyntaxNode locationNode)
+    private PropertyAccessor Build(
+        AccessorPromiseNode? promise, ModifierNode? modifier, AccessorSite site, Storm.Runtime.SyntaxNode locationNode,
+        bool isAuto, bool isSetter, bool isInit, BlockNode? body, ExpressionNode? expression)
     {
-        if(promise is null)
+        var owner = site.Owner.Accessibility;
+        var access = AccessorAccess.Decide(modifier, owner, Declarations.IsAtLeast(owner, AccessorAccess.Written(modifier)),
+            isSetter, site.IsAbstract, site.IsExtension, site.IsQualified);
+        Report(access.Refusal, site, locationNode);
+
+        var type = site.DeclaringType;
+        var plan = new AccessorPromisePlan(promise, site.Owner.IsStatic, type?.Modifiers.IsPure ?? false,
+            type?.Modifiers.IsLocal ?? false, type?.IsReadonly ?? false);
+        if(plan.PureAndLocal)
         {
-            return null;
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PureAndLocal, locationNode, null);
         }
 
-        var pure = promise is PureAccessorPromiseAccessorPromiseNode;
-        var local = promise is LocalAccessorPromiseAccessorPromiseNode or LocalReadonlyAccessorPromiseAccessorPromiseNode;
-        var isReadonly = promise is LocalReadonlyAccessorPromiseAccessorPromiseNode;
-
-        if(site.DeclaringType is { } type)
-        {
-            if(type.Modifiers.IsPure)
-            {
-                if(local)
-                {
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PureAndLocal, locationNode, null);
-                }
-
-                pure = true;
-            }
-
-            isReadonly |= type.IsReadonly;
-            local |= type.Modifiers.IsLocal && !pure && !site.Owner.IsStatic;
-        }
-
-        if(local && site.Owner.IsStatic)
+        if(plan.LocalRequiresInstance)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LocalRequiresInstance, locationNode, null);
         }
 
-        return site.Owner with { IsPure = pure, IsReadonly = isReadonly || pure, IsLocal = local };
+        return new PropertyAccessor
+        {
+            IsAuto = isAuto,
+            IsInit = isInit,
+            Accessibility = access.Access,
+            OwnModifiers = plan.ReplacesOwner ? WithPromise(site.Owner, plan) : null,
+            Body = body is not null ? new Block(body) : null,
+            ExpressionBody = expression is not null ? new UnresolvedExpression(expression) : null,
+        };
     }
 
-    private Accessibility Narrowed(ModifierNode? modifier, AccessorSite site, Storm.Runtime.SyntaxNode locationNode, MistDiagnostic notNarrower)
+    private static MemberModifiers WithPromise(MemberModifiers owner, AccessorPromisePlan plan)
     {
-        if(modifier is null || RefusesPromise(modifier, locationNode))
-        {
-            return Accessibility.Public;
-        }
-
-        if(site.IsAbstract)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AbstractAccessorCannotHaveModifier, locationNode, null, new NameValue(site.MemberName));
-            return Accessibility.Public;
-        }
-
-        Accessibility? written = modifier switch
-        {
-            PrivateModifierModifierNode => Accessibility.Private,
-            ProtectedModifierModifierNode => Accessibility.Protected,
-            InternalModifierModifierNode => Accessibility.Internal,
-            _ => null,
-        };
-
-        if(!site.IsExtension && written is { } access && access != site.Owner.Accessibility && Declarations.IsAtLeast(site.Owner.Accessibility, access))
-        {
-            return access;
-        }
-
-        context.Diagnostics.ReportAtNodeTyped(notNarrower, locationNode, null, new NameValue(site.MemberName));
-        return Accessibility.Public;
+        return owner with { IsPure = plan.IsPure, IsReadonly = plan.IsReadonly, IsLocal = plan.IsLocal };
     }
 
-    private bool RefusesPromise(ModifierNode modifier, Storm.Runtime.SyntaxNode locationNode)
+    private void Report(AccessorRefusal refusal, AccessorSite site, Storm.Runtime.SyntaxNode locationNode)
     {
-        var written = modifier switch
+        switch(refusal)
         {
-            PureModifierModifierNode => "pure",
-            LocalModifierModifierNode => "local",
-            _ => null,
-        };
-
-        if(written is null)
-        {
-            return false;
+            case AccessorRefusal.None:
+                return;
+            case AccessorRefusal.MisplacedPure:
+            case AccessorRefusal.MisplacedLocal:
+                var written = refusal == AccessorRefusal.MisplacedPure ? "pure" : "local";
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PurityModifierPlacement, locationNode, null,
+                    new EnumValue(written), new TextValue("an accessor"), new TextValue(string.Empty));
+                return;
+            case AccessorRefusal.AbstractModifier:
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AbstractAccessorCannotHaveModifier, locationNode, null, new NameValue(site.MemberName));
+                return;
+            case AccessorRefusal.GetterNotNarrower:
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.GetterModifierNotNarrower, locationNode, null, new NameValue(site.MemberName));
+                return;
+            case AccessorRefusal.SetterNotNarrower:
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SetterModifierNotNarrower, locationNode, null, new NameValue(site.MemberName));
+                return;
         }
-
-        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PurityModifierPlacement, locationNode, null, new EnumValue(written), new TextValue("an accessor"), new TextValue(string.Empty));
-        return true;
     }
 }
 

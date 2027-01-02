@@ -32,7 +32,7 @@ public sealed class ParenthesizedValueTests
     [Trait("Tier", "1")]
     public void OrIsOutsideThePendingOperatorStack()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => OperatorBinder.Precedence(BinaryOperatorKind.BitwiseOr));
+        _ = Assert.Throws<ArgumentOutOfRangeException>(() => OperatorBinder.Precedence(BinaryOperatorKind.BitwiseOr));
     }
 
     [Theory]

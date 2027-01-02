@@ -127,7 +127,7 @@ internal static class ValueRecovery
             return false;
         }
 
-        for(var i = 0; i < target.SingleTypeRefs.Length; i = i + 1)
+        for(var i = 0; i < target.SingleTypeRefs.Length; i++)
         {
             if(!Resolved(target.SingleTypeRefs[i], parts))
             {
@@ -160,7 +160,7 @@ internal static class ValueRecovery
             return false;
         }
 
-        for(var i = 0; i < target.SingleTypeRefs.Length; i = i + 1)
+        for(var i = 0; i < target.SingleTypeRefs.Length; i++)
         {
             if(!Candidate(target.SingleTypeRefs[i]))
             {
@@ -176,17 +176,17 @@ internal static class ValueRecovery
         if(part is NamedSingleTypeRefSingleTypeRefNode named)
         {
             return named.Pure is null && named.Optional is null && named.TypeArgs is null
-                && !(named.ArrayRank is UnsizedArrayRankArrayRankSuffixNode);
+                && named.ArrayRank is not UnsizedArrayRankArrayRankSuffixNode;
         }
 
         if(part is ParenthesizedTypeRefSingleTypeRefNode nested)
         {
-            return nested.Optional is null && !(nested.ArrayRank is UnsizedArrayRankArrayRankSuffixNode)
+            return nested.Optional is null && nested.ArrayRank is not UnsizedArrayRankArrayRankSuffixNode
                 && CanBeValue(nested.Inner);
         }
 
         if(part is NestedGenericSingleTypeRefSingleTypeRefNode generic && generic.Optional is null
-            && !(generic.ArrayRank is UnsizedArrayRankArrayRankSuffixNode))
+            && generic.ArrayRank is not UnsizedArrayRankArrayRankSuffixNode)
         {
             var arguments = generic.TypeArgs;
             var next = generic.Continuation;
@@ -206,7 +206,7 @@ internal static class ValueRecovery
     {
         var first = Value(target.First, syntax);
         var rest = new List<UnaryNode>(target.SingleTypeRefs.Length);
-        for(var i = 0; i < target.SingleTypeRefs.Length; i = i + 1)
+        for(var i = 0; i < target.SingleTypeRefs.Length; i++)
         {
             rest.Add(Value(target.SingleTypeRefs[i], syntax));
         }

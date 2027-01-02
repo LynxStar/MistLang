@@ -33,17 +33,17 @@ internal static class BinaryReduction
             return 2;
         }
 
-        if(kind == BinaryOperatorKind.LeftShift || kind == BinaryOperatorKind.RightShift)
+        if(kind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift)
         {
             return 3;
         }
 
-        if(kind == BinaryOperatorKind.Add || kind == BinaryOperatorKind.Subtract)
+        if(kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract)
         {
             return 4;
         }
 
-        if(kind == BinaryOperatorKind.Multiply || kind == BinaryOperatorKind.Divide || kind == BinaryOperatorKind.Modulo)
+        if(kind is BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo)
         {
             return 5;
         }
@@ -64,7 +64,7 @@ internal static class BinaryReduction
     public static IFailureValue Or(BitwiseOrNode node, IBinarySteps steps)
     {
         var left = Xor(node.Left, steps);
-        for(var i = 0; i < node.BitwiseXors.Length; i = i + 1)
+        for(var i = 0; i < node.BitwiseXors.Length; i++)
         {
             left = steps.Binary(node, left, BinaryOperatorKind.BitwiseOr, Xor(node.BitwiseXors[i], steps));
         }
@@ -75,7 +75,7 @@ internal static class BinaryReduction
     public static IFailureValue Xor(BitwiseXorNode node, IBinarySteps steps)
     {
         var current = And(node.Left, steps);
-        for(var i = 0; i < node.BitwiseAnds.Length; i = i + 1)
+        for(var i = 0; i < node.BitwiseAnds.Length; i++)
         {
             Pending(node, current, BinaryOperatorKind.ExclusiveOr, steps);
             current = And(node.BitwiseAnds[i], steps);
@@ -108,7 +108,7 @@ internal static class BinaryReduction
     private static IFailureValue And(BitwiseAndNode node, IBinarySteps steps)
     {
         var current = Shift(node.Left, steps);
-        for(var i = 0; i < node.Shifts.Length; i = i + 1)
+        for(var i = 0; i < node.Shifts.Length; i++)
         {
             Pending(node, current, BinaryOperatorKind.BitwiseAnd, steps);
             current = Shift(node.Shifts[i], steps);
@@ -120,7 +120,7 @@ internal static class BinaryReduction
     private static IFailureValue Shift(ShiftNode node, IBinarySteps steps)
     {
         var current = Sum(node.Left, steps);
-        for(var i = 0; i < node.Group0.Length; i = i + 1)
+        for(var i = 0; i < node.Group0.Length; i++)
         {
             var group = node.Group0[i];
             if(group.Operator is LeftShiftShiftOperatorNode left)
@@ -155,7 +155,7 @@ internal static class BinaryReduction
     private static IFailureValue Sum(AdditiveNode node, IBinarySteps steps)
     {
         var current = Product(node.Left, steps);
-        for(var i = 0; i < node.Group0.Length; i = i + 1)
+        for(var i = 0; i < node.Group0.Length; i++)
         {
             var group = node.Group0[i];
             Pending(node, current, steps.Arithmetic(group.Operator), steps);
@@ -168,7 +168,7 @@ internal static class BinaryReduction
     private static IFailureValue Product(MultiplicativeNode node, IBinarySteps steps)
     {
         var current = Range(node.Left, steps);
-        for(var i = 0; i < node.Group0.Length; i = i + 1)
+        for(var i = 0; i < node.Group0.Length; i++)
         {
             var group = node.Group0[i];
             Pending(node, current, steps.Arithmetic(group.Operator), steps);

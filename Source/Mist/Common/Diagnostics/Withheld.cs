@@ -6,6 +6,7 @@ namespace Mist.Common.Diagnostics;
 /// similar occurrences remain distinct.
 public sealed class Withheld
 {
+    private readonly WithheldDecision decision = new();
     private readonly DiagnosticBag parent;
     private readonly DiagnosticOwnership? ownership;
 
@@ -18,31 +19,27 @@ public sealed class Withheld
 
     public ImmutableArray<Diagnostic> Occurrences { get; }
 
-    public bool Decided { get; private set; }
+    public bool Decided => decision.Decided;
 
     public void Commit()
     {
-        if(Decided)
+        if(!decision.TryCommit(parent.Ownership, ownership, Append))
         {
             throw new InvalidOperationException("The withheld occurrences were already committed or discarded.");
         }
+    }
 
-        if(ownership is not null)
-        {
-            parent.Absorb(ownership);
-        }
-
+    private void Append()
+    {
         foreach(var occurrence in Occurrences)
         {
             parent.Add(occurrence);
         }
-
-        Decided = true;
     }
 
     public void Discard()
     {
-        Decided = true;
+        decision.Discard();
     }
 
     public void Replay(Diagnostic earlier)

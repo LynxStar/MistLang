@@ -132,9 +132,8 @@ internal static class MethodGroupConversion
             var closing = receiver
                 .Extend(TypeSubstitution.ForMethod(reference.Method, reference.TypeArguments));
 
-            if(SlotInference.RefuseUncarriedReceiver(reference.Method.ClosedBlock, reference.Method.BlockClosing,
-                    !reference.Method.Modifiers.IsStatic && reference.Receiver is not null and not TypeReferenceExpression, group.Node, context)
-                || SlotInference.RefuseUncarriedMethod(reference.Method, closing, readsArguments: true, group.Node, context))
+            if(SlotInference.RefuseUncarried(new SlotUse(reference.Method, closing, reference.Receiver, context.ProgramModel.TypeInterner),
+                    readsArguments: true, group.Node, context))
             {
                 return new ErrorExpression(group.Node, [group]);
             }

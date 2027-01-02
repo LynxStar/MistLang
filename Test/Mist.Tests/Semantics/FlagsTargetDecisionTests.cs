@@ -29,6 +29,8 @@ public sealed class FlagsTargetDecisionTests
     [InlineData("union with an array of the enum", false)]
     [InlineData("union with an array of another type", false)]
     [InlineData("union with unknown", false)]
+    [InlineData("union with an implicit array conversion", false)]
+    [InlineData("union with an explicit array conversion", true)]
     [InlineData("the enum", true)]
     [InlineData("refinement", true)]
     [InlineData("refinement of a refinement", true)]
@@ -43,6 +45,33 @@ public sealed class FlagsTargetDecisionTests
     public void TheExpectedTypeDecidesWhatALiteralIs(string expected, bool combines)
     {
         Assert.Same(combines ? access : null, FlagsTarget.Of(Expected(expected), Array, model.Interner));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void OnlyAnAnswerDisplacesTheOriginalChoice(bool selected, bool ambiguous, bool replaces)
+    {
+        Assert.Equal(replaces, FlagTrials.KeepSecond(selected, ambiguous));
+    }
+
+    [Theory]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, false, true, true)]
+    public void OnlyASuccessfulCombinableArrayIsTriedBeforeReopeningAnIndex(bool combines, bool failed, bool answers, bool probes)
+    {
+        var calls = 0;
+        var action = FlagTrials.Index(combines, failed, () =>
+        {
+            calls++;
+            return answers;
+        }, false);
+
+        Assert.Equal(probes ? 1 : 0, calls);
+        Assert.Equal(!combines || (probes && answers) ? FlagTrial.Keep : FlagTrial.Reopen, action);
     }
 
     private IMistType? Expected(string name)
@@ -60,6 +89,8 @@ public sealed class FlagsTargetDecisionTests
             "union with an array of the enum" => Union(access, Array(access)),
             "union with an array of another type" => Union(access, Array(integer)),
             "union with unknown" => Union(access, UnknownType.Instance),
+            "union with an implicit array conversion" => Union(access, Accepting(integer)),
+            "union with an explicit array conversion" => Union(access, Accepting(integer, isImplicit: false)),
             "the enum" => access,
             "refinement" => HandBuiltModel.Refined(access, "Readable"),
             "refinement of a refinement" => HandBuiltModel.Refined(HandBuiltModel.Refined(access, "Readable"), "Writable"),
@@ -74,10 +105,10 @@ public sealed class FlagsTargetDecisionTests
         };
     }
 
-    private ClassType Accepting(IMistType element)
+    private ClassType Accepting(IMistType element, bool isImplicit = true)
     {
         var bag = HandBuiltModel.Class("Bag");
-        _ = HandBuiltModel.Conversion(bag, Array(element), bag);
+        _ = HandBuiltModel.Conversion(bag, Array(element), bag, isImplicit);
         return bag;
     }
 

@@ -419,6 +419,11 @@ internal sealed record Representation(
             return new CsNamed(supplied.NamespaceName, supplied.Name);
         }
 
+        if(SuppliedTypes.Nested(type, represent) is { } nested)
+        {
+            return nested;
+        }
+
         if(ClrSpelling.MetadataName(type) is { } metadata && !metadata.Contains('`'))
         {
             var separator = metadata.LastIndexOf('.');

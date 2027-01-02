@@ -1,0 +1,29 @@
+using System;
+using System.Text;
+using Mist.Generated;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public static class QualifiedNameHelper
+{
+    public static string Build(QualifiedIdentifierNode qualifiedId)
+    {
+        var head = qualifiedId.IDENTIFIER.Lexeme;
+        if (qualifiedId.IDENTIFIERs.IsDefaultOrEmpty)
+        {
+            return head;
+        }
+
+        var result = new StringBuilder(head);
+        foreach (var token in qualifiedId.IDENTIFIERs)
+        {
+            if (!string.IsNullOrEmpty(token.Lexeme))
+            {
+                result.Append('.');
+                result.Append(token.Lexeme);
+            }
+        }
+
+        return result.ToString() ?? "";
+    }
+}

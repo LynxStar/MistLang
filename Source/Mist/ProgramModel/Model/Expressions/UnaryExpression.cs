@@ -25,11 +25,3 @@ internal sealed class UnaryExpression(
 
     public override IMistType Type { get; } = type;
 }
-
-internal enum UnaryOperatorKind
-{
-    Negate,
-    LogicalNot,
-    FromEnd,
-    BitwiseNot,
-}

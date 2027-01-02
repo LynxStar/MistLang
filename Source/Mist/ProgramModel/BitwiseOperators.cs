@@ -8,25 +8,17 @@ internal static class BitwiseOperators
 {
     public static bool IsBinary(BinaryOperatorKind kind)
     {
-        return kind is BinaryOperatorKind.BitwiseAnd or BinaryOperatorKind.BitwiseOr or BinaryOperatorKind.ExclusiveOr
-            or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift;
+        return OperatorForms.IsBitwise(kind);
     }
 
     public static bool IsShift(BinaryOperatorKind kind)
     {
-        return kind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift;
+        return OperatorForms.IsShift(kind);
     }
 
     public static int Width(IMistType type)
     {
-        return OperatorAdmissibility.Underlying(type).FullyQualifiedName switch
-        {
-            "Standard.SByte" or "Standard.Byte" => 8,
-            "Standard.Int16" or "Standard.UInt16" or "Standard.Char" => 16,
-            "Standard.Int32" or "Standard.UInt32" => 32,
-            "Standard.Int64" or "Standard.UInt64" => 64,
-            _ => 0,
-        };
+        return NumericOperands.Width(OperatorAdmissibility.Underlying(type));
     }
 
     public static Int128? Fold(IMistType type, BinaryOperatorKind kind, Int128 left, Int128 right)

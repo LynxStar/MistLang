@@ -14,14 +14,14 @@ internal static class ArrayArguments
 {
     internal static bool AwaitsElementType(ExpressionNode expression)
     {
-        return Written(expression) is { } literal && literal.GetElements().Any(element => ArgumentBinder.NeedsTarget(element)
-            || (element is LambdaFormExpressionNode { Lambda: { } lambda } && LambdaBinder.NeedsParameterTypes(lambda))
-            || AwaitsElementType(element));
+        return ArrayLiteralTrials.AwaitsElementType(expression, ArrayLiteralSyntax.Instance);
     }
 
     internal static Expression? Bind(ExpressionNode expression, BindingContext ctx, BuilderContext context)
     {
-        return Written(expression) is { } literal ? LiteralBinder.BindArrayLiteral(literal, ctx, context, mayLackType: true) : null;
+        return ArrayLiteralTrials.Written(expression, ArrayLiteralSyntax.Instance) is { } literal
+            ? LiteralBinder.BindArrayLiteral(literal, ctx, context, mayLackType: true)
+            : null;
     }
 
     internal static (IReadOnlyList<Expression> Arguments, OverloadChoice<T> Choice) Choose<T>(
@@ -37,82 +37,62 @@ internal static class ArrayArguments
         Func<IReadOnlyList<Expression>, bool, OverloadChoice<T>> select)
         where T : class, IOverload
     {
-        (arguments, var choice) = FlagsBinder.Choose(arguments, written, ctx, context, tried => select(tried, false));
+        (arguments, var first) = FlagsBinder.Choose(arguments, written, ctx, context, tried => select(tried, false));
 
-        if(IsUnanswered(choice) && arguments.Any(IsNonEmpty) && !arguments.Any(PriorFailure.Of))
+        var facts = new ArrayLiteralFacts(context.ProgramModel.TypeInterner);
+        var call = (Call<T>)ArrayLiteralTrials.Choose(new Call<T>(arguments, first, ctx, select), facts);
+        return call.Selected ? (arguments, call.Choice) : ([.. arguments.Select(recovered)], call.Choice);
+
+        Expression recovered(Expression argument, int index)
         {
-            var again = ctx.Flags.Withhold(() => select(arguments, true)).Result;
-            choice = IsUnanswered(again) ? choice : again;
+            return ArrayLiteralTrials.Recovery(call, index, facts) switch
+            {
+                ArrayLiteralRecovery.Type => (Expression)ArrayLiteralTargeting.Typed(argument, facts, new ArrayLiteralBuilder(ctx.Scope, context)),
+                ArrayLiteralRecovery.Bind => ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, null, ctx, context),
+                _ => argument,
+            };
         }
-
-        return choice.Selected is null ? ([.. arguments.Select(argument => Refused(argument, choice, ctx, context))], choice) : (arguments, choice);
     }
 
     internal static Expression Settle(
         ArrayLiteralExpression literal, IMistType? target, BindingContext ctx, BuilderContext context)
     {
-        var interner = context.ProgramModel.TypeInterner;
-
-        if(target is not null)
-        {
-            if(!ArrayLiteralConversion.IsNeeded(literal, target, interner))
-            {
-                return literal;
-            }
-
-            if(ArrayLiteralConversion.Fits(literal, target, interner))
-            {
-                return ArrayLiteralConversion.At(literal, target, interner, (ctx.Scope, context));
-            }
-        }
-
-        return Typed(literal, context);
+        return (Expression)ArrayLiteralTargeting.Settle(
+            literal, target, new ArrayLiteralFacts(context.ProgramModel.TypeInterner), new ArrayLiteralBuilder(ctx.Scope, context));
     }
 
     internal static bool IsUnanswered<T>(OverloadChoice<T> choice)
         where T : class, IOverload
     {
-        return choice.Selected is null && choice.Ambiguous.Count == 0;
+        return ArrayLiteralTrials.IsUnanswered(choice.Selected is not null, choice.Ambiguous.Count > 0);
     }
 
     internal static bool IsNonEmpty(Expression argument)
     {
-        return argument is ArrayLiteralExpression { Elements.Count: > 0 };
+        return ArrayLiteralTrials.IsNonEmpty(ArrayLiteralFacts.ElementsOf(argument));
     }
 
-    private static Expression Refused<T>(Expression argument, OverloadChoice<T> choice, BindingContext ctx, BuilderContext context)
+    private sealed class Call<T>(
+        IReadOnlyList<Expression> arguments, OverloadChoice<T> choice, BindingContext ctx,
+        Func<IReadOnlyList<Expression>, bool, OverloadChoice<T>> select) : IArrayLiteralCall
         where T : class, IOverload
     {
-        return argument switch
-        {
-            ArrayLiteralExpression literal => Typed(literal, context),
-            UnboundContextualExpression deferred when IsUnanswered(choice) && AwaitsElementType(deferred.Syntax) =>
-                ContextualExpressionTrials.BindAgainst(deferred, null, ctx, context),
-            _ => argument,
-        };
-    }
+        public OverloadChoice<T> Choice => choice;
 
-    private static Expression Typed(ArrayLiteralExpression literal, BuilderContext context)
-    {
-        if(!literal.HasNoCommonType)
+        public bool Selected => choice.Selected is not null;
+
+        public bool Ambiguous => choice.Ambiguous.Count > 0;
+
+        public IReadOnlyList<IFailureValue> Arguments => arguments;
+
+        public bool AwaitsElements(int argument)
         {
-            return literal;
+            return arguments[argument] is UnboundContextualExpression deferred && AwaitsElementType(deferred.Syntax);
         }
 
-        var elements = literal.Elements.Select(element => element is ArrayLiteralExpression nested ? Typed(nested, context) : element).ToList();
-
-        if(!elements.Exists(PriorFailure.Of))
+        public IArrayLiteralCall Retyped()
         {
-            LiteralBinder.ReportNoCommonType(elements, literal.Node, context);
+            return new Call<T>(arguments, ctx.Flags.Withhold(() => select(arguments, true)).Result, ctx, select);
         }
-
-        return new ErrorExpression(literal.Node, elements);
-    }
-
-    private static ArrayLiteralExpressionPrimaryNode? Written(ExpressionNode expression)
-    {
-        return ArgumentBinder.PrimaryOf(ArgumentBinder.Unparenthesized(expression)) as ArrayLiteralExpressionPrimaryNode is { Elements: not null } literal
-            ? literal
-            : null;
     }
 }

@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -9,301 +11,384 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
-/// <summary>
-/// <c>a[x]</c> yields an element or a sub-sequence depending on what <c>x</c> IS, so the receiver alone
-/// cannot type it. An element access into a receiver that declares indexers selects one by the index, as
-/// a call selects a method by its arguments, and is refused as a call is when none or several could take
-/// it. A range uses the same selection, with an indexer supplied by CLR projection when the
-/// receiver supports C#'s implicit range protocol. An enum inside the index is read as its underlying
-/// value only where the whole access fails without that.
-/// </summary>
-internal static class IndexBinder
+internal sealed class IndexBinder(IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context) : IIndexSuffixSteps
 {
     internal static Expression Bind(
         IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
     {
-        if(node.More.IsDefaultOrEmpty && FlagsBinder.Indexed(receiver, context) is { } flags)
-        {
-            return FlagsBinder.BindRead(node, receiver, flags, ctx, context);
-        }
-
-        if(ctx.Enums.IsWithheld)
-        {
-            return BindElement(node, receiver, ctx, context);
-        }
-
-        var first = ctx.Attempt(context, (child, builder) => child.Enums.Withhold(() => BindElement(node, receiver, child, builder)), replayIndexes: true);
-        var (bound, wantsEnums) = first.Bound;
-        return wantsEnums && (bound is ErrorExpression || PriorFailure.Of(bound) || first.Failed)
-            ? BindElement(node, receiver, ctx, context)
-            : first.Apply().Result;
+        return (Expression)IndexSuffixBinding.Bind(node, new IndexBinder(node, receiver, ctx, context));
     }
 
-    private static Expression BindElement(
-        IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
+    private BindingAttempt<(IFailureValue Result, bool Wanted)> first = null!;
+    private IReadOnlyList<Indexer> candidates = [];
+    private IReadOnlyList<Indexer> reachable = [];
+    private IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths;
+    private IndexTarget.Tried? tried;
+    private ArgumentListNode? written;
+    private IReadOnlyList<Expression> arguments = [];
+    private IReadOnlyList<EmptySpread> empty = [];
+    private OverloadChoice<Indexer> choice = null!;
+    private Diagnostic? pending;
+    private ConstructedType? owned;
+    private IReadOnlyList<SlotCapture> slots = [];
+    private IReadOnlyList<SlotCapture> captures = [];
+    private OverloadChoice<Indexer> through = null!;
+    private CountedSlice? slice;
+    private CountedIndexer? fromEnd;
+
+    private TypeInterner Interner => context.ProgramModel.TypeInterner;
+    private Indexer Selected => choice.Selected!;
+    private Expression Index => arguments[0];
+
+    public IFailureValue Receiver => receiver;
+    public IMistType Error => ErrorType.Instance;
+    public IEnumType? Flags => FlagsBinder.Indexed(receiver, context);
+    public bool Withheld => ctx.Enums.IsWithheld;
+    public bool Wanted => first.Bound.Wanted;
+    public bool TrialError => first.Bound.Result is ErrorExpression;
+    public bool TrialReported => PriorFailure.Of((Expression)first.Bound.Result);
+    public bool TrialFailed => first.Failed;
+
+    public IFailureValue ReadFlags(IEnumType flags)
     {
-        var candidates = Indexability.Indexers(receiver.Type);
-        if(!node.More.IsDefaultOrEmpty || candidates.Any(candidate => ValuePack.FlattenedSlot(candidate.ParametersList) is not null))
-        {
-            return BindArguments(node, receiver, candidates, ctx, context);
-        }
-
-        var (index, tried) = IndexTarget.Bind(node.Index, receiver.Type, ctx, context);
-
-        var isRange = Indexability.IsRange(index.Type);
-        var receiverType = AssignmentTargets.ContextualTypeOf(receiver);
-        var elementType = Indexability.ArrayElement(receiverType);
-        var failedSlot = isRange && elementType is not ErrorType
-            ? null
-            : elementType ?? (receiverType as ErrorType);
-        var storageTypeFailed = AssignmentTargets.HasFailedType(receiver)
-            || (elementType is ErrorType && receiver is LocalReferenceExpression { Local.IsFailed: true });
-        var slotFailed = PriorFailure.InTypeSlot(failedSlot, storageTypeFailed);
-        if(slotFailed || PriorFailure.Of(receiver) || PriorFailure.Of(index))
-        {
-            return new ErrorExpression(node, [receiver, index]) { FailedStorageType = slotFailed ? failedSlot : null };
-        }
-
-        if(isRange && Indexability.SliceType(receiver.Type, context) is not ErrorType and var sliced)
-        {
-            return new IndexExpression(node, receiver, index, sliced);
-        }
-
-        var declared = isRange ? Indexability.Indexers(receiver.Type, includeProjectedRange: true) : candidates;
-        var reachable = ReceiverAccess.Reachable(declared, indexer => indexer.Modifiers, receiver.Type, ctx.Scope);
-        var indexers = reachable.Count == 0 ? declared : reachable;
-        var paths = indexers.Count == 0 ? null : Indexability.Paths(receiver.Type, includeProjectedRange: isRange);
-        var choice = indexers.Count == 0 ? null : tried?.Choice
-            ?? ctx.Enums.Choose([index], context, () => Indexability.Select(
-                indexers, receiver.Type, index, context, ctx, paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen);
-
-        if(choice is not null && ArrayArguments.IsUnanswered(choice) && ArrayArguments.IsNonEmpty(index))
-        {
-            choice = Indexability.Select(indexers, receiver.Type, index, context, ctx, paths, retypesArrays: true);
-        }
-
-        var indexerTakesRange = choice is { Ambiguous.Count: > 0 } || Indexability.Takes(choice, index.Type, context);
-        var access = ctx.AccessAt(node);
-        var arrayElement = Indexability.ArrayElement(Indexability.Unwrapped(receiver.Type));
-
-        if(isRange && !indexerTakesRange)
-        {
-            return RefuseSlice(node, receiver, index, context);
-        }
-
-        if(choice is null)
-        {
-            if(arrayElement is { } element)
-            {
-                if(access.HasFlag(StorageAccess.Write) && UnknownViews.HiddenElement(receiver.Type) is { } hiddenElement)
-                {
-                    UnknownViews.Report(hiddenElement, receiver.Type, node, context);
-                    return new ErrorExpression(node, [receiver, index]);
-                }
-
-                return new IndexExpression(node, receiver, index, element);
-            }
-
-            if(!Indexability.RefusesElement(receiver.Type, indexers))
-            {
-                return new IndexExpression(node, receiver, index, ErrorType.Instance);
-            }
-
-            if(FailureDependency.NeedsAnalysis(receiver) || FailureDependency.NeedsAnalysis(index))
-            {
-                var pending = context.Diagnostics.Withhold(() => ReportNotIndexable(receiver.Type, node, context));
-                var diagnostic = pending.Occurrences.Single();
-                pending.Discard();
-                return new ErrorExpression(node, [receiver, index], diagnostic);
-            }
-
-            ReportNotIndexable(receiver.Type, node, context);
-            return new ErrorExpression(node, [receiver, index]);
-        }
-
-        return BindSelected(node, receiver, [index], [], indexers, paths, choice, tried, arrayElement, ctx, context);
+        return FlagsBinder.BindRead(node, receiver, (EnumType)flags, ctx, context);
     }
 
-    private static Expression BindArguments(
-        IndexSuffixPostfixSuffixNode node, Expression receiver, IReadOnlyList<Indexer> declared, BindingContext ctx, BuilderContext context)
+    public void Attempt()
     {
-        var reachable = ReceiverAccess.Reachable(declared, indexer => indexer.Modifiers, receiver.Type, ctx.Scope);
-        var available = reachable.Count == 0 ? declared : reachable;
-        var candidates = available;
-        if(!node.More.IsDefaultOrEmpty)
-        {
-            candidates = [.. available.Where(candidate => ValuePack.FlattenedSlot(candidate.ParametersList) is not null)];
-            if(candidates.Count == 0)
-            {
-                var comma = node.More[0].Comma;
-                context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseIncomplete, node, new Storm.Runtime.SourceSpan(comma.Span.Start, 0),
-                    null, new TextValue($"'{comma.Lexeme}'"), new QuantityValue(comma.Start.Line));
-                return new ErrorExpression(node, [receiver]);
-            }
-        }
+        first = ctx.Attempt(context, (child, builder) => child.Enums.Withhold(() =>
+            IndexSuffixBinding.Element(node, new IndexBinder(node, receiver, child, builder))), replayIndexes: true);
+    }
 
-        var written = new ArgumentListNode
+    public IFailureValue Apply()
+    {
+        return first.Apply().Result;
+    }
+
+    public void Lookup(bool projected)
+    {
+        candidates = Indexability.Indexers(receiver.Type, projected);
+    }
+
+    public int CandidateCount => candidates.Count;
+
+    public bool Flattened(int ordinal)
+    {
+        return ValuePack.FlattenedSlot(candidates[ordinal].ParametersList) is not null;
+    }
+
+    public int FindReachable()
+    {
+        reachable = ReceiverAccess.Reachable(candidates, indexer => indexer.Modifiers, receiver.Type, ctx.Scope);
+        return reachable.Count;
+    }
+
+    public void UseReachable()
+    {
+        candidates = reachable;
+    }
+
+    public void KeepFlattened()
+    {
+        candidates = [.. candidates.Where(candidate => ValuePack.FlattenedSlot(candidate.ParametersList) is not null)];
+    }
+
+    public void ReportComma(IndexArgumentNode first, int width)
+    {
+        var comma = first.Comma;
+        context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseIncomplete, node, new Storm.Runtime.SourceSpan(comma.Span.Start, width),
+            null, new TextValue($"'{comma.Lexeme}'"), new QuantityValue(comma.Start.Line));
+    }
+
+    public void FindPaths(bool projected)
+    {
+        paths = Indexability.Paths(receiver.Type, projected);
+    }
+
+    public IReadOnlyList<IFailureValue> Arguments => arguments;
+
+    public void BindArguments()
+    {
+        written = new ArgumentListNode
         {
             Argument = new ValueArgumentArgumentNode { Expression = node.Index },
             Arguments = node.More.IsDefaultOrEmpty ? [] : [.. node.More.Select(value => new ValueArgumentArgumentNode { Expression = value.Expression })],
         };
-        var paths = Indexability.Paths(receiver.Type, includeProjectedRange: false);
-        var bound = ArgumentBinder.Bind(written, candidates, ctx, context, Indexability.Unwrapped(receiver.Type) as ConstructedType, paths, sourceReceiver: receiver.Type);
-        if(PriorFailure.Of(receiver) || bound.Arguments.Any(PriorFailure.Of))
-        {
-            return new ErrorExpression(node, [receiver, .. bound.Arguments]);
-        }
-
-        var (arguments, choice) = ArrayArguments.Choose(bound.Arguments, written, ctx, context, (values, retype) =>
-            Indexability.Select(candidates, receiver.Type, values, context, ctx, paths, retype, !ctx.Enums.IsWithheld));
-        return BindSelected(node, receiver, arguments, bound.EmptySpreads, candidates, paths, choice, null, null, ctx, context);
+        var bound = ArgumentBinder.Bind(written, candidates, ctx, context, Unwrapped as ConstructedType, paths, sourceReceiver: receiver.Type);
+        arguments = bound.Arguments;
+        empty = bound.EmptySpreads;
     }
 
-    private static Expression BindSelected(
-        IndexSuffixPostfixSuffixNode node, Expression receiver, IReadOnlyList<Expression> arguments, IReadOnlyList<EmptySpread> empty,
-        IReadOnlyList<Indexer> indexers, IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, OverloadChoice<Indexer> choice,
-        IndexTarget.Tried? tried, IMistType? arrayElement, BindingContext ctx, BuilderContext context)
+    public void ChooseArguments()
     {
-        if(choice.Selected is not { } selected)
+        (arguments, choice) = ArrayArguments.Choose(arguments, written, ctx, context, (values, retype) =>
+            Indexability.Select(candidates, receiver.Type, values, context, ctx, paths, retype, !ctx.Enums.IsWithheld));
+    }
+
+    public IFailureValue BindIndex()
+    {
+        (var index, tried) = IndexTarget.Bind(node.Index, receiver.Type, ctx, context);
+        arguments = [index];
+        return index;
+    }
+
+    public bool Failed(IFailureValue value)
+    {
+        return PriorFailure.Of((Expression)value);
+    }
+
+    public bool IsRange(IMistType type)
+    {
+        return Indexability.IsRange(type);
+    }
+
+    public IMistType ContextualType => AssignmentTargets.ContextualTypeOf(receiver);
+    public bool StorageFailed => AssignmentTargets.HasFailedType(receiver);
+    public bool FailedLocal => receiver is LocalReferenceExpression { Local.IsFailed: true };
+    public IMistType SliceType => Indexability.SliceType(receiver.Type, context);
+    public IMistType Unwrapped => Indexability.Unwrapped(receiver.Type);
+
+    public IMistType? ArrayElement(IMistType type)
+    {
+        return Indexability.ArrayElement(type);
+    }
+
+    public bool FailedSlot(IMistType? slot, bool storageFailed)
+    {
+        return PriorFailure.InTypeSlot(slot, storageFailed);
+    }
+
+    public bool HasTrial => tried is not null;
+
+    public void UseTrial()
+    {
+        choice = tried!.Choice;
+    }
+
+    public void ChooseIndex()
+    {
+        choice = ctx.Enums.Choose(arguments, context, () => Indexability.Select(
+            candidates, receiver.Type, Index, context, ctx, paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen);
+    }
+
+    public bool Unanswered => ArrayArguments.IsUnanswered(choice);
+    public bool NonEmptyArray => ArrayArguments.IsNonEmpty(Index);
+
+    public void RetypeArray()
+    {
+        choice = Indexability.Select(candidates, receiver.Type, Index, context, ctx, paths, retypesArrays: true);
+    }
+
+    public bool Ambiguous => choice.Ambiguous.Count > 0;
+    public bool TakesIndex => Indexability.Takes(choice, Index.Type, context);
+    public bool Writes => ctx.AccessAt(node).HasFlag(StorageAccess.Write);
+    public HiddenMember? HiddenElement => UnknownViews.HiddenElement(receiver.Type);
+    public bool RefusesElement => Indexability.RefusesElement(receiver.Type, candidates);
+
+    public bool NeedsAnalysis(IFailureValue value)
+    {
+        return FailureDependency.NeedsAnalysis((Expression)value);
+    }
+
+    public void NotSliceable(bool defer)
+    {
+        Report(defer, () => ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.ReceiverNotSliceable, node,
+            ProjectedWithholding.Frames(receiver.Type, "Item"), DiagnosticSnapshot.Type(receiver.Type)));
+    }
+
+    public void NotIndexable(bool defer)
+    {
+        Report(defer, () => ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.ReceiverNotIndexable, node,
+            ProjectedWithholding.Frames(receiver.Type, "Item"), DiagnosticSnapshot.Type(receiver.Type)));
+    }
+
+    public void NotCountable(bool defer)
+    {
+        Report(defer, () => context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReceiverNotCountable, node, null, DiagnosticSnapshot.Type(receiver.Type)));
+    }
+
+    private void Report(bool defer, Action report)
+    {
+        if(!defer)
         {
-            return OverloadFailure.Retain(
-                choice, indexers, arguments,
-                $"indexer '{TypeDisplay.Mist(receiver.Type)}.this[]'", node, context.Diagnostics, [receiver, .. arguments],
-                ProjectedWithholding.Frames(receiver.Type, "Item"));
+            report();
+            return;
         }
 
-        if(UnknownViews.IsClosedWithUnknown(receiver.Type) && UnknownViews.Hidden(selected, ctx.AccessAt(node), choice.Substitution, context) is { } hidden)
+        var withheld = context.Diagnostics.Withhold(report);
+        pending = withheld.Occurrences.Single();
+        withheld.Discard();
+    }
+
+    public IFailureValue Deferred(bool receiverOnly)
+    {
+        return new ErrorExpression(node, [receiver, Index], pending, fallbackInputs: receiverOnly ? [receiver] : null);
+    }
+
+    public IFailureValue Failure(IMistType? slot)
+    {
+        return new ErrorExpression(node, [receiver, .. arguments]) { FailedStorageType = slot };
+    }
+
+    public IFailureValue Simple(IMistType type)
+    {
+        return new IndexExpression(node, receiver, arguments, type);
+    }
+
+    public IIndexer? Declaration => choice.Selected;
+
+    public IFailureValue RetainFailure()
+    {
+        return OverloadFailure.Retain(choice, candidates, arguments,
+            $"indexer '{TypeDisplay.Mist(receiver.Type)}.this[]'", node, context.Diagnostics, [receiver, .. arguments],
+            ProjectedWithholding.Frames(receiver.Type, "Item"));
+    }
+
+    public bool HasUnknown => UnknownViews.IsClosedWithUnknown(receiver.Type);
+    public HiddenMember? HiddenIndexer => UnknownViews.Hidden(Selected, ctx.AccessAt(node), choice.Substitution, context);
+
+    public void ReportHidden(HiddenMember hidden)
+    {
+        UnknownViews.Report(hidden, receiver.Type, node, context);
+    }
+
+    public IReadOnlyList<IConstructedType>? ChoicePath => choice.Path;
+    public IReadOnlyList<IConstructedType> LookupPath => paths?.GetValueOrDefault(Selected) ?? Array.Empty<ConstructedType>();
+
+    public void OwnReceiver()
+    {
+        (owned, slots) = ReceiverSlots.Own(receiver, Unwrapped as ConstructedType, Interner);
+    }
+
+    public void OwnPath(IReadOnlyList<IConstructedType> path)
+    {
+        (owned, slots) = ReceiverSlots.Own(receiver, Selected, Interner, (IReadOnlyList<ConstructedType>)path);
+    }
+
+    public bool HasSlots => slots.Count > 0;
+
+    public void ReselectTrial()
+    {
+        through = IndexTarget.Reselect(candidates, owned!, tried!, ctx, context);
+    }
+
+    public void Reselect(bool projected)
+    {
+        through = Indexability.Select(candidates, owned!, arguments, context, binding: null,
+            Indexability.Paths(owned!, projected), retypesArrays: false, readsEnums: true);
+    }
+
+    public IIndexer? Reselected => through.Selected;
+    public IReadOnlyList<IConstructedType>? ReselectedPath => through.Path;
+
+    public void AcceptReselection()
+    {
+        choice = through;
+    }
+
+    public void BindMember()
+    {
+        slice = Indexability.BindSelectedIndexer(Selected, choice.Substitution, node, ctx.Scope, context, recordCount: true);
+    }
+
+    public IMistType ResultType => Indexability.IndexerType(Selected, choice.Substitution, context);
+
+    public IMistType Substitute(IMistType type)
+    {
+        return choice.Substitution.Apply(type, Interner);
+    }
+
+    public void Capture(IMistType result, IReadOnlyList<IMistType> storage)
+    {
+        captures = ReceiverSlots.Used(slots, [result, .. storage]);
+    }
+
+    public bool HasCollection => choice.Form.Collection is not null;
+    public bool HasPack => choice.Form.HasValuePack;
+
+    public void SettleArguments()
+    {
+        arguments = ArgumentBinder.Settle(arguments, choice.Form, choice.Substitution, ctx, context);
+    }
+
+    public void ConvertArguments()
+    {
+        arguments = ImplicitConversions.AtParameters(arguments, choice.Form, Interner, (ctx.Scope, context));
+    }
+
+    public void PlaceArguments()
+    {
+        arguments = OwnedProvenance.AtParameters(context.ProgramModel.Clones, arguments, Selected.ParametersList);
+    }
+
+    public IMistType? WrittenAgainst => Indexability.WrittenAgainst(choice);
+
+    public IFailureValue Expanded(IMistType type, IReadOnlyList<IConstructedType> path, IReadOnlyList<IMistType> storage, IMistType? parameter)
+    {
+        return new IndexExpression(node, receiver, arguments, type, choice.Form)
         {
-            UnknownViews.Report(hidden, receiver.Type, node, context);
-            return new ErrorExpression(node, [receiver, .. arguments]);
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var path = choice.Path ?? paths?.GetValueOrDefault(selected) ?? [];
-        var (owned, slots) = selected.Modifiers.IsIntrinsic ? (null, []) : ReceiverSlots.Own(receiver, Indexability.Unwrapped(receiver.Type) as ConstructedType, interner);
-
-        if(slots.Count == 0 && !selected.Modifiers.IsIntrinsic)
-        {
-            (owned, slots) = ReceiverSlots.Own(receiver, selected, interner, path);
-        }
-
-        if(slots.Count > 0 && Selected(indexers, owned!, arguments, tried, ctx, context) is { Selected: { } reselected } through && ReferenceEquals(reselected, selected)
-            && (through.Path is not { } within || path.TakeLast(within.Count).SequenceEqual(within)))
-        {
-            choice = through;
-        }
-        else
-        {
-            slots = [];
-        }
-
-        var slice = Indexability.BindSelectedIndexer(selected, choice.Substitution, node, ctx.Scope, context, recordCount: true);
-        var type = arrayElement ?? Indexability.IndexerType(selected, choice.Substitution, context);
-        var storage = selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
-        var captures = ReceiverSlots.Used(slots, [type, .. storage]);
-        if(choice.Form.Collection is not null || choice.Form.HasValuePack)
-        {
-            var values = ArgumentBinder.Settle(arguments, choice.Form, choice.Substitution, ctx, context);
-            var placed = OwnedProvenance.AtParameters(context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(values, choice.Form, interner, (ctx.Scope, context)), selected.ParametersList);
-            return new IndexExpression(node, receiver, placed, type, choice.Form)
-            {
-                Indexer = selected,
-                ReceiverPath = path,
-                ParameterTypes = storage,
-                ParameterType = Indexability.WrittenAgainst(choice),
-                EmptySpreads = empty,
-                Captures = captures,
-            };
-        }
-
-        var index = arguments[0];
-        if(slice is { Method: { } method })
-        {
-            context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, method);
-            return new IndexExpression(node, receiver, index, type, choice.Form) { Slice = slice };
-        }
-
-        CountedIndexer? fromEnd = null;
-        var readsPosition = !selected.Modifiers.IsIntrinsic && Indexability.IsIndex(index.Type) && storage is [var key] && !Indexability.IsIndex(key);
-        var takesPosition = readsPosition && Indexability.Takes(choice, context.Resolver.LookupWellKnown(WellKnownTypes.Int32), context);
-
-        if(takesPosition && storage is [var position])
-        {
-            if(Indexability.Count(receiver.Type, ctx.Scope) is { Property: var count } found)
-            {
-                Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
-                fromEnd = new CountedIndexer(selected, position, count) { CountPath = found.BaseConstructions };
-            }
-            else
-            {
-                if(FailureDependency.NeedsAnalysis(receiver))
-                {
-                    var pending = context.Diagnostics.Withhold(reportNotCountable);
-                    var diagnostic = pending.Occurrences.Single();
-                    pending.Discard();
-                    return new ErrorExpression(node, [receiver, index], diagnostic, fallbackInputs: [receiver]);
-                }
-
-                reportNotCountable();
-
-                void reportNotCountable()
-                {
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReceiverNotCountable, node, null, DiagnosticSnapshot.Type(receiver.Type));
-                }
-            }
-        }
-
-        var settled = index is TupleLiteralExpression or ArrayLiteralExpression or UnboundLambdaExpression or UnboundContextualExpression
-            ? ArgumentBinder.Settle([index], choice.Form, choice.Substitution, ctx, context)[0]
-            : index;
-        var target = choice.Form.Arguments is [var match] ? match.Target : null;
-        var converted = ImplicitConversions.At(settled, target, interner, (ctx.Scope, context));
-
-        return new IndexExpression(node, receiver, converted, type, choice.Form)
-        {
-            Indexer = selected.Modifiers.IsIntrinsic ? null : selected,
-            ReceiverPath = path,
-            ParameterType = !Indexability.IsIndex(index.Type) || (readsPosition && !takesPosition) ? target : null,
-            FromEnd = fromEnd,
+            Indexer = Selected,
+            ReceiverPath = (IReadOnlyList<ConstructedType>)path,
+            ParameterTypes = storage,
+            ParameterType = parameter,
+            EmptySpreads = empty,
             Captures = captures,
         };
     }
 
-    private static OverloadChoice<Indexer> Selected(
-        IReadOnlyList<Indexer> indexers, IMistType receiverType, IReadOnlyList<Expression> arguments, IndexTarget.Tried? tried, BindingContext ctx, BuilderContext context)
+    public bool HasSliceMethod => slice?.Method is not null;
+
+    public void RecordCall()
     {
-        return tried is null
-            ? Indexability.Select(
-                indexers, receiverType, arguments, context, binding: null, Indexability.Paths(receiverType, arguments is [var index] && Indexability.IsRange(index.Type)),
-                retypesArrays: false, readsEnums: true)
-            : IndexTarget.Reselect(indexers, receiverType, tried, ctx, context);
+        context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, slice!.Method!);
     }
 
-    private static void ReportNotIndexable(IMistType receiverType, IndexSuffixPostfixSuffixNode node, BuilderContext context)
+    public IFailureValue Slice(IMistType type)
     {
-        ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.ReceiverNotIndexable, node,
-            ProjectedWithholding.Frames(receiverType, "Item"), DiagnosticSnapshot.Type(receiverType));
+        return new IndexExpression(node, receiver, Index, type, choice.Form) { Slice = slice };
     }
 
-    private static Expression RefuseSlice(
-        IndexSuffixPostfixSuffixNode node, Expression receiver, Expression index, BuilderContext context)
+    public bool IsIndex(IMistType type)
     {
-        if(FailureDependency.NeedsAnalysis(receiver) || FailureDependency.NeedsAnalysis(index))
+        return Indexability.IsIndex(type);
+    }
+
+    public bool TakesInteger => Indexability.Takes(choice, context.Resolver.LookupWellKnown(WellKnownTypes.Int32), context);
+
+    public PropertyResult? FindCount()
+    {
+        return Indexability.Count(receiver.Type, ctx.Scope);
+    }
+
+    public void RecordCount(PropertyResult count, IMistType position)
+    {
+        Indexability.RecordCount(count, receiver.Type, node, ctx.Scope, context);
+        fromEnd = new CountedIndexer(Selected, position, count.Property) { CountPath = count.BaseConstructions };
+    }
+
+    public bool NeedsSettlement => Index is TupleLiteralExpression or ArrayLiteralExpression or UnboundLambdaExpression or UnboundContextualExpression;
+
+    public IFailureValue SettleIndex()
+    {
+        return ArgumentBinder.Settle(arguments, choice.Form, choice.Substitution, ctx, context)[0];
+    }
+
+    public IMistType? Target => choice.Form.Arguments is [var match] ? match.Target : null;
+
+    public IFailureValue ConvertIndex(IFailureValue index, IMistType? target)
+    {
+        return ImplicitConversions.At((Expression)index, target, Interner, (ctx.Scope, context));
+    }
+
+    public IFailureValue Single(IFailureValue index, IMistType type, IIndexer? declaration, IReadOnlyList<IConstructedType> path, IMistType? parameter)
+    {
+        return new IndexExpression(node, receiver, (Expression)index, type, choice.Form)
         {
-            var pending = context.Diagnostics.Withhold(() => ReportNotSliceable(receiver.Type, node, context));
-            var diagnostic = pending.Occurrences.Single();
-            pending.Discard();
-            return new ErrorExpression(node, [receiver, index], diagnostic);
-        }
-
-        ReportNotSliceable(receiver.Type, node, context);
-        return new ErrorExpression(node, [receiver, index]);
-    }
-
-    private static void ReportNotSliceable(IMistType receiverType, IndexSuffixPostfixSuffixNode node, BuilderContext context)
-    {
-        ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.ReceiverNotSliceable, node,
-            ProjectedWithholding.Frames(receiverType, "Item"), DiagnosticSnapshot.Type(receiverType));
+            Indexer = (Indexer?)declaration,
+            ReceiverPath = (IReadOnlyList<ConstructedType>)path,
+            ParameterType = parameter,
+            FromEnd = fromEnd,
+            Captures = captures,
+        };
     }
 }

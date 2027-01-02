@@ -127,6 +127,19 @@ public sealed class CopyingMemberTests
         Assert.True(CopyingMembers.Conforms(holder, new ConstructedType(ordinary, [holder.DisciplineSlot!]), closing));
     }
 
+    [Theory]
+    [InlineData("int", true)]
+    [InlineData("owned class", false)]
+    public void AConditionallyCopiedSequenceGivesItsElementOnlyWhereItConforms(string element, bool expected)
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var holder = Holder(OwnershipKind.Owned, true, "class Rack { }");
+        IMistType argument = element == "int" ? shapes.Int32 : shapes.Engine;
+        holder.BaseAbstractTypes.Add(new ConstructedType(new AbstractType("IEnumerable<>", "Standard", null, null, null), [CopyingMembers.CopiedSlot(holder)]));
+
+        Assert.Same(expected ? argument : null, EnumerableElement.Of(new ConstructedType(holder, [argument])));
+    }
+
     private void Resolve(MethodDeclarationNode declaration, ClassType host)
     {
         var resolver = f.Builder.Resolver;

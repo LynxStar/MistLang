@@ -9,13 +9,17 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "1")]
 public sealed class DropSynthesisTests
 {
     private readonly HandBuiltModel model = new();
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("a linear class holding a linear field", true)]
+    [InlineData("an array of relevant elements", true)]
+    [InlineData("a Result with a droppable error", true)]
+    [InlineData("an optional awaited task", true)]
+    [InlineData("a task lookalike", false)]
     [InlineData("a relevant class holding a relevant field", true)]
     [InlineData("an affine class holding an affine field", true)]
     [InlineData("an owned class holding an affine field", true)]
@@ -45,6 +49,7 @@ public sealed class DropSynthesisTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("whose subclass holds a linear field", true)]
     [InlineData("whose subclass holds nothing to release", false)]
     [InlineData("that is sealed", false)]
@@ -62,6 +67,7 @@ public sealed class DropSynthesisTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public void AStructWithItsOwnStorageSynthesizesOnlyWithoutAnInheritedDeclaration(bool declares, bool synthesizes)
@@ -72,6 +78,72 @@ public sealed class DropSynthesisTests
         leaf.BaseType = root;
 
         Assert.Equal(synthesizes, DropSynthesis.Synthesizes(CloneDerivation.Empty, leaf));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void InheritedDisposalRequiresDisposableFlagsOnBothDefinitions(bool projectedBase, bool expected)
+    {
+        var parent = HandBuiltModel.Class("Stream<>");
+        parent.IsDisposableDrop = projectedBase;
+        var child = HandBuiltModel.Class("Reader", new ConstructedType(parent, [model.Type("Int32")]));
+        child.IsDisposableDrop = true;
+
+        Assert.Equal(expected, DropSynthesis.InheritsDisposal(child));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void NestedSealedLeafMarksOnlyTheRootAndEnablesAnEarlierHolderOnTheNextPass()
+    {
+        var earlier = HandBuiltModel.Class("Base");
+        var root = HandBuiltModel.Class("Base");
+        var middle = HandBuiltModel.Class("Middle", root);
+        var leaf = Disciplined(HandBuiltModel.Class("Leaf", middle), SubstructuralDiscipline.Linear, declaresDrop: true);
+        leaf.Modifiers = leaf.Modifiers with { IsSealed = true };
+        middle.NestedTypes.Add(leaf);
+        var child = Holding(HandBuiltModel.OwnedClass("Holder", earlier), root);
+
+        DropSynthesis.Run([earlier, child, middle, root, middle]);
+
+        Assert.True(earlier.DropsInSubclass);
+        Assert.True(root.DropsInSubclass);
+        Assert.False(middle.DropsInSubclass);
+        Assert.True(DropSynthesis.SynthesizesInChain(CloneDerivation.Empty, leaf));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecursiveStorageCutsOnlyTheActiveEdge(bool hasExit)
+    {
+        var outer = HandBuiltModel.OwnedClass("Node");
+        var inner = Holding(HandBuiltModel.OwnedClass("Node"), outer);
+        _ = Holding(outer, inner);
+        if(hasExit)
+        {
+            _ = Holding(inner, Disciplined(HandBuiltModel.Class("Resource"), SubstructuralDiscipline.Linear, declaresDrop: true));
+        }
+
+        Assert.Equal(hasExit, DropSynthesis.Synthesizes(CloneDerivation.Empty, outer));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void CyclicBasesWithoutAReleaseTerminateWithoutMarkingEitherClass()
+    {
+        var first = HandBuiltModel.Class("First");
+        var second = HandBuiltModel.Class("Second", first);
+        first.BaseType = second;
+
+        DropSynthesis.Run([first, second]);
+
+        Assert.False(first.DropsInSubclass);
+        Assert.False(second.DropsInSubclass);
+        Assert.False(DropSynthesis.SynthesizesInChain(CloneDerivation.Empty, first));
     }
 
     private ConcreteType Holder(string shape)
@@ -101,6 +173,10 @@ public sealed class DropSynthesisTests
 
         IMistType held = shape switch
         {
+            "an array of relevant elements" => new ConstructedType(model.Type("Array<,>"), [note, new LiftedType(model.Type("Int32"), 1)]),
+            "a Result with a droppable error" => new ConstructedType(model.Type("Result<,>"), [model.Type("Int32"), ticket]),
+            "an optional awaited task" => new UnionType([new ConstructedType(model.Type("Task<>"), [model.Type("Int32")]), model.Type("Void")]),
+            "a task lookalike" => new ConstructedType(HandBuiltModel.Class("Task<>"), [ticket]),
             "a relevant class holding a relevant field" or "an ordinary class holding a relevant field" => note,
             "an affine class holding an affine field" or "an owned class holding an affine field" or "a subclass of an owned class holding an affine field" => pass,
             "a linear class holding an optional linear field" => new UnionType([ticket, model.Type("Void")]),

@@ -7,7 +7,6 @@ namespace Mist.Common.Diagnostics;
 public sealed class DiagnosticBag
 {
     private List<Diagnostic> diagnostics = [];
-    private readonly DiagnosticOwnership ownership;
 
     public DiagnosticBag()
         : this(new DiagnosticOperation(), PipelineStage.Driver)
@@ -23,14 +22,14 @@ public sealed class DiagnosticBag
     {
         Operation = operation;
         Stage = stage;
-        ownership = new DiagnosticOwnership();
+        Ownership = new DiagnosticOwnership(ReplayFacts.Instance);
     }
 
     private DiagnosticBag(DiagnosticBag parent)
     {
         Operation = parent.Operation;
         Stage = parent.Stage;
-        ownership = new DiagnosticOwnership(parent.ownership);
+        Ownership = parent.Ownership.Fork();
     }
 
     internal DiagnosticBag Fork()
@@ -40,13 +39,10 @@ public sealed class DiagnosticBag
 
     internal Withheld ReportsFrom(DiagnosticBag child)
     {
-        return new Withheld(this, child.ToImmutableArray(), child.ownership);
+        return new Withheld(this, child.ToImmutableArray(), child.Ownership);
     }
 
-    internal void Absorb(DiagnosticOwnership child)
-    {
-        ownership.Absorb(child);
-    }
+    internal DiagnosticOwnership Ownership { get; }
 
     public DiagnosticOperation Operation { get; }
 
@@ -66,19 +62,19 @@ public sealed class DiagnosticBag
 
     public IDisposable ReplayOwnedFailures()
     {
-        return ownership.Replaying(diagnostics.Select(occurrence => occurrence.Ordinal).ToHashSet());
+        return new ReplayScope(Ownership, Ownership.Begin(diagnostics));
     }
 
     public void AdmitOwned(object owner, Admission admission)
     {
-        if(admission.Breaches.IsEmpty && ownership.Previous(owner, admission.Occurrence.Descriptor) is { } previous)
+        if(Ownership.Previous(owner, admission.Occurrence.Descriptor, admission.Breaches.IsEmpty) is Diagnostic previous)
         {
             Add(previous);
             return;
         }
 
         Admit(admission);
-        ownership.Record(owner, admission.Occurrence);
+        Ownership.Record(owner, admission.Occurrence);
     }
 
     public void Replay(Diagnostic occurrence)

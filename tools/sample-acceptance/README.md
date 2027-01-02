@@ -75,6 +75,7 @@ python3 tools/sample-acceptance/run.py --generation csharp-host-g0 --include-net
 
 # Point it at any other compiler (a built binary, or a command line):
 python3 tools/sample-acceptance/run.py --compiler /path/to/mist --generation mist-host-g1
+python3 tools/sample-acceptance/run.py --compiler "dotnet '/path with spaces/mist.dll'"
 python3 tools/sample-acceptance/run.py --compiler "dotnet run --project Source/Mist.CLI --no-build --"
 
 # Also run the network/tool-dependent EfCore demonstration:
@@ -90,7 +91,24 @@ the provenance block and every per-project result (including the exact `invocati
 sample), and `logs/<name>.stdout|stderr`. The provenance block records the Mist
 revision, the Storm submodule pin, the compiler command and its `version` output, the
 .NET SDK, the installed .NET runtimes, the NuGet global-packages location, the runtime
-identifier and the OS.
+identifier, installed .NET reference pack directories and the OS. The pack list
+describes what is available. The generator's toolchain identity also accounts for
+the actual reference assemblies used.
+
+The runner resolves the launcher once before changing directories. It passes the
+same argv prefix through shell quoting in `MistCommand` for nested bridge builds.
+`provenance.compilerFiles` gives paths and SHA-256 digests for the launcher, managed
+entry point, `Mist.Core.dll` and runtime core library. For the normal seed, the
+.NET host trace from the version probe identifies the assemblies selected by the
+host. The runner discards that trace. An explicit DLL can be hashed even when
+launch fails. A null digest means evidence was unavailable, as can happen with a
+wrapper, a bundled executable or a host without tracing support. The generation
+label and displayed version alone cannot establish which bytes ran.
+
+Each generator consumer gets a fresh `MIST_CACHE_ROOT` under its scratch directory.
+Its result lists `generators` from matching run provenance records, limited to
+`ToolchainIdentity`, `GeneratorIdentity` and `RunKey`, or null when unavailable.
+Keep credentials out of command arguments and labels, which appear in the report.
 
 Exit code is 0 only when reconciliation and the aggregate cross-check hold and every
 selected project reached a covered pass: an executed project that passed, or a
@@ -109,10 +127,13 @@ contiguous block of the reviewed aggregate baseline, in orchestrator order. The
 runner checks this automatically (`--check-aggregate`, also folded into every run's
 report), so an aggregate pass and a standalone pass cannot disagree.
 
+Tuples runs through `Main`, which calls the same `RunDemo` as the orchestrator.
+Its standalone expectation participates in the ordered block check.
+
 Two kinds of composed sample are not block-cross-checked against the baseline, and
 each run lists them explicitly:
 
-- `composed-executable` samples (`ClrRefReadonly`, `Tuples`, `TypeAliases`, `TypeUnions`) have a `RunDemo()`
+- `composed-executable` samples (`ClrRefReadonly`, `TypeAliases`, `TypeUnions`) have a `RunDemo()`
   but no standalone entry point, so a standalone `mist run` fails with `MIST0108`. The
   harness still runs each one standalone and records that failure truthfully (so the
   run is incomplete until the samples gain entry points), while the Tier 6 aggregate
@@ -129,7 +150,7 @@ each run lists them explicitly:
 python3 tools/sample-acceptance/run.py selftest
 ```
 
-`selftest.py` drives the pure verdict functions with hand-built inputs to prove the
+`selftest.py` checks command resolution, file identities, generator evidence and pure verdicts with hand-built inputs to prove the
 detections — manifest omission, a duplicate name, a diagnostic (including a
 generated-C# build warning that lands on a build-C# role's stdout, while a plain
 executable's stdout stays unscanned), a nonzero exit, an output mismatch, an empty

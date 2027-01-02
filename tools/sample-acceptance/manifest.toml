@@ -649,8 +649,8 @@ expectation = "TuplePatternMatching.out"
 [[project]]
 path = "samples/Tuples"
 name = "Tuples"
-role = "composed-executable"
-note = "composed into AllFeaturesV2 and exercised through its RunDemo; defaults to executable but has no standalone entry point, so its standalone run is attempted and its MIST0108 failure recorded, never substituted by aggregate coverage"
+role = "executable"
+expectation = "Tuples.out"
 
 [[project]]
 path = "samples/TypeAliases"

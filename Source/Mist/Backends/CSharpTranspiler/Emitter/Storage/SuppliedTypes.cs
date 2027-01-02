@@ -24,6 +24,14 @@ internal static class SuppliedTypes
         return type is ConstructedType { Definition.Name: "Enumerator", Enclosing: { } owner } && TypeClasses.ArrayElement(owner) is not null;
     }
 
+    public static CsNested? Nested(IMistType type, Func<IMistType, CsType> represent)
+    {
+        return type is DeclaredType { Assembly.Kind: MistAssemblyKind.Ambient, DeclaringType: { } outer } declared
+            and (EnumType or MemberType { TypeParametersList.Count: 0 })
+            ? new CsNested(represent(outer), declared.Name, [])
+            : null;
+    }
+
     public static CsType Closed(ConstructedType type, Func<IMistType, CsType> represent)
     {
         if(type.Definition is DeclaredType declared)

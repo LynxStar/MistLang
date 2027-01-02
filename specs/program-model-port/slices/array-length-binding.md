@@ -1,8 +1,9 @@
 # Slice: array length erasure and returned captures
 
 MIST-4953, under [requirements](../requirements.md) and [design](../design.md).
-The contract is runtime-dependent-values requirements 2 and 8 (including 8.7),
-method-overloading requirement 3 and the sized-array contracts.
+The contract is [runtime-dependent-values](../../runtime-dependent-values/requirements.md)
+requirements 2 and 8 (including 8.7), [method-overloading](../../method-overloading/requirements.md)
+requirement 3 and the sized-array contracts.
 
 ## Path and mapping
 
@@ -13,12 +14,12 @@ rules remain outside the slice.
 
 | Source form | Mist signature / responsibility | Ownership, lifetime and equality | Failure, order and allocation |
 |---|---|---|---|
-| `HasLength`, `ErasesLength` | `LengthErasure.HasLength(type, facts)`, `Erases(argument, parameter, facts)` | Borrowed entity contracts; normalized unrefined types; unknown kinds read through facts | Supported two-argument definitions only; unknown and unknown-value lengths refused, including refinements derived from unknown-value. No projection for rejected arguments |
-| `UnsizedArray.Of` | `IMistType? LengthErasure.Unsized(type, facts)` | Interner owns constructed/union results; element, domain and exact void constituents borrowed | Optional inner first, recursively; preserve voids only after successful unsizing. Exact two-slot declaration and non-null domain required |
-| `UnsizedArray.IsWithin` | `bool LengthErasure.IsWithin(from, to, facts)` | No retained state | Original IsWithin short circuit precedes all normalization and projection |
-| `ErasingLengths`: applicant `with { Form, ErasesLengths }` | `bool LengthErasure.NeedsRetry(candidate, arguments, facts)` | The existing C# generic applicant and CallForm own their representation; Mist decides whether the new form is used | Close form first, inspect arguments in order, implicit relation before erasure; keep the original record when no argument drops length. Record copy remains in the ordinary generic adapter; remove it when applicants and CallForm move |
-| `DropsKeptLength` and nested LINQ `Any`/`Exists` | `bool LengthErasure.DropsKeptLength(candidate, applicable, arguments, facts)` | Borrowed ranked applicants; targets read from each actual call form | Each known-length position checks this candidate then rivals in order; no materialized list, stop at the first keeper. Params forms stay in CallForm |
-| `ReturnLengths.Close` tuple and dictionary `TryGetValue(out once)` | `IMistType ReturnLengthSelection.Close(type, steps)` | Per-call reference-keyed dictionary of exact held values; returned types interned; captures owned by the call adapter | Search before rewrite. No held value leaves the return reference-identical. CLR dictionary out lookup is interop, restated as ContainsKey/indexing in Mist |
+| `HasLength`, `ErasesLength` | `bool LengthErasure.HasLength(IMistType argument, ILengthFacts facts)`, `bool Erases(IMistType argument, IMistType parameter, ILengthFacts facts)` | Borrowed entity contracts; normalized unrefined types; unknown kinds read through facts | Supported two-argument definitions only; unknown and unknown-value lengths refused, including refinements derived from unknown-value. No projection for rejected arguments |
+| `UnsizedArray.Of` | `IMistType? LengthErasure.Unsized(IMistType subject, ILengthFacts facts)` | Interner owns constructed/union results; element, domain and exact void constituents borrowed | Optional inner first, recursively; preserve voids only after successful unsizing. Exact two-slot declaration and non-null domain required |
+| `UnsizedArray.IsWithin` | `bool LengthErasure.IsWithin(IMistType from, IMistType to, ILengthFacts facts)` | No retained state | Original IsWithin short circuit precedes all normalization and projection |
+| `ErasingLengths`: applicant `with { Form, ErasesLengths }` | `bool LengthErasure.NeedsRetry(IRankedApplicant candidate, ILengthArguments arguments, ILengthFacts facts)` | The existing C# generic applicant and CallForm own their representation; Mist decides whether the new form is used | Close form first, inspect arguments in order, implicit relation before erasure; keep the original record when no argument drops length. Record copy remains in the ordinary generic adapter; remove it when applicants and CallForm move |
+| `DropsKeptLength` and nested LINQ `Any`/`Exists` | `bool LengthErasure.DropsKeptLength(IRankedApplicant candidate, IReadOnlyList<IRankedApplicant> applicable, ILengthArguments arguments, ILengthFacts facts)` | Borrowed ranked applicants; targets read from each actual call form | Each known-length position checks this candidate then rivals in order; no materialized list, stop at the first keeper. Params forms stay in CallForm |
+| `ReturnLengths.Close` tuple and dictionary `TryGetValue(out once)` | `IMistType ReturnLengthSelection.Close(IMistType subject, IReturnLengthSteps steps)` | Per-call reference-keyed dictionary of exact held values; returned types interned; captures owned by the call adapter | Search before rewrite. No held value leaves the return reference-identical. CLR dictionary out lookup is interop, restated as ContainsKey/indexing in Mist |
 | `Captured` parameter FindIndex and fallback | `ReturnLengthSelection` internal selection | Names compare ordinally; held values compare by reference, never name or structural equality | Find first parameter by name, intern unknown from held domain, check placed argument bounds, obtain written spelling or held name, resolve exactly two array slots with dependent second, capture converted argument. Refusal returns unknown. Cache successes and refusals; first-use order, once per repeated held object |
 | `Holds`, `Replace` callbacks | `IReturnLengthSteps.AnyHeld`, `Rewrite(type, replace)` | Borrowed graph, delegates live for one rewrite | TypeParts boundary stays Arguments plus Constituent; no enclosing, tuple, function or qualification traversal added. Interner/rewrite and capture execution remain adapters |
 
@@ -41,16 +42,42 @@ belong to one construction call; no finished model gains mutable state.
 
 ## Cost and proof
 
-Allocation measurements and verification results are recorded after the port is
-built. Measure warmed calls with GC.GetAllocatedBytesForCurrentThread in an
-external harness, comparing the original, seed and Mist builds. The adapter adds
-one per-question object; the return cache is allocated only when a held value is
-found. No unbounded eager sequence replaces a lazy consumer.
+Measured on Apple arm64, SDK 11.0.101 targeting .NET 10.0.13, Debug compiler
+assemblies, 10,000 warm-up calls followed by 100,000 calls in an external console
+harness using `GC.GetAllocatedBytesForCurrentThread`. Original methods are copied
+from the standard pipeline at `c3efa56f5`, renamed only in the harness. They use
+the same selected interner and TypeParts infrastructure as the port in each
+build. Values are bytes per call; capture rows are rounded amortized allocations
+because the model retains fresh captures and its tables grow. These are cost
+measurements, not timing assertions or test budgets.
 
-Direct Tier 1 tests cover decision eligibility, optional/domain identities,
-retry/keeper short circuits, ordinal capture selection, identity caching and
-refusals with stub services. Existing Tier 2 tests cover actual return rewriting,
-placed arguments, capture execution and overload selection. Assembly probes must
-show the selected helper in MistProgramModel with no copy in Mist.Core, and
-existing real-consumer tests run on both builds. Full ledgers, zero-warning
-builds and format verification are required on the integrated checkpoint.
+| Operation | Original on default | Seed twin | Original on Mist infrastructure | Mist helper |
+|---|---:|---:|---:|---:|
+| Unsizing an interned `Array<int, 3>` | 104 | 136 | 104 | 136 |
+| Unsizing its optional | 400 | 432 | 400 | 432 |
+| Original IsWithin succeeds | 728 | 760 | 728 | 760 |
+| Return with no held value | 296 | 320 | 296 | 344 |
+| One fresh returned capture | ~2540 | ~2421 | ~2926 | ~2829 |
+
+The length adapter is one 32 B object per question, shared across a retry or
+keeper search. No per-rival list replaces lazy enumeration. The return adapter
+and delegate lowering explain the no-held-value overhead; the reference-keyed
+cache and selection object are allocated only after the held-value search
+succeeds. Capture lists are allocated on first successful capture. All new state
+is scoped to one question or call.
+
+| Invariant | Proof |
+|---|---|
+| Eligibility, normalization, optional/domain facts, retry and per-position keeper short circuits | `ArrayLengthErasureDecisionTests`, Tier 1, with stub facts, arguments and ranked applicants |
+| Exact supported Array/Span/ReadOnlySpan closing, domain and void identity, interning, unknown and refinement lengths | `ArrayLengthAdapterTests`, Tier 2, with real adapters and directly constructed entities |
+| Ordinal lookup, actual position, spelling fallback, unknown fallback, refusal caching, first-use identity order | `ReturnLengthSelectionTests`, Tier 1, with stub rewrite and capture services |
+| Actual argument, converted capture, held-object distinction and reuse, TypeParts boundary and rewriting | `ReturnLengthsDecisionTests`, Tier 2, including two distinct held objects naming one parameter |
+| Ordinary ambiguity, refusal, params and kept-length preference | Existing `SizedArrayOverloadDecisionTests` |
+| Call result and proof consumers | Existing `ReturnLengthSlotValueTests`, `ReturnLengthResolutionTests`, `ReturnLengthProofFlowTests` |
+| Assembly selection and absence of a C# fallback in the Mist build | `OnlyTheSelectedAssemblyProvidesBothDecisions` in `ArrayLengthErasureDecisionTests` checks both helpers and their interfaces against build metadata, including absence from Mist.Core; real consumer tests run against that selection |
+
+Default and Mist-backed builds use the same implementation checkpoint in
+separate checkouts. Both target scripts use fresh external directories; the
+variant exports both `StormMistArtifacts` and `ProgramModelMistArtifacts`. The
+full suite retains the existing single Tier 6 aggregate and unchanged baselines.
+The overall migration and parent sample acceptance remain outside this slice.

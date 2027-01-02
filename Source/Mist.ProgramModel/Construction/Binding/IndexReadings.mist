@@ -1,0 +1,106 @@
+using System;
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+internal readonly struct IndexReading
+{
+    public ExpressionNode Index { get; }
+    public IMistType Target { get; }
+    public bool Stands { get; }
+
+    public IndexReading(ExpressionNode index, IMistType target, bool stands)
+    {
+        this.Index = index;
+        this.Target = target;
+        this.Stands = stands;
+    }
+}
+
+public sealed class IndexReadings
+{
+    private readonly List<IndexReading>? made;
+    private List<IndexReading>? known;
+    private int cursor;
+
+    public IndexReadings()
+    {
+        this.made = new List<IndexReading>();
+    }
+
+    public IndexReadings(bool collecting)
+    {
+        if(collecting)
+        {
+            this.made = new List<IndexReading>();
+        }
+    }
+
+    private IndexReadings(List<IndexReading>? destination, List<IndexReading>? answers)
+    {
+        this.made = destination;
+        this.known = answers;
+    }
+
+    public IndexReadings Replaying(IndexReadings trial)
+    {
+        if(trial.made is List<IndexReading> answers)
+        {
+            return new IndexReadings(this.made, answers.GetRange(0, answers.Count));
+        }
+
+        return new IndexReadings(this.made, void);
+    }
+
+    public IndexReadings Fork(bool replay)
+    {
+        var child = new IndexReadings();
+        if(replay)
+        {
+            child.known = this.known;
+            child.cursor = this.cursor;
+        }
+
+        return child;
+    }
+
+    public void Absorb(IndexReadings child, bool replay)
+    {
+        if(this.made is List<IndexReading> destination && child.made is List<IndexReading> answers)
+        {
+            destination.AddRange(answers);
+        }
+
+        if(replay)
+        {
+            this.known = child.known;
+            this.cursor = child.cursor;
+        }
+    }
+
+    public bool? Known(ExpressionNode index, IMistType target)
+    {
+        if(this.known is List<IndexReading> answers && this.cursor < answers.Count)
+        {
+            var next = answers[this.cursor];
+            if(Object.ReferenceEquals(next.Index, index) && Object.ReferenceEquals(next.Target, target))
+            {
+                this.cursor = this.cursor + 1;
+                return next.Stands;
+            }
+        }
+
+        this.known = void;
+        return void;
+    }
+
+    public void Made(ExpressionNode index, IMistType target, bool stands)
+    {
+        if(this.made is List<IndexReading> destination)
+        {
+            destination.Add(new IndexReading(index, target, stands));
+        }
+    }
+}

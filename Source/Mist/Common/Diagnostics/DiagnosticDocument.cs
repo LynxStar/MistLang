@@ -18,25 +18,17 @@ public sealed record DiagnosticCounts(int Admitted, int Errors, int Warnings, in
 {
     public static bool IsVisible(Diagnostic diagnostic, DiagnosticSeverity minimum)
     {
-        return diagnostic.Severity == DiagnosticSeverity.Error || diagnostic.Severity >= minimum;
+        return SeverityTally.IsVisible((int)diagnostic.Severity, (int)minimum);
     }
 
     public static DiagnosticCounts From(IEnumerable<Diagnostic> diagnostics, DiagnosticSeverity minimum)
     {
-        var admitted = 0;
-        var errors = 0;
-        var warnings = 0;
-        var info = 0;
-        var hidden = 0;
+        var tally = new SeverityTally((int)minimum);
         foreach(var diagnostic in diagnostics)
         {
-            admitted++;
-            errors += diagnostic.Severity == DiagnosticSeverity.Error ? 1 : 0;
-            warnings += diagnostic.Severity == DiagnosticSeverity.Warning ? 1 : 0;
-            info += diagnostic.Severity == DiagnosticSeverity.Info ? 1 : 0;
-            hidden += IsVisible(diagnostic, minimum) ? 0 : 1;
+            tally.Add((int)diagnostic.Severity);
         }
 
-        return new DiagnosticCounts(admitted, errors, warnings, info, hidden);
+        return new DiagnosticCounts(tally.Admitted, tally.Errors, tally.Warnings, tally.Info, tally.Hidden);
     }
 }

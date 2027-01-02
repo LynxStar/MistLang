@@ -25,134 +25,123 @@ internal static class CastOperatorSelection
 {
     public static IReadOnlyList<ConversionFunction> Best(IMistType from, IMistType to, TypeInterner? interner, Int128? integerConstant = null)
     {
-        return Best(from, to, interner, integerConstant, null, default);
+        return Explicit(from, to, new CastSite(interner, integerConstant), null);
     }
 
     public static IReadOnlyList<ConversionFunction> Best(
         Expression operand, IMistType to, TypeInterner interner, TupleArgumentConversion.Trials trials = default)
     {
-        return Best(operand.Type, to, interner, ConstantConversion.IntegerConstant(operand),
-            operand as TupleLiteralExpression, trials);
-    }
-
-    private static IReadOnlyList<ConversionFunction> Best(
-        IMistType from, IMistType to, TypeInterner? interner, Int128? integerConstant, TupleLiteralExpression? tuple,
-        TupleArgumentConversion.Trials trials)
-    {
-        if(ConversionClassifier.IsFree(from, to, interner))
-        {
-            return [];
-        }
-
-        from = ConversionClassifier.Normalized(from, interner);
-        to = ConversionClassifier.Normalized(to, interner);
-
-        var reaching = Reaching(from, to, interner, implicitOnly: false);
-
-        if((PackedStorage.IsPacked(from) && IntegralConstant.IsIntegral(PackedStorage.Unwrap(to)))
-            || (PackedStorage.IsPacked(to) && IntegralConstant.IsIntegral(PackedStorage.Unwrap(from))))
-        {
-            reaching = reaching.FindAll(function => ReachesAsArgument(from, function.Parameter, interner, integerConstant));
-        }
-
-        if(reaching.Count < 2)
-        {
-            return reaching;
-        }
-
-        return Ranked(from, to, reaching.FindAll(function =>
-            ReachesAsArgument(from, function.Parameter, interner, integerConstant)
-            || (tuple is not null && interner is not null
-                && TupleArgumentConversion.Accepts(tuple, function.Parameter, interner, trials))),
-            tuple, interner, trials.Lambdas);
+        return Explicit(operand.Type, to, new CastSite(interner, ConstantConversion.IntegerConstant(operand)),
+            CastTuple.Of(operand, interner, trials));
     }
 
     public static bool ReachesAsArgument(IMistType from, IMistType parameter, TypeInterner? interner, Int128? integerConstant = null)
     {
-        return ConversionClassifier.IsImplicit(from, parameter, interner)
-            || (integerConstant is { } constant && ConstantConversion.Fits(constant, from, parameter))
-            || Implicit(from, parameter, interner, integerConstant).Count > 0;
+        return CastCandidates.ReachesAsArgument(from, parameter, new CastSite(interner, integerConstant));
     }
 
     public static IReadOnlyList<ConversionFunction> Implicit(IMistType from, IMistType to, TypeInterner? interner, Int128? integerConstant = null)
     {
-        return Implicit(from, to, interner, integerConstant, null, intrinsicOnly: false, default);
+        return Implicit(from, to, intrinsicOnly: false, new CastSite(interner, integerConstant), null);
     }
 
     public static IReadOnlyList<ConversionFunction> Implicit(
         Expression operand, IMistType to, TypeInterner interner, bool intrinsicOnly = false, TupleArgumentConversion.Trials trials = default)
     {
-        return Implicit(operand.Type, to, interner, ConstantConversion.IntegerConstant(operand),
-            operand as TupleLiteralExpression, intrinsicOnly, trials);
-    }
-
-    private static IReadOnlyList<ConversionFunction> Implicit(
-        IMistType from, IMistType to, TypeInterner? interner, Int128? integerConstant, TupleLiteralExpression? tuple,
-        bool intrinsicOnly, TupleArgumentConversion.Trials trials)
-    {
-        if(ConversionClassifier.IsFree(from, to, interner)
-            || (integerConstant is { } constant && ConstantConversion.Fits(constant, from, to)))
-        {
-            return [];
-        }
-
-        from = ConversionClassifier.Normalized(from, interner);
-        to = ConversionClassifier.Normalized(to, interner);
-
-        return Ranked(from, to, Reaching(from, to, interner, implicitOnly: true, intrinsicOnly).FindAll(function =>
-            IsLossless(from, function.Parameter, interner) || Fits(integerConstant, from, function)
-            || (tuple is not null && interner is not null && LosslessTupleTarget(tuple, function.Parameter, interner, trials) is not null)),
-            tuple, interner, trials.Lambdas);
+        return Implicit(operand.Type, to, intrinsicOnly, new CastSite(interner, ConstantConversion.IntegerConstant(operand)),
+            CastTuple.Of(operand, interner, trials));
     }
 
     internal static IMistType? LosslessTupleTarget(
         TupleLiteralExpression tuple, IMistType to, TypeInterner interner, TupleArgumentConversion.Trials trials = default)
     {
+        var site = new CastSite(interner, null);
         return TupleArgumentConversion.Target(tuple, to, interner, trials, (element, slot) =>
-            IsLossless(element.Type, slot, interner) || ConstantConversion.Fits(element, slot));
+            CastCandidates.IsLossless(element.Type, slot, site) || ConstantConversion.Fits(element, slot));
     }
 
     internal static bool HasImplicitTupleParameter(IMistType target, int arity, TypeInterner interner)
     {
-        return ConversionRelation.DeclaredOn(ConversionClassifier.Normalized(target, interner)).Any(function =>
-            function.Operator.IsImplicit && TupleLiteralConversion.HasSlots(arity, function.Parameter, interner));
+        return CastCandidates.HasImplicitParameter(target, new CastSite(interner, null),
+            parameter => TupleLiteralConversion.HasSlots(arity, parameter, interner));
     }
 
-    private static List<ConversionFunction> Reaching(
-        IMistType from, IMistType to, TypeInterner? interner, bool implicitOnly, bool intrinsicOnly = false)
+    private static IReadOnlyList<ConversionFunction> Explicit(IMistType from, IMistType to, CastSite site, CastTuple? tuple)
     {
-        return ConversionRelation.DeclaredOn(from)
-            .Concat(ConversionRelation.DeclaredOn(to))
-            .DistinctBy(function => (function.Operator, function.Parameter.FullyQualifiedName, function.Result.FullyQualifiedName))
-            .Where(function => (function.Operator.IsImplicit || !implicitOnly)
-                && (function.Operator.Modifiers.IsIntrinsic || !intrinsicOnly) && IsLossless(function.Result, to, interner))
-            .ToList();
+        return Functions(CastCandidates.Explicit(from, to, site, tuple));
     }
 
-    private static bool IsLossless(IMistType from, IMistType to, TypeInterner? interner)
+    private static IReadOnlyList<ConversionFunction> Implicit(
+        IMistType from, IMistType to, bool intrinsicOnly, CastSite site, CastTuple? tuple)
     {
-        return ConversionClassifier.IsFree(from, to, interner)
-            || ConversionRelation.DeclaredOn(from).Concat(ConversionRelation.DeclaredOn(to)).Any(
-                function => function.Operator is { IsImplicit: true, Modifiers.IsIntrinsic: true }
-                    && ConversionClassifier.IsFree(from, function.Parameter, interner)
-                    && ConversionClassifier.IsFree(function.Result, to, interner));
+        return Functions(CastCandidates.Implicit(from, to, intrinsicOnly, site, tuple));
     }
 
-    private static bool Fits(Int128? integerConstant, IMistType from, ConversionFunction function)
+    private static IReadOnlyList<ConversionFunction> Functions(List<ICastCandidate> selected)
     {
-        return integerConstant is { } constant && ConstantConversion.Fits(constant, from, function.Parameter);
+        return selected.Count == 0 ? [] : selected.ConvertAll(candidate => (ConversionFunction)candidate);
     }
 
-    private static List<ConversionFunction> Ranked(
-        IMistType from, IMistType to, List<ConversionFunction> applicable, TupleLiteralExpression? tuple,
-        TypeInterner? interner, ILambdaTrials? lambdas = null)
+    private sealed class CastSite(TypeInterner? interner, Int128? integerConstant) : ICastSite
     {
-        var exact = applicable.FindAll(function => ConversionRelation.IsIdentity(function.Result, to));
-        var candidates = exact.Count > 0 ? exact : applicable;
+        public IRankingRelations Relations => RankingRelations.Instance;
 
-        return candidates.FindAll(candidate => !candidates.Any(other =>
-            (tuple is not null && interner is not null
-                ? TupleLiteralConversion.Compare(tuple, other.Parameter, candidate.Parameter, interner, lambdas)
-                : OverloadResolution.CompareConversions(from, other.Parameter, candidate.Parameter)) < 0));
+        public IEnumerable<ICastCandidate> DeclaredOn(IMistType owner)
+        {
+            return ConversionRelation.DeclaredOn(owner);
+        }
+
+        public IMistType Normalized(IMistType written)
+        {
+            return ConversionClassifier.Normalized(written, interner);
+        }
+
+        public bool IsFree(IMistType source, IMistType target)
+        {
+            return ConversionClassifier.IsFree(source, target, interner);
+        }
+
+        public bool IsImplicit(IMistType source, IMistType target)
+        {
+            return ConversionClassifier.IsImplicit(source, target, interner);
+        }
+
+        public bool ConstantFits(IMistType source, IMistType target)
+        {
+            return integerConstant is { } constant && ConstantConversion.Fits(constant, source, target);
+        }
+
+        public bool IsPacked(IMistType written)
+        {
+            return PackedStorage.IsPacked(written);
+        }
+
+        public bool IsIntegral(IMistType written)
+        {
+            return IntegralConstant.IsIntegral(PackedStorage.Unwrap(written));
+        }
+    }
+
+    private sealed class CastTuple(TupleLiteralExpression tuple, TypeInterner interner, TupleArgumentConversion.Trials trials) : ICastTuple
+    {
+        public static CastTuple? Of(Expression operand, TypeInterner interner, TupleArgumentConversion.Trials trials)
+        {
+            return operand is TupleLiteralExpression tuple ? new CastTuple(tuple, interner, trials) : null;
+        }
+
+        public bool Accepts(IMistType parameter)
+        {
+            return TupleArgumentConversion.Accepts(tuple, parameter, interner, trials);
+        }
+
+        public bool AcceptsLosslessly(IMistType parameter)
+        {
+            return LosslessTupleTarget(tuple, parameter, interner, trials) is not null;
+        }
+
+        public int Compare(IMistType left, IMistType right)
+        {
+            return TupleLiteralConversion.Compare(tuple, left, right, interner, trials.Lambdas);
+        }
     }
 }

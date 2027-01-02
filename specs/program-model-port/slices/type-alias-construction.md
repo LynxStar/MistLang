@@ -85,7 +85,8 @@ slower on the Mist syntax on both sides of the change, so this path is not the c
 | Claim | Where |
 |---|---|
 | The substitution target of each written form, the order of effects, failure, cycles, the error type kept after a cycle, and a build that can begin again | `TypeAliasConstructionTests`, Tier 1, on recorded effects |
-| Constructed, unresolved and qualified aliases, packs with and without a domain, short lists, and both interner cases | `AliasTransparencyTests`, Tier 1, through the adapter |
+| Unchanged subjects, one-level expansion, ownership and closing order, absorbing-slot domain selection, bound argument identity and fallback | `AliasExpansionTests`, Tier 1, directly through `AliasExpansion.Expand` with a stub `IAliasClosing`; model inputs are constructed without an interner |
+| Constructed, unresolved and qualified aliases, packs with and without a domain, short lists, and both interner cases | `AliasTransparencyTests`, Tier 2, through the adapter, pack binding, substitution and interner |
 | Forward chains, self and mutual cycles at their anchor, failure through a chain, and a build after an exception | `TypeAliasResolutionTests`, Tier 2, with the real resolver |
 | Constraints before the target | `TypeAliasConstraintRegistrationTests`, Tier 2 |
 | The selected assembly decides, and the compiler holds no twin beside it | `TypeAliasConstructionTests`, Tier 1 |

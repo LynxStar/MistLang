@@ -13,32 +13,72 @@ public sealed class CallSettlementTests
     private static readonly IMistType Result = HandBuiltModel.Class("Result");
 
     [Theory]
-    [InlineData(CallArgumentKind.Array, true, false, false, "array:target")]
-    [InlineData(CallArgumentKind.Array, true, true, false, "array:none")]
-    [InlineData(CallArgumentKind.Array, false, false, false, "array:none")]
-    [InlineData(CallArgumentKind.Group, false, false, true, "")]
-    [InlineData(CallArgumentKind.Value, false, false, false, "")]
-    [InlineData(CallArgumentKind.Tuple, false, false, true, "")]
-    [InlineData(CallArgumentKind.Switch, false, false, true, "")]
-    [InlineData(CallArgumentKind.Lambda, false, false, true, "error")]
-    [InlineData(CallArgumentKind.Contextual, false, false, true, "error")]
-    [InlineData(CallArgumentKind.Tuple, true, false, false, "enter")]
-    [InlineData(CallArgumentKind.Tuple, true, true, false, "")]
-    [InlineData(CallArgumentKind.Tuple, true, false, true, "tuple enter")]
-    [InlineData(CallArgumentKind.Tuple, true, true, true, "tuple")]
-    [InlineData(CallArgumentKind.Switch, true, false, false, "enter")]
-    [InlineData(CallArgumentKind.Switch, true, true, false, "")]
-    [InlineData(CallArgumentKind.Contextual, true, false, true, "contextual")]
+    [InlineData(0, CallArgumentKind.Array, true, false, false, "array:target")]
+    [InlineData(0, CallArgumentKind.Array, true, true, false, "array:none")]
+    [InlineData(0, CallArgumentKind.Array, false, false, false, "array:none")]
+    [InlineData(0, CallArgumentKind.Group, false, false, true, "")]
+    [InlineData(0, CallArgumentKind.Value, false, false, false, "")]
+    [InlineData(0, CallArgumentKind.Tuple, false, false, true, "")]
+    [InlineData(0, CallArgumentKind.Switch, false, false, true, "")]
+    [InlineData(0, CallArgumentKind.Lambda, false, false, true, "error")]
+    [InlineData(0, CallArgumentKind.Contextual, false, false, true, "error")]
+    [InlineData(0, CallArgumentKind.Tuple, true, false, false, "enter")]
+    [InlineData(0, CallArgumentKind.Tuple, true, true, false, "")]
+    [InlineData(0, CallArgumentKind.Tuple, true, false, true, "tuple enter")]
+    [InlineData(0, CallArgumentKind.Tuple, true, true, true, "tuple")]
+    [InlineData(0, CallArgumentKind.Switch, true, false, false, "enter")]
+    [InlineData(0, CallArgumentKind.Switch, true, true, false, "")]
+    [InlineData(0, CallArgumentKind.Contextual, true, false, true, "contextual")]
+    [InlineData(1, CallArgumentKind.Array, true, false, false, "array:target")]
+    [InlineData(1, CallArgumentKind.Array, true, true, false, "array:none")]
+    [InlineData(1, CallArgumentKind.Tuple, true, false, true, "tuple enter")]
+    [InlineData(1, CallArgumentKind.Tuple, true, true, true, "tuple")]
+    [InlineData(1, CallArgumentKind.Switch, true, false, false, "enter")]
+    [InlineData(1, CallArgumentKind.Switch, true, true, false, "")]
+    [InlineData(1, CallArgumentKind.Contextual, true, false, true, "contextual")]
     public void EachShapeUsesOnlyItsAdmittedSettlement(
-        CallArgumentKind kind, bool hasSlot, bool isRef, bool deferred, string expected)
+        int index, CallArgumentKind kind, bool hasSlot, bool isRef, bool deferred, string expected)
     {
         var value = new Value(kind, deferred);
-        var site = new Site([value]) { Slots = hasSlot ? 1 : 0, Ref = isRef, Failed = true };
+        var prefix = new Value(CallArgumentKind.Value, false);
+        var slots = new List<Slot>();
+        if(index > 0)
+        {
+            slots.Add(new(Declared, Result, !isRef));
+        }
+
+        if(hasSlot)
+        {
+            slots.Add(new(Target, Declared, isRef, true));
+        }
+
+        var site = new Site(index == 0 ? [value] : [prefix, value])
+        {
+            SlotData = slots,
+        };
 
         CallSettlement.Settle(site);
 
-        Assert.Equal(expected.Length == 0 ? ["keep", "lend", "groups"] : expected.Split(' ').Concat(["keep", "lend", "groups"]), site.Events);
-        Assert.Same(expected.Length == 0 ? value : site.Bound, Assert.Single(site.Kept));
+        var settlement = expected.Length == 0 ? [] : expected.Split(' ');
+        Assert.Equal(Enumerable.Repeat("keep", index).Concat(settlement).Concat(["keep", "lend", "groups"]), site.Events);
+        Assert.Equal(index + 1, site.Kept.Count);
+        Assert.Same(expected.Length == 0 ? value : site.Bound, site.Kept[index]);
+        if(index > 0)
+        {
+            Assert.Same(prefix, site.Kept[0]);
+        }
+
+        if(kind == CallArgumentKind.Array)
+        {
+            Assert.Same(expected == "array:target" ? Target : null, site.TargetGiven);
+        }
+
+        if(expected.Contains("enter", StringComparison.Ordinal))
+        {
+            Assert.Same(kind == CallArgumentKind.Tuple && deferred ? site.Bound : value, site.Entered);
+            Assert.Same(Target, site.TargetGiven);
+        }
+
         if(expected.Contains("tuple", StringComparison.Ordinal) || expected == "contextual")
         {
             Assert.True(site.FailedGiven);
@@ -56,18 +96,20 @@ public sealed class CallSettlementTests
         bool failed, bool shape, bool errorReturn, bool priorFailure, string expected)
     {
         var signature = new FunctionType([Target], errorReturn ? ErrorType.Instance : Result);
-        var site = new Site([new Value(CallArgumentKind.Lambda, true)])
+        var prefix = new Value(CallArgumentKind.Value, false);
+        var site = new Site([prefix, new Value(CallArgumentKind.Lambda, true)])
         {
-            Slots = 1,
-            Failed = failed,
+            SlotData = [new(Declared, Result, Failed: !failed), new(Target, Declared, Failed: failed)],
             TargetShape = shape ? signature : null,
             HasPriorFailure = priorFailure,
         };
 
         CallSettlement.Settle(site);
 
-        Assert.Equal([expected, "keep", "lend", "groups"], site.Events);
-        Assert.Same(site.Bound, Assert.Single(site.Kept));
+        Assert.Equal(["keep", expected, "keep", "lend", "groups"], site.Events);
+        Assert.Equal(2, site.Kept.Count);
+        Assert.Same(prefix, site.Kept[0]);
+        Assert.Same(site.Bound, site.Kept[1]);
         if(expected == "parameters")
         {
             Assert.Same(signature.ParameterTypes, site.ParametersGiven);
@@ -89,9 +131,9 @@ public sealed class CallSettlementTests
     public void AsyncResultInferenceReadsTheDeclaredReturn(
         bool async, bool declaredShape, bool typeParameter, bool expected)
     {
-        var site = new Site([new Value(CallArgumentKind.Lambda, true)])
+        var site = new Site([new Value(CallArgumentKind.Value, false), new Value(CallArgumentKind.Lambda, true)])
         {
-            Slots = 1,
+            SlotData = [new(Declared, Result), new(Target, Declared)],
             Bound = new Value(CallArgumentKind.Value, false, async),
             TargetShape = new FunctionType([], Result),
             DeclaredShape = declaredShape ? new FunctionType([], typeParameter ? Declared : Result) : null,
@@ -100,7 +142,9 @@ public sealed class CallSettlementTests
         CallSettlement.Settle(site);
 
         Assert.Equal(expected, site.Inferred);
-        Assert.Equal(expected ? ["lambda", "infer", "keep", "lend", "groups"] : ["lambda", "keep", "lend", "groups"], site.Events);
+        Assert.Same(Target, site.TargetGiven);
+        Assert.False(site.FailedGiven);
+        Assert.Equal(expected ? ["keep", "lambda", "infer", "keep", "lend", "groups"] : ["keep", "lambda", "keep", "lend", "groups"], site.Events);
     }
 
     [Fact]
@@ -113,7 +157,10 @@ public sealed class CallSettlementTests
             new Value(CallArgumentKind.Group, true),
             new Value(CallArgumentKind.Lambda, true),
         };
-        var site = new Site(values) { Slots = 4 };
+        var site = new Site(values)
+        {
+            SlotData = [new(Target, Declared), new(Target, Declared), new(Target, Declared), new(Target, Declared)],
+        };
 
         CallSettlement.Settle(site);
 
@@ -130,12 +177,13 @@ public sealed class CallSettlementTests
         public bool Async => async;
     }
 
+    private sealed record Slot(IMistType Target, IMistType Declared, bool Ref = false, bool Failed = false);
+
     private sealed class Site(IReadOnlyList<Value> values) : ICallSettlement
     {
         public int Count => values.Count;
-        public int Slots { get; init; }
-        public bool Ref { get; init; }
-        public bool Failed { get; init; }
+        public int Slots => SlotData.Count;
+        public IReadOnlyList<Slot> SlotData { get; init; } = [];
         public bool HasPriorFailure { get; init; }
         public IFunctionType? TargetShape { get; init; }
         public IFunctionType? DeclaredShape { get; init; }
@@ -143,6 +191,7 @@ public sealed class CallSettlementTests
         public List<string> Events { get; } = [];
         public List<IFailureValue> Kept { get; } = [];
         public List<Value> Read { get; } = [];
+        public IFailureValue? Entered { get; private set; }
         public bool FailedGiven { get; private set; }
         public IMistType? TargetGiven { get; private set; }
         public IReadOnlyList<IMistType>? ParametersGiven { get; private set; }
@@ -167,27 +216,29 @@ public sealed class CallSettlementTests
 
         public bool IsRef(int index)
         {
-            return Ref;
+            return SlotData[index].Ref;
         }
 
         bool ICallSettlement.Failed(int index)
         {
-            return Failed;
+            return SlotData[index].Failed;
         }
 
         public IMistType Target(int index)
         {
-            return CallSettlementTests.Target;
+            return SlotData[index].Target;
         }
 
         public IMistType Declared(int index)
         {
-            return CallSettlementTests.Declared;
+            return SlotData[index].Declared;
         }
 
         public IFunctionType? Shape(IMistType target)
         {
-            return ReferenceEquals(target, CallSettlementTests.Target) ? TargetShape : DeclaredShape;
+            return ReferenceEquals(target, CallSettlementTests.Target)
+                ? TargetShape
+                : ReferenceEquals(target, CallSettlementTests.Declared) ? DeclaredShape : null;
         }
 
         public bool IsError(IMistType entity)
@@ -235,6 +286,7 @@ public sealed class CallSettlementTests
         public IFailureValue Enter(IFailureValue value, IMistType target)
         {
             Events.Add("enter");
+            Entered = value;
             TargetGiven = target;
             return Bound;
         }

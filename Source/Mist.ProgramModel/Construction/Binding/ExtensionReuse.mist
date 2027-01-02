@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract IExtensionPart
+{
+    int Hash { get; }
+    bool Same(IExtensionPart other);
+}
+
+public abstract IExtensionLocal
+{
+    string Name { get; }
+    IExtensionPart Named { get; }
+    IExtensionPart Type { get; }
+    IExtensionPart Narrowed { get; }
+}
+
+public abstract IExtensionEnvironment
+{
+    IExtensionPart Syntax { get; }
+    IExtensionPart MemberName { get; }
+    IExtensionPart TargetType { get; }
+    IExtensionPart TargetFailed { get; }
+    IExtensionPart ReturnType { get; }
+    IExtensionPart ReturnFailed { get; }
+    IExtensionPart IsOperand { get; }
+    IExtensionPart IsAsync { get; }
+    IExtensionPart InLambda { get; }
+    IExtensionPart Settled { get; }
+    IExtensionPart FlagsWithheld { get; }
+    IExtensionPart FlagsSecondChoice { get; }
+    IExtensionPart EnumsWithheld { get; }
+    Standard.IEnumerable<IExtensionLocal> Outward { get; }
+}
+
+public struct ExtensionMeeting : IEquatable<ExtensionMeeting>
+{
+    private readonly IReadOnlyList<IExtensionPart>? around;
+    private readonly int hash;
+
+    public ExtensionMeeting(IReadOnlyList<IExtensionPart> parts)
+    {
+        var held = new List<IExtensionPart>(parts.Count);
+        var combined = new HashCode();
+        for(var i = 0; i < parts.Count; i = i + 1)
+        {
+            held.Add(parts[i]);
+            combined.Add(parts[i].Hash);
+        }
+
+        this.around = held;
+        this.hash = combined.ToHashCode();
+    }
+
+    public bool Equals(ExtensionMeeting other)
+    {
+        if(this.hash != other.hash)
+        {
+            return false;
+        }
+
+        if(this.around is IReadOnlyList<IExtensionPart> mine && other.around is IReadOnlyList<IExtensionPart> theirs)
+        {
+            if(mine.Count != theirs.Count)
+            {
+                return false;
+            }
+
+            for(var i = 0; i < mine.Count; i = i + 1)
+            {
+                if(!mine[i].Same(theirs[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return (this.around?.Count ?? 0) == (other.around?.Count ?? 0);
+    }
+
+    public bool Equals(object? obj)
+    {
+        return obj is ExtensionMeeting other && this.Equals(other);
+    }
+
+    public int GetHashCode()
+    {
+        return this.hash;
+    }
+}
+
+public sealed class ExtensionMeetings : IEqualityComparer<ExtensionMeeting>
+{
+    public bool Equals(ExtensionMeeting left, ExtensionMeeting right)
+    {
+        return left.Equals(right);
+    }
+
+    public int GetHashCode(ExtensionMeeting key)
+    {
+        return key.GetHashCode();
+    }
+}
+
+public sealed class ExtensionDecisionCache
+{
+    private readonly Dictionary<ExtensionMeeting, bool> answers;
+
+    public ExtensionDecisionCache()
+    {
+        this.answers = new Dictionary<ExtensionMeeting, bool>(new ExtensionMeetings());
+    }
+
+    public bool? Known(ExtensionMeeting key)
+    {
+        bool answered = false;
+        if(this.answers.TryGetValue(key, ref answered))
+        {
+            return answered;
+        }
+
+        return void;
+    }
+
+    public void Made(ExtensionMeeting key, bool specific)
+    {
+        this.answers[key] = specific;
+    }
+}
+
+public static class ExtensionReuse
+{
+    public static IReadOnlyList<IExtensionLocal> Visible(IReadOnlySet<string>? names, Standard.IEnumerable<IExtensionLocal> outward)
+    {
+        var visible = new SortedDictionary<string, IExtensionLocal>(StringComparer.Ordinal);
+        foreach(var item in outward)
+        {
+            if((names?.Contains(item.Name) ?? true))
+            {
+                _ = visible.TryAdd(item.Name, item);
+            }
+        }
+
+        return new List<IExtensionLocal>(visible.Values);
+    }
+
+    public static ExtensionMeeting At(IExtensionEnvironment environment, IReadOnlySet<string>? names)
+    {
+        var parts = new List<IExtensionPart>(13);
+        parts.Add(environment.Syntax);
+        parts.Add(environment.MemberName);
+        parts.Add(environment.TargetType);
+        parts.Add(environment.TargetFailed);
+        parts.Add(environment.ReturnType);
+        parts.Add(environment.ReturnFailed);
+        parts.Add(environment.IsOperand);
+        parts.Add(environment.IsAsync);
+        parts.Add(environment.InLambda);
+        parts.Add(environment.Settled);
+        parts.Add(environment.FlagsWithheld);
+        parts.Add(environment.FlagsSecondChoice);
+        parts.Add(environment.EnumsWithheld);
+        foreach(var item in Visible(names, environment.Outward))
+        {
+            parts.Add(item.Named);
+            parts.Add(item.Type);
+            parts.Add(item.Narrowed);
+        }
+
+        return new ExtensionMeeting(parts);
+    }
+}

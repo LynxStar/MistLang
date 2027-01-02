@@ -1,0 +1,40 @@
+using System.Text;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramModel.Model;
+
+public static class CarrierName
+{
+    public static string For(IMistType receiver, string? sourcePath, int ordinal, ISourcePaths paths)
+    {
+        var stem = Sanitize(paths.StemOf(sourcePath ?? ""));
+        return $"{Sanitize(TypeSpelling.StripArity(receiver.Name))}Extensions_{stem}_{ordinal}";
+    }
+
+    private static string Sanitize(string name)
+    {
+        var kept = new StringBuilder(name.Length);
+        for (var i = 0; i < name.Length; i = i + 1)
+        {
+            var character = name[i];
+            if (char.IsLetterOrDigit(character) || character == '_')
+            {
+                kept.Append(character);
+            }
+        }
+
+        var text = kept.ToString() ?? "";
+        if (text.Length == 0)
+        {
+            return "X";
+        }
+
+        if (char.IsDigit(text[0]))
+        {
+            return "_" + text;
+        }
+
+        return text;
+    }
+}

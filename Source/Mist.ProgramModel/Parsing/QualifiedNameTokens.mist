@@ -1,0 +1,68 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using Mist.Generated;
+using Storm.Runtime;
+
+namespace Mist.Parsing;
+
+public static class QualifiedNameTokens
+{
+    private static readonly HashSet<int> Keywords = DeclaredKeywords();
+
+    public static ImmutableArray<Token> Prepare(ImmutableArray<Token> tokens)
+    {
+        ImmutableArray<Token>.Builder? prepared = void;
+        var inName = false;
+        for (var i = 0; i < tokens.Length; i = i + 1)
+        {
+            var token = tokens[i];
+            if ((int)token.Channel == (int)TokenChannel.Default)
+            {
+                if (!inName)
+                {
+                    inName = StartsName(token.Kind);
+                }
+                else if (token.Kind != (int)TokenKind.IDENTIFIER && token.Kind != (int)TokenKind.DOT)
+                {
+                    if (Keywords.Contains(token.Kind))
+                    {
+                        var builder = prepared ?? tokens.ToBuilder();
+                        builder[i] = new Token((int)TokenKind.IDENTIFIER, token.Span, token.Start, token.End, token.Channel, token.Lexeme);
+                        prepared = builder;
+                    }
+                    else
+                    {
+                        inName = StartsName(token.Kind);
+                    }
+                }
+            }
+        }
+
+        if (prepared is ImmutableArray<Token>.Builder changed)
+        {
+            return changed.MoveToImmutable();
+        }
+
+        return tokens;
+    }
+
+    private static bool StartsName(int kind)
+    {
+        return kind == (int)TokenKind.USING || kind == (int)TokenKind.NAMESPACE;
+    }
+
+    private static HashSet<int> DeclaredKeywords()
+    {
+        var keywords = new HashSet<int>();
+        foreach (var kind in Enum.GetValues<TokenKind>())
+        {
+            if (MistLexer.IsDeclaredIn(kind, "tokens/keywords.storm"))
+            {
+                keywords.Add((int)kind);
+            }
+        }
+
+        return keywords;
+    }
+}

@@ -14,7 +14,7 @@ public sealed class StructuralIdentity
         this.facts = facts;
         same = Same;
         ignoringNames = DiffersAtMostInTupleNames;
-        selfClosed = owner => IsSelfClosed(owner);
+        selfClosed = IsSelfClosed;
     }
 
     public bool Same(IMistType left, IMistType right)

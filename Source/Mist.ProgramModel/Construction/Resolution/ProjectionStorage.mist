@@ -1,0 +1,50 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public abstract IProjectionStorage
+{
+    bool CompletesStorage { get; }
+    void CompleteStorage(IConcreteType declaration);
+    Standard.IEnumerable<IMistType> StoredTypes(IConcreteType declaration);
+}
+
+public static class ProjectionStorage
+{
+    public static void Prepare(IMistType argument, IProjectionStorage storage)
+    {
+        if (storage.CompletesStorage)
+        {
+            Visit(argument, new HashSet<IConcreteType>(), storage);
+        }
+    }
+
+    private static void Visit(IMistType argument, HashSet<IConcreteType> seen, IProjectionStorage storage)
+    {
+        var definition = argument;
+        if (argument is IConstructedType closed)
+        {
+            definition = closed.Definition;
+        }
+
+        if (definition is IConcreteType declaration && !declaration.Modifiers.IsIntrinsic && seen.Add(declaration))
+        {
+            storage.CompleteStorage(declaration);
+            if (declaration is IClassType && !declaration.Modifiers.IsReadonly)
+            {
+                return;
+            }
+
+            if (declaration.BaseType is IMistType parent)
+            {
+                Visit(parent, seen, storage);
+            }
+
+            foreach (var stored in storage.StoredTypes(declaration))
+            {
+                Visit(stored, seen, storage);
+            }
+        }
+    }
+}

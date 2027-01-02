@@ -260,7 +260,25 @@ internal static partial class OverloadResolution
     }
 
     private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false, bool RetypesArrays = false, bool ReadsEnums = false, bool Targeted = false)
-        where T : class, IOverload;
+        : IRankedApplicant
+        where T : class, IOverload
+    {
+        int IRankedSignature.TypeParameterCount => Method.TypeParametersList.Count;
+
+        bool IRankedSignature.HasPack => Method.TypeParametersList.Exists(parameter => parameter.IsPack);
+
+        int IRankedApplicant.TargetCount => Form.Arguments.Count;
+
+        IMistType IRankedSignature.ParameterType(int argumentCount, int index)
+        {
+            return ParameterTypeAt(Method, argumentCount, index);
+        }
+
+        IMistType IRankedApplicant.Target(int argument)
+        {
+            return Form.Arguments[argument].Target;
+        }
+    }
 
     /// <summary>
     /// One declaration per closed signature, and WHICH one is the language's rule rather than C#'s: a
@@ -492,41 +510,6 @@ internal static partial class OverloadResolution
     }
 
     /// <summary>
-    /// Every candidate is compared against every other rather than against a running winner, because
-    /// betterness is a partial order: A can beat the incumbent without beating the candidate it never
-    /// met. A running scan would leave beaten candidates in the reported tie -- one <c>int</c> against
-    /// <c>decimal</c>, <c>float</c> and <c>double</c> would name all three, though <c>float</c> beats
-    /// <c>double</c>.
-    /// </summary>
-    private static List<Applicant<T>> Maximal<T>(
-        List<Applicant<T>> applicable, IReadOnlyList<Expression> arguments, TypeInterner interner, ILambdaTrials? lambdas)
-        where T : class, IOverload
-    {
-        var maximal = new List<Applicant<T>>();
-
-        foreach(var candidate in applicable)
-        {
-            var beaten = false;
-
-            foreach(var other in applicable)
-            {
-                if(!ReferenceEquals(other, candidate) && IsBetter(other, candidate, arguments, interner, lambdas))
-                {
-                    beaten = true;
-                    break;
-                }
-            }
-
-            if(!beaten)
-            {
-                maximal.Add(candidate);
-            }
-        }
-
-        return maximal;
-    }
-
-    /// <summary>
     /// Whether the tied candidates can be told apart in a message. They cannot when two render
     /// identically, neither a parameter nor a constraint names two declarations that only share a simple name, and
     /// <see cref="InheritedConditions"/> does not set the two apart, which means
@@ -684,22 +667,6 @@ internal static partial class OverloadResolution
     /// </summary>
     internal static int CompareConversions(IMistType argument, IMistType left, IMistType right)
     {
-        if(ConversionRelation.IsIdentity(left, right))
-        {
-            return 0;
-        }
-
-        var leftIsExact = ConversionRelation.IsIdentity(argument, left);
-        var rightIsExact = ConversionRelation.IsIdentity(argument, right);
-
-        if(leftIsExact != rightIsExact)
-        {
-            return leftIsExact ? -1 : 1;
-        }
-
-        var leftToRight = ConversionRelation.IsNarrower(left, right);
-        var rightToLeft = ConversionRelation.IsNarrower(right, left);
-
-        return leftToRight == rightToLeft ? 0 : leftToRight ? -1 : 1;
+        return ConversionOrder.Conversions(argument, left, right, RankingRelations.Instance);
     }
 }

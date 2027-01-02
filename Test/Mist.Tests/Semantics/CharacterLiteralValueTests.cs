@@ -25,8 +25,12 @@ public sealed class CharacterLiteralValueTests
     [InlineData("'ab'")]
     [InlineData("'\\x'")]
     [InlineData("'\\'")]
+    [InlineData("QQQ")]
+    [InlineData("'Qx'")]
+    [InlineData("'''")]
     public void MalformedLexeme_IsRejected(string lexeme)
     {
-        _ = Assert.Throws<FormatException>(() => CharacterLiterals.Decode(lexeme));
+        var error = Assert.Throws<FormatException>(() => CharacterLiterals.Decode(lexeme));
+        Assert.Equal($"Invalid character literal: {lexeme}", error.Message);
     }
 }

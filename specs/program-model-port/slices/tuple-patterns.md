@@ -28,3 +28,26 @@ service's `Requirement` record and its value algebra remain private to that serv
   NarrowedPack serves the separate named type test using PackTypePositions.
 * `Construction/Binding/TupleCorrelation.cs` retains the value-domain call until refinements
   are available in Mist. No predicates or domain records cross the boundary.
+
+## Cost and proof
+
+On macOS arm64, a Release .NET 10 harness called the selected Mist assembly 500,000
+times per operation after 50,000 warmups. It reused the inputs, delegate and stub steps,
+accepted every element and measured elapsed time and current-thread allocations.
+These figures cover materialization and traversal only. They exclude recursive binding,
+value analysis, interning and final model construction. Timing varies with host load.
+
+| Input | Time per call | Allocated per call |
+|---|---:|---:|
+| Two pairs retained, common first column and mixed second column | 374.3 ns | 296 B |
+| Two open pack positions | 34.1 ns | 72 B |
+
+`TuplePatternPlanTests` checks the selected assembly and immediate stop on missing
+elements at Tier 1. Tier 2 exercises successive refinement filters, arity exclusion,
+zero and multiple survivors, syntax and constituent identity, and recovery over both
+inputs. Existing tuple, pack and failure tests cover the surrounding binder.
+`ProgramModelTargetTests` covers the shared target seam. The `TupleShapes` sample
+exercises both paths in AllFeaturesV2. In a separate CLI comparison against the
+pre-port compiler, both builds emitted identical files and printed identical lines.
+Replacing the first switch arm with `(_, var label) => "ambiguous"` retained MIST0481
+at the tuple's opening parenthesis.

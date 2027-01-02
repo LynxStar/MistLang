@@ -16,12 +16,12 @@ internal sealed class TypeInterner
 {
     private sealed class Pool
     {
-        internal Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, TypeListKey Arguments), AssociatedType> AssociatedTypes { get; } = [];
-        internal Dictionary<ConstructedTypeKey, ConstructedType> ConstructedTypes { get; } = [];
-        internal Dictionary<UnionTypeKey, UnionType> UnionTypes { get; } = [];
-        internal Dictionary<TypeListKey, TupleType> TupleTypes { get; } = [];
-        internal Dictionary<(TypeListKey Shape, bool IsPure, IMistType? ClrDelegateType), FunctionType> FunctionTypes { get; } = [];
-        internal Dictionary<AnonymousTypeKey, AnonymousType> AnonymousTypes { get; } = [];
+        internal Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, InternerTypeListKey Arguments), AssociatedType> AssociatedTypes { get; } = [];
+        internal Dictionary<InternerConstructedKey, ConstructedType> ConstructedTypes { get; } = [];
+        internal Dictionary<InternerUnionKey, UnionType> UnionTypes { get; } = [];
+        internal Dictionary<InternerTypeListKey, TupleType> TupleTypes { get; } = [];
+        internal Dictionary<(InternerTypeListKey Shape, bool IsPure, IMistType? ClrDelegateType), FunctionType> FunctionTypes { get; } = [];
+        internal Dictionary<InternerAnonymousKey, AnonymousType> AnonymousTypes { get; } = [];
         internal Dictionary<LiftedTypeKey, LiftedType> LiftedTypes { get; } = [];
         internal Dictionary<IMistType, UnknownValueType> UnknownValueTypes { get; } = new(ReferenceEqualityComparer.Instance);
         internal Dictionary<(IMistType Domain, IMistType Refinement, IMistType? Contract, TypeParameter? Slot), RefinementArgument> RefinementArguments { get; } = [];
@@ -233,7 +233,7 @@ internal sealed class TypeInterner
     public AssociatedType GetOrCreateAssociatedType(
         TypeParameter receiver, TypeSlot slot, IMistType closing, IReadOnlyList<IMistType> arguments)
     {
-        var key = (receiver, slot, closing, new TypeListKey(arguments));
+        var key = (receiver, slot, closing, new InternerTypeListKey(arguments));
         if(!pool.AssociatedTypes.TryGetValue(key, out var type))
         {
             type = new AssociatedType(receiver, slot, closing, arguments);
@@ -251,7 +251,7 @@ internal sealed class TypeInterner
         IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null, int? clrNonVectorArrayRank = null)
     {
         (definition, typeArguments) = ClassType.Project(definition, typeArguments);
-        var key = new ConstructedTypeKey(definition, typeArguments, enclosing, clrNonVectorArrayRank);
+        var key = new InternerConstructedKey(definition, typeArguments, enclosing, clrNonVectorArrayRank);
 
         if(pool.ConstructedTypes.TryGetValue(key, out var existing))
         {
@@ -282,7 +282,7 @@ internal sealed class TypeInterner
             return normalized[0];
         }
 
-        var key = new UnionTypeKey(normalized);
+        var key = new InternerUnionKey(normalized);
 
         if(pool.UnionTypes.TryGetValue(key, out var existing))
         {
@@ -314,7 +314,7 @@ internal sealed class TypeInterner
 
     public TupleType GetOrCreateTupleType(IReadOnlyList<IMistType> elementTypes)
     {
-        var key = new TypeListKey(elementTypes);
+        var key = new InternerTypeListKey(elementTypes);
 
         if(pool.TupleTypes.TryGetValue(key, out var existing))
         {
@@ -330,7 +330,7 @@ internal sealed class TypeInterner
         IReadOnlyList<IMistType> parameterTypes, IMistType returnType, bool isPure = false, IMistType? clrDelegateType = null)
     {
         var function = new FunctionType(parameterTypes, returnType, isPure, clrDelegateType);
-        var key = (new TypeListKey(function.TypeArgumentsInSourceOrder()), isPure, clrDelegateType);
+        var key = (new InternerTypeListKey(function.TypeArgumentsInSourceOrder()), isPure, clrDelegateType);
 
         if(pool.FunctionTypes.TryGetValue(key, out var existing))
         {
@@ -344,7 +344,7 @@ internal sealed class TypeInterner
     public AnonymousType GetOrCreateAnonymousType(
         IReadOnlyList<string> memberNames, IReadOnlyList<IMistType> memberTypes)
     {
-        var key = new AnonymousTypeKey(memberNames, memberTypes);
+        var key = new InternerAnonymousKey(memberNames, memberTypes);
 
         if(pool.AnonymousTypes.TryGetValue(key, out var existing))
         {
@@ -392,214 +392,6 @@ internal sealed class TypeInterner
         public override bool Equals(object? obj)
         {
             return obj is LiftedTypeKey other && Equals(other);
-        }
-
-        public override int GetHashCode()
-        {
-            return hashCode;
-        }
-    }
-
-    private readonly struct ConstructedTypeKey : IEquatable<ConstructedTypeKey>
-    {
-        private readonly IMistType definition;
-        private readonly IMistType[] typeArguments;
-        private readonly ConstructedType? enclosing;
-        private readonly int? clrNonVectorArrayRank;
-        private readonly int hashCode;
-
-        public ConstructedTypeKey(
-            IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing, int? clrNonVectorArrayRank)
-        {
-            this.definition = definition;
-            this.typeArguments = typeArguments.ToArray();
-            this.enclosing = enclosing;
-            this.clrNonVectorArrayRank = clrNonVectorArrayRank;
-
-            var hash = new HashCode();
-            hash.Add(RuntimeHelpers.GetHashCode(definition));
-            hash.Add(enclosing is null ? 0 : RuntimeHelpers.GetHashCode(enclosing));
-            hash.Add(clrNonVectorArrayRank);
-
-            foreach(var arg in this.typeArguments)
-            {
-                hash.Add(RuntimeHelpers.GetHashCode(arg));
-            }
-
-            hashCode = hash.ToHashCode();
-        }
-
-        public bool Equals(ConstructedTypeKey other)
-        {
-            if(!ReferenceEquals(definition, other.definition) || !ReferenceEquals(enclosing, other.enclosing)
-                || clrNonVectorArrayRank != other.clrNonVectorArrayRank)
-            {
-                return false;
-            }
-
-            if(typeArguments.Length != other.typeArguments.Length)
-            {
-                return false;
-            }
-
-            for(var i = 0; i < typeArguments.Length; i++)
-            {
-                if(!ReferenceEquals(typeArguments[i], other.typeArguments[i]))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        public override bool Equals(object? obj)
-        {
-            return obj is ConstructedTypeKey other && Equals(other);
-        }
-
-        public override int GetHashCode()
-        {
-            return hashCode;
-        }
-    }
-
-    /// <summary>
-    /// Key for union types: the normalized constituent list, compared positionally by
-    /// reference. Order-independence is the normalization's doing, not the key's.
-    /// </summary>
-    private readonly struct UnionTypeKey : IEquatable<UnionTypeKey>
-    {
-        private readonly IReadOnlyList<IMistType> constituents;
-        private readonly int hashCode;
-
-        public UnionTypeKey(IReadOnlyList<IMistType> constituents)
-        {
-            this.constituents = constituents;
-
-            var hash = new HashCode();
-
-            foreach(var c in constituents)
-            {
-                hash.Add(RuntimeHelpers.GetHashCode(c));
-            }
-
-            hashCode = hash.ToHashCode();
-        }
-
-        public bool Equals(UnionTypeKey other)
-        {
-            if(constituents.Count != other.constituents.Count)
-            {
-                return false;
-            }
-
-            for(var i = 0; i < constituents.Count; i++)
-            {
-                if(!ReferenceEquals(constituents[i], other.constituents[i]))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        public override bool Equals(object? obj)
-        {
-            return obj is UnionTypeKey other && Equals(other);
-        }
-
-        public override int GetHashCode()
-        {
-            return hashCode;
-        }
-    }
-
-    /// <summary>
-    /// Key for a structural type identified by an ordered list of type identities, which is both a
-    /// tuple's elements and a function's parameters-then-result. Shared because the two agree on what
-    /// identity means and not because they are alike: each keys its OWN dictionary, so a function
-    /// from int to int and an <c>(int, int)</c> never collide despite keying equal.
-    /// </summary>
-    private readonly struct TypeListKey : IEquatable<TypeListKey>
-    {
-        private readonly IMistType[] elementTypes;
-        private readonly int hashCode;
-
-        public TypeListKey(IReadOnlyList<IMistType> elementTypes)
-        {
-            this.elementTypes = elementTypes.ToArray();
-
-            var hash = new HashCode();
-
-            foreach(var t in this.elementTypes)
-            {
-                hash.Add(RuntimeHelpers.GetHashCode(t));
-            }
-
-            hashCode = hash.ToHashCode();
-        }
-
-        public bool Equals(TypeListKey other)
-        {
-            if(elementTypes.Length != other.elementTypes.Length)
-            {
-                return false;
-            }
-
-            for(var i = 0; i < elementTypes.Length; i++)
-            {
-                if(!ReferenceEquals(elementTypes[i], other.elementTypes[i]))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        public override bool Equals(object? obj)
-        {
-            return obj is TypeListKey other && Equals(other);
-        }
-
-        public override int GetHashCode()
-        {
-            return hashCode;
-        }
-    }
-
-    private readonly struct AnonymousTypeKey : IEquatable<AnonymousTypeKey>
-    {
-        private readonly string[] names;
-        private readonly TypeListKey types;
-        private readonly int hashCode;
-
-        public AnonymousTypeKey(IReadOnlyList<string> names, IReadOnlyList<IMistType> types)
-        {
-            this.names = names.ToArray();
-            this.types = new TypeListKey(types);
-
-            var hash = new HashCode();
-            hash.Add(this.types);
-
-            foreach(var name in this.names)
-            {
-                hash.Add(name, StringComparer.Ordinal);
-            }
-
-            hashCode = hash.ToHashCode();
-        }
-
-        public bool Equals(AnonymousTypeKey other)
-        {
-            return types.Equals(other.types) && names.AsSpan().SequenceEqual(other.names);
-        }
-
-        public override bool Equals(object? obj)
-        {
-            return obj is AnonymousTypeKey other && Equals(other);
         }
 
         public override int GetHashCode()

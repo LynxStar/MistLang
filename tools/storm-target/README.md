@@ -26,6 +26,7 @@ StormMistArtifacts=/tmp/storm-target/bin tools/test-ledger/run.sh
 `build.sh` runs resolve, validate, lower, `MemoizationAnalysisPass.Run` and the three renderers over one
 shared `EmissionContext`. `provenance.txt` records the commits, the compiler and the hash of each
 artifact. `MIST_CLI` selects another compiler's `mist.dll`.
+[`tools/seed-compiler`](../seed-compiler/README.md) packages one and runs both target scripts with it in isolation.
 
 ## What the variant contains
 

@@ -23,9 +23,11 @@ lookup ends.
 | The key `(string Signature, int? Closing, string? Alternate)` and its value | tuples in a `Dictionary` | `class StandingMethod`, held in a list for each signature | The merge owns it | Signature by ordinal text, then closing number and alternate by value | A signature that names an unresolved type gets a text no other has, so it is always kept | One object for each overload kept and one list for each signature |
 | `DefaultOverloadClosings` returning `Dictionary<MethodCandidate, (IMistType, int?)>?` | tuple, nullable | `class DefaultOrigin`: `Closing`, `Index`, in a dictionary by candidate; absent when no default needs its closing | The merge owns it; closings are borrowed | Closings by `AreSameClosing`, numbered in the order met | Absent, not empty | Only for a concrete receiver with an abstract default, as before |
 | The receiver tests (`is null`, `ConcreteType`, `TypeParameter or AbstractType`) | type patterns | `enum LookupReceiverKind`: `None`, `Concrete`, `Open`, `Other` | Value | Value | None | Read once for each merge. The C# read it up to three times |
-| `FilledSignatures`, `NativeSlotsByFiller` | LINQ | Loops over the candidates, and `class NativeFill`: `Filler`, `Slot` | The merge owns the sets | Signatures by ordinal text, methods and types by reference | None | The same questions in the same order |
-| `NativeSlotFills.HiddenProjectedMethods` | iterator | `IReadOnlyList<IMethod> HiddenBy(candidate)` | Caller owns the list; methods are borrowed | By reference | Empty for none | The merge always read it to the end, so materializing it asks nothing more |
-| `OverloadSignature.Conditions` | iterator | `IReadOnlyList<string> ConditionsOf(candidate)`, `ConditionsAlongPath(candidate)` | Caller owns the list | Ordinal text, sorted | Empty for none | Where the C# only asked whether there is a condition, the sorted list is now made. That is asked only of abstract slots that share a signature |
+| `FilledSignatures`, `NativeSlotsByFiller`, and the overloaded-default filter | LINQ | Loops in `FilledSignatures()`, `NativeSlotsByFiller()`, and `NamedClosings(defaults, closing)` | The merge owns the sets and maps | Signatures by ordinal text, methods and types by reference | Sets and maps with no matches are empty. The named-closing map is absent when no default needs it | Visits the same eligible candidates, keeping at most one filler entry per visible method and one default entry per candidate |
+| Merge-local `Dictionary.TryGetValue(..., out ...)` | CLR `out` | `Run()`, `Place(candidate, origin)`, and `DropSupersededSlots()` use membership checks and indexers. `List.Find` gives a nullable `StandingMethod` | All tables live for one merge | Uses the table's key equality and matches both alternate and closing in the standing group | A missing entry skips slot suppression, passes an absent origin, or starts a new reached-signature set or standing entry | A successful membership check may look up the key again. The standing match scans one signature group and allocates only when a new candidate stands |
+| `NativeSlotFills.Of` and its `Fill` record | iterator over records | `IReadOnlyList<NativeFill> NativeFillsOf(MethodCandidate candidate)`. `class NativeFill` carries `Filler` and `Slot` | One temporary list of borrowed methods per eligible concrete owner | Keeps iterator order and uses method identity. Ancestor and substitution stay in C# | Empty for no method fills. A duplicate visible filler still fails dictionary insertion | Consumes the owner-wide iterator and materializes one row per successful method fill, including names outside the lookup. The list is bounded by the owner's declared method count because each method can fill at most its nearest slot. The merge then filters by visible method identity |
+| `NativeSlotFills.HiddenProjectedMethods` | iterator | `IReadOnlyList<IMethod> HiddenBy(MethodCandidate candidate)` | One temporary list of borrowed methods per candidate in the native-slot pass | By reference, in projected ancestor and member order | Empty for no matches or an unresolved chain | The old union consumed the iterator to the end. The new list holds the same matches, bounded by the sum of method counts of the distinct projected ancestors on the base chain |
+| `OverloadSignature.Conditions` | iterator | `IReadOnlyList<string> ConditionsOf(MethodCandidate candidate)`, `IReadOnlyList<string> ConditionsAlongPath(MethodCandidate candidate)` | One temporary list per question, using strings rendered by the existing service | Distinct ordinal text, in sorted order. The path form substitutes through the receiver and path | Empty for no conditions | Each list holds at most one entry per constraint on the method's own type parameters and enclosing conditions. Signature joins consume all entries as before. Presence checks for repeated closed paths, competing abstract slots, and concrete default closings now keep the list through the count check |
 
 ## What the merge asks for
 
@@ -60,8 +62,11 @@ the merge unchanged.
    classes or structs the inherited one stands instead. A derived `Clone` farther away never replaces a nearer
    derived one or one a struct declares.
 4. The path returned is the winner's own, never the one of the declaration it replaced.
-5. Through a type parameter one declaration reached through two closings is kept once for each closed signature.
-6. Two unrelated abstracts' slots of one signature are both kept where either has a condition.
+5. When lookup closes signatures through paths, it normally keeps a declaration once per closed signature. A repeated
+   closed signature can still stand under a distinct alternate when the receiver is open, native slots are not being
+   read, and the declaration has a condition.
+6. Under the same competition rule, equal-signature slots on distinct, unrelated abstracts can both stand when
+   either has a condition.
 7. A method kept twice is copied, so each copy has its own path.
 
 ## The bridge
@@ -86,7 +91,30 @@ after warm-up, old and new code in one process. Each row builds a `CandidateSet`
 | One signature on three base classes | 3.4 us, 5,712 B | 3.5 us, 6,080 B | 3.5 us, 6,360 B |
 | One default at two closings | 7.2 us, 13,296 B | 7.1 us, 13,704 B | 7.2 us, 14,256 B |
 
-Rendering signatures is most of the time. The materialized rows and lists cost 7 to 13 percent more memory in Mist.
+For these four shapes, the Mist build allocated 7 to 13 percent more memory per lookup.
+
+### Materialized iterator paths
+
+These probes use Debug assemblies from the destination base `b82bbb9fa` and the integrated port `bc9b9e59e`.
+Each uses hand-built method groups and times creating a `CandidateSet`, adding the groups, and calling
+`Resolve`. Fixture construction is outside the measurement. Before timing, the probes check the iterator
+cardinalities and verify which methods stand, including the two path identities in the repeated-closing case.
+
+Measurements are per lookup on Windows x64 with .NET 10.0.14 and tiered compilation disabled. Each build ran in
+its own process, with 20,000 warm-up lookups and five rounds of 20,000 lookups per shape. A second pass reversed
+the build order. The table gives the fastest round of ten and the current thread's allocated bytes per lookup.
+
+| Lookup and nonempty iterator path | Before, µs / B | Seed twin, µs / B | Mist, µs / B |
+|---|---|---|---|
+| Native fills. A source class fills eight required methods on its projected base, with a single filler and its slot in the lookup. `NativeFillsOf` materializes all eight rows before filtering to one. | 19.24 / 20,328 | 20.62 / 21,144 | 18.73 / 20,664 |
+| Hidden projected methods. Four successive projected classes declare the same native signature. The `HiddenBy` lists contain three, two, one and zero matches, and the nearest method stands. | 10.56 / 14,640 | 11.08 / 15,224 | 10.17 / 14,872 |
+| Condition presence. An open receiver reaches one conditioned abstract declaration along two paths to the same closed signature. The second path calls `ConditionsOf` for a presence check with three conditions. | 7.77 / 11,000 | 8.38 / 11,616 | 8.27 / 12,000 |
+| Path condition join. A derived class and its base declare the same signature with distinct conditions. They both stand, joining three and two entries from `ConditionsAlongPath`. | 14.02 / 17,480 | 13.69 / 18,248 | 14.03 / 18,520 |
+| Declared condition join. A single candidate with a constraint overload name joins three entries from `ConditionsOf`. | 3.52 / 4,816 | 3.69 / 5,176 | 3.71 / 5,272 |
+
+These figures cover the entire lookup, including the merge's other allocations. The Mist build adds
+232 to 1,040 bytes per lookup in these cases. Round times varied on the shared machine, so the elapsed
+times describe the measured runs.
 
 ## Proof
 

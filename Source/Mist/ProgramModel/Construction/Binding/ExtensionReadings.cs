@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Model;
@@ -18,7 +17,7 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal sealed class ExtensionReadings
 {
-    private readonly Dictionary<Meeting, bool> answers = [];
+    private readonly ExtensionDecisionCache answers = new();
     private readonly Dictionary<SyntaxNode, IReadOnlySet<string>?> named = new(ReferenceEqualityComparer.Instance);
 
     public Meeting At(SyntaxNode call, MethodGroupExpression group, BindingContext ctx)
@@ -34,78 +33,42 @@ internal sealed class ExtensionReadings
 
     public bool? Known(Meeting call)
     {
-        return answers.TryGetValue(call, out var answered) ? answered : null;
+        return answers.Known(call.Key);
     }
 
     public void Made(Meeting call, bool answered)
     {
-        answers[call] = answered;
+        answers.Made(call.Key, answered);
     }
 
     internal readonly struct Meeting : IEquatable<Meeting>
     {
-        private readonly object?[] around;
-        private readonly int hash;
+        internal ExtensionMeeting Key { get; }
 
         public Meeting(SyntaxNode call, MethodGroupExpression group, IReadOnlySet<string>? names, BindingContext ctx)
         {
-            List<object?> met =
-            [
-                call, group.MemberName, ctx.TargetType, ctx.TargetTypeIsFailed, ctx.ReturnType, ctx.ReturnTypeIsFailed,
-                ctx.IsOperand, ctx.IsAsyncContext, ctx.InLambda, ctx.SettledMethodGroup, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice, ctx.Enums.IsWithheld,
-            ];
-
-            foreach(var local in Visible(names, ctx.Scope))
-            {
-                met.Add(local.Name);
-                met.Add(local.Type);
-                met.Add(BodyScope.NarrowedIn(ctx.Scope, local));
-            }
-
-            this = new Meeting(met);
+            Key = ExtensionReuse.At(new Environment(call, group, ctx), names);
         }
 
         public Meeting(IReadOnlyList<object?> met)
         {
-            around = [.. met];
-            var combined = new HashCode();
-
-            foreach(var part in around)
-            {
-                combined.Add(part);
-            }
-
-            hash = combined.ToHashCode();
+            Key = new ExtensionMeeting(met.Select(PartOf).ToArray());
         }
 
         public static IReadOnlySet<string>? Words(SyntaxNode written)
         {
-            return written.Origin is ParsedOrigin { Source: var source }
-                ? Regex.Matches(source.Contents.Substring(written.Span.Start, written.Span.Length), @"\w+").Select(word => word.Value).ToHashSet(StringComparer.Ordinal)
-                : null;
+            return ExtensionWords.Of(written.Origin is ParsedOrigin { Source: var source }
+                ? source.Contents.Substring(written.Span.Start, written.Span.Length) : null);
         }
 
         public static IEnumerable<LocalVariable> Visible(IReadOnlySet<string>? names, Scope? from)
         {
-            var visible = new SortedDictionary<string, LocalVariable>(StringComparer.Ordinal);
-
-            for(var scope = from; scope is not null; scope = scope.Parent)
-            {
-                if(scope is BodyScope body)
-                {
-                    foreach(var local in body.Locals.Values.Where(local => names?.Contains(local.Name) != false))
-                    {
-                        _ = visible.TryAdd(local.Name, local);
-                    }
-                }
-            }
-
-            return visible.Values;
+            return ExtensionReuse.Visible(names, Outward(from)).Select(item => ((LocalView)item).Local);
         }
 
         public bool Equals(Meeting other)
         {
-            return hash == other.hash && around.AsSpan().SequenceEqual(other.around);
+            return Key.Equals(other.Key);
         }
 
         public override bool Equals(object? obj)
@@ -115,7 +78,79 @@ internal sealed class ExtensionReadings
 
         public override int GetHashCode()
         {
-            return hash;
+            return Key.GetHashCode();
         }
+    }
+
+    private static IExtensionPart Absent { get; } = new Part(null);
+    private static IExtensionPart Yes { get; } = new Part(true);
+    private static IExtensionPart No { get; } = new Part(false);
+
+    internal static IExtensionPart PartOf(object? value)
+    {
+        return value is null ? Absent : value is bool flag ? PartOf(flag) : new Part(value);
+    }
+
+    private static IExtensionPart PartOf(bool value)
+    {
+        return value ? Yes : No;
+    }
+
+    private sealed class Part(object? value) : IExtensionPart
+    {
+        private readonly object? value = value;
+
+        public int Hash => value?.GetHashCode() ?? 0;
+
+        public bool Same(IExtensionPart other)
+        {
+            return other is Part part && Equals(value, part.value);
+        }
+    }
+
+    private static IEnumerable<IExtensionLocal> Outward(Scope? from)
+    {
+        if(from is null)
+        {
+            yield break;
+        }
+
+        for(var scope = from; scope is not null; scope = scope.Parent)
+        {
+            if(scope is BodyScope body)
+            {
+                foreach(var local in body.Locals.Values)
+                {
+                    yield return new LocalView(local, from);
+                }
+            }
+        }
+    }
+
+    private sealed class LocalView(LocalVariable local, Scope from) : IExtensionLocal
+    {
+        public LocalVariable Local => local;
+        public string Name => local.Name;
+        public IExtensionPart Named => PartOf(local.Name);
+        public IExtensionPart Type => PartOf(local.Type);
+        public IExtensionPart Narrowed => PartOf(BodyScope.NarrowedIn(from, local));
+    }
+
+    private sealed class Environment(SyntaxNode call, MethodGroupExpression group, BindingContext ctx) : IExtensionEnvironment
+    {
+        public IExtensionPart Syntax => PartOf(call);
+        public IExtensionPart MemberName => PartOf(group.MemberName);
+        public IExtensionPart TargetType => PartOf(ctx.TargetType);
+        public IExtensionPart TargetFailed => PartOf(ctx.TargetTypeIsFailed);
+        public IExtensionPart ReturnType => PartOf(ctx.ReturnType);
+        public IExtensionPart ReturnFailed => PartOf(ctx.ReturnTypeIsFailed);
+        public IExtensionPart IsOperand => PartOf(ctx.IsOperand);
+        public IExtensionPart IsAsync => PartOf(ctx.IsAsyncContext);
+        public IExtensionPart InLambda => PartOf(ctx.InLambda);
+        public IExtensionPart Settled => PartOf(ctx.SettledMethodGroup);
+        public IExtensionPart FlagsWithheld => PartOf(ctx.Flags.IsWithheld);
+        public IExtensionPart FlagsSecondChoice => PartOf(ctx.Flags.IsSecondChoice);
+        public IExtensionPart EnumsWithheld => PartOf(ctx.Enums.IsWithheld);
+        public IEnumerable<IExtensionLocal> Outward => ExtensionReadings.Outward(ctx.Scope);
     }
 }

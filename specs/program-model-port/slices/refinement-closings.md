@@ -69,7 +69,9 @@ what the Mist slice does.
 
 | Claim | Where |
 |---|---|
-| Eligibility, completion and proof order, domain choices, slot order, span and intrinsic exceptions, inherited storage | `RefinementClosingDecisionTests`, Tier 1 |
+| Eligibility, completion and proof order, domain choices, slot order, span and intrinsic exceptions, inherited storage | `RefinementClosingDecisionTests`, Tier 1, with directly constructed entities and stub `IRefinementProofs`, `IAdmittedValues`, `IClosingFacts`, `IMemberClosing` and `ITypeReading` dependencies |
+| Domain proof selection and lazy evaluation | The same class checks forwarding before implication, unknown source values before domain values, and the everything fallback only for an unknown domain |
+| Inherited storage selection and lazy evaluation | The same class supplies substituted arguments as facts and checks own-before-enclosing order, stopping at the first unknown and asking for one closing |
 | The Mist path ran | The same class compares the assembly of each type with the one the build selected |
 | Real domains, interning, projected reads and the exact refusal answer as before | `RefinementClosingDomainTests`, `RefinementSlotResolutionTests`, `ReadonlyStampableDomainDecisionTests`, `ClosingHasNoValueDecisionTests`, Tier 1, unchanged |
 | Everything else is unchanged | The full suite on both builds |

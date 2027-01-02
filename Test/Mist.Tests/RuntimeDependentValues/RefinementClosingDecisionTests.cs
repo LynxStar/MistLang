@@ -1,11 +1,10 @@
 using System.Reflection;
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -15,15 +14,20 @@ namespace Mist.Tests.RuntimeDependentValues;
 [Trait("Tier", "1")]
 public sealed class RefinementClosingDecisionTests
 {
-    private readonly HandBuiltSlots slots = new();
+    private readonly ClassType integer = HandBuiltModel.Class("Int");
+    private readonly RefinedType domain;
+    private readonly ClosingFacts facts = new();
     private readonly RefinementArgument range;
     private readonly UnknownValueType hidden;
 
     public RefinementClosingDecisionTests()
     {
-        range = slots.Refinements.Built.Interner.GetOrCreateRefinement(
-            slots.Int, slots.Refinements.Between(slots.Int, 11L, 29L, "Range"), slots.ZeroOrPositive);
-        hidden = new UnknownValueType(slots.Int);
+        domain = HandBuiltModel.Refined(integer, "Domain");
+        range = new RefinementArgument(integer, HandBuiltModel.Refined(integer, "Range"), domain);
+        hidden = new UnknownValueType(integer);
+        facts.Forms[range] = TypeForm.Refinement;
+        facts.Forms[hidden] = TypeForm.UnknownValue;
+        facts.Forms[UnknownType.Instance] = TypeForm.Unknown;
     }
 
     [Fact]
@@ -59,18 +63,18 @@ public sealed class RefinementClosingDecisionTests
         {
             IsDependent = shape != "type parameter",
             PackKind = shape == "pack" ? TypePackKind.Bracketed : TypePackKind.None,
-            DeclaringMethod = shape == "method's own" ? new Method("Pick", slots.Int, [], new MemberModifiers()) : null,
-            Domain = shape == "resolved" ? slots.ZeroOrPositive : null,
+            DeclaringMethod = shape == "method's own" ? new Method("Pick", integer, [], new MemberModifiers()) : null,
+            Domain = shape == "resolved" ? domain : null,
         };
         var questions = new Questions
         {
-            Completed = shape == "unresolved" ? null : slots.ZeroOrPositive,
+            Completed = shape == "unresolved" ? null : domain,
             Proven = shape != "foreign",
             Closed = range,
         };
 
         var argument = RefinementDomains.Argument(
-            shape == "plain argument" ? slots.Int : range.Refinement, slot, domainsPending: false, questions, questions);
+            shape == "plain argument" ? integer : range.Refinement, slot, domainsPending: false, questions, questions);
 
         Assert.Same(shape is "dependent" or "resolved" ? range : null, argument);
         Assert.Equal(asked, string.Join(", ", questions.Asked));
@@ -94,38 +98,48 @@ public sealed class RefinementClosingDecisionTests
     }
 
     [Theory]
-    [InlineData("Int", "AtLeastZero", true)]
-    [InlineData("Range", "AtLeastZero", true)]
-    [InlineData("Range", "AtLeastTwenty", false)]
-    [InlineData("Range", "Int", true)]
-    [InlineData("Word", "Int", false)]
-    public void ValuesMustBeKnownToLieInsideTheDomain(string written, string domain, bool lies)
+    [InlineData("plain", true, "stampable, refined")]
+    [InlineData("unknown source", false, "stampable, refined, source values")]
+    [InlineData("unknown domain", true, "stampable, refined, source values, domain values, everything, subset")]
+    [InlineData("included", true, "stampable, refined, source values, domain values, subset")]
+    [InlineData("excluded", false, "stampable, refined, source values, domain values, subset")]
+    public void DomainMembershipUsesOnlyKnownValuesAndAnUnknownDomainAdmitsEverything(string shape, bool lies, string asked)
     {
-        var argument = new RefinementArgument(slots.Int, Named(written), contract: null);
+        var written = shape == "plain" ? integer : range.Refinement;
+        var questions = new Questions { Closed = range, Source = written, Target = domain };
+        var admitted = new Values(questions.Asked, expected: null, included: true);
+        var target = shape == "unknown domain" ? null : admitted;
+        questions.AllValues = admitted;
+        questions.Values[written] = shape == "unknown source" ? null : new Values(questions.Asked, target ?? admitted, lies);
+        questions.Values[domain] = target;
 
-        Assert.Equal(lies, RefinementClosings.LiesInDomain(argument, Named(domain)));
+        Assert.Equal(lies, RefinementDomains.LiesInDomain(written, domain, questions));
+        Assert.Equal(asked, string.Join(", ", questions.Asked));
     }
 
     [Theory]
-    [InlineData("Range", "Int", true)]
-    [InlineData("Word", "Int", false)]
-    [InlineData("Int", "AtLeastZero", false)]
-    public void AStampedTypeFitsWhereItForwardsAndHoldsTheTargetsRefinement(string source, string target, bool fits)
+    [InlineData(false, false, false, false, "forwards")]
+    [InlineData(true, false, false, true, "forwards, refined")]
+    [InlineData(true, true, false, false, "forwards, refined, includes")]
+    [InlineData(true, true, true, true, "forwards, refined, includes")]
+    public void AStampedTypeRequiresForwardingBeforeAnyTargetRefinementProof(bool forwards, bool refined, bool includes, bool fits, string asked)
     {
-        Assert.Equal(fits, RefinementClosings.StampedTypeFits(Named(source), Named(target)));
+        var target = refined ? (IMistType)domain : integer;
+        var questions = new Questions { Closed = range, Source = range.Refinement, Target = target, Proven = forwards, Included = includes };
+
+        Assert.Equal(fits, RefinementDomains.StampedTypeFits(range.Refinement, target, questions));
+        Assert.Equal(asked, string.Join(", ", questions.Asked));
     }
 
-    private IMistType Named(string name)
+    [Theory]
+    [InlineData(false, "stampable, forwards")]
+    [InlineData(true, "stampable, forwards, refined")]
+    public void AReadonlyStampableDomainUsesTypeCompatibility(bool forwards, string asked)
     {
-        return name switch
-        {
-            "Int" => slots.Int,
-            "Range" => range.Refinement,
-            "AtLeastZero" => slots.ZeroOrPositive,
-            "AtLeastTwenty" => slots.Refinements.Refine(slots.Int, ComparisonKind.GreaterThanOrEqual, 20L, name),
-            "Word" => slots.Refinements.Regex("[a-z]+", name),
-            _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
-        };
+        var questions = new Questions { Closed = range, Source = range.Refinement, Target = integer, Proven = forwards, ReadonlyStampable = true };
+
+        Assert.Equal(forwards, RefinementDomains.LiesInDomain(range.Refinement, integer, questions));
+        Assert.Equal(asked, string.Join(", ", questions.Asked));
     }
 
     [Theory]
@@ -138,11 +152,11 @@ public sealed class RefinementClosingDecisionTests
     public void TheFirstSlotThatNamesNoValueIsFound(string first, string second, string? refined, string? unspecified, string? uncreated)
     {
         var pair = Dependent(HandBuiltModel.Class("Pair<>"), "A", "B");
-        var closing = slots.Closed(pair, Argument(first), Argument(second));
+        var closing = new ConstructedType(pair, [Argument(first), Argument(second)]);
 
-        Assert.Equal(refined, RefinementClosings.Slot(closing)?.Parameter.Name);
-        Assert.Equal(unspecified, RefinementClosings.UnspecifiedSlot(closing)?.Name);
-        Assert.Equal(uncreated, RefinementClosings.NoCreationValue(closing)?.Name);
+        Assert.Equal(refined, ClosingValues.Find(closing, ValueGap.Refinement, facts, facts)?.Parameter.Name);
+        Assert.Equal(unspecified, ClosingValues.Find(closing, ValueGap.Unspecified, facts, facts)?.Parameter.Name);
+        Assert.Equal(uncreated, ClosingValues.Find(closing, ValueGap.Creation, facts, facts)?.Parameter.Name);
     }
 
     [Theory]
@@ -155,9 +169,9 @@ public sealed class RefinementClosingDecisionTests
         var around = new ConstructedType(Dependent(HandBuiltModel.Class("Around<>"), "Outer"), [Argument(outer)]);
         var closing = new ConstructedType(Dependent(HandBuiltModel.Class("Within<>"), "Inner"), [Argument(inner)], around);
 
-        Assert.Equal(found, RefinementClosings.Slot(closing)?.Parameter.Name);
-        Assert.Equal(found, RefinementClosings.NoValue(closing)?.Name);
-        Assert.Equal(inner == "range" ? "range" : outer, ReferenceEquals(RefinementClosings.Slot(closing)?.Argument, range) ? "range" : "5");
+        Assert.Equal(found, ClosingValues.Find(closing, ValueGap.Refinement, facts, facts)?.Parameter.Name);
+        Assert.Equal(found, ClosingValues.NoValue(closing, null, facts, facts)?.Name);
+        Assert.Equal(inner == "range" ? "range" : outer, ReferenceEquals(ClosingValues.Find(closing, ValueGap.Refinement, facts, facts)?.Argument, range) ? "range" : "5");
     }
 
     [Theory]
@@ -173,34 +187,35 @@ public sealed class RefinementClosingDecisionTests
             PackKind = shape == "pack" ? TypePackKind.Bracketed : TypePackKind.None,
         });
 
-        Assert.Null(RefinementClosings.Slot(new ConstructedType(box, [range])));
-        Assert.Null(RefinementClosings.UnspecifiedSlot(new ConstructedType(box, [hidden])));
+        Assert.Null(ClosingValues.Find(new ConstructedType(box, [range]), ValueGap.Refinement, facts, facts));
+        Assert.Null(ClosingValues.Find(new ConstructedType(box, [hidden]), ValueGap.Unspecified, facts, facts));
     }
 
     [Fact]
     public void ASpansUnknownLengthIsNoGapInCreationButTheTypeAroundItIsStillRead()
     {
         var span = Dependent(new StructType(WellKnownTypes.Span.Name, WellKnownTypes.Span.Namespace, new Scope(null), null, null), "Length");
+        facts.Span = span;
         var around = new ConstructedType(Dependent(HandBuiltModel.Class("Around<>"), "Outer"), [hidden]);
 
-        Assert.Null(RefinementClosings.NoCreationValue(new ConstructedType(span, [hidden])));
-        Assert.Equal("Length", RefinementClosings.UnspecifiedSlot(new ConstructedType(span, [hidden]))?.Name);
-        Assert.Equal("Outer", RefinementClosings.NoCreationValue(new ConstructedType(span, [hidden], around))?.Name);
+        Assert.Null(ClosingValues.Find(new ConstructedType(span, [hidden]), ValueGap.Creation, facts, facts));
+        Assert.Equal("Length", ClosingValues.Find(new ConstructedType(span, [hidden]), ValueGap.Unspecified, facts, facts)?.Parameter.Name);
+        Assert.Equal("Outer", ClosingValues.Find(new ConstructedType(span, [hidden], around), ValueGap.Creation, facts, facts)?.Parameter.Name);
     }
 
     [Fact]
     public void StorageNeedsAValueWhereATupleHoldsARefinedClosingAtAnyDepth()
     {
         var cell = Dependent(HandBuiltModel.Class("Cell<>"), "N");
-        var refined = slots.Closed(cell, range);
+        var refined = new ConstructedType(cell, [range]);
         var supplied = Dependent(HandBuiltModel.Struct("Supplied<>"), "N");
         supplied.Modifiers = new MemberModifiers { IsIntrinsic = true };
 
-        Assert.True(RefinementClosings.StorageNeedsValue(refined));
-        Assert.True(RefinementClosings.StorageNeedsValue(new TupleType([slots.Int, new TupleType([slots.Int, refined])])));
-        Assert.False(RefinementClosings.StorageNeedsValue(new TupleType([slots.Int, slots.Closed(cell, hidden)])));
-        Assert.False(RefinementClosings.StorageNeedsValue(new TupleType([slots.Closed(supplied, range)])));
-        Assert.False(RefinementClosings.StorageNeedsValue(slots.Int));
+        Assert.True(ClosingValues.StorageNeedsValue(refined, facts, facts));
+        Assert.True(ClosingValues.StorageNeedsValue(new TupleType([integer, new TupleType([integer, refined])]), facts, facts));
+        Assert.False(ClosingValues.StorageNeedsValue(new TupleType([integer, new ConstructedType(cell, [hidden])]), facts, facts));
+        Assert.False(ClosingValues.StorageNeedsValue(new TupleType([new ConstructedType(supplied, [range])]), facts, facts));
+        Assert.False(ClosingValues.StorageNeedsValue(integer, facts, facts));
     }
 
     [Theory]
@@ -213,33 +228,40 @@ public sealed class RefinementClosingDecisionTests
         var around = Dependent(HandBuiltModel.Class("Around<>"), "M");
         var owner = Dependent(new ClassType("Store<>", "Probe", new Scope(null), around, null), "N");
         var heir = HandBuiltModel.Class("Heir");
-        var hits = new Field("hits", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
-        var path = new ConstructedType(owner, [Argument(inner)], new ConstructedType(around, [Argument(outer)]));
+        var hits = new Field("hits", integer, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var member = new FieldResult(hits, owner, []);
+        facts.Arguments[owner.TypeParametersList[0]] = Argument(inner);
+        facts.Arguments[around.TypeParametersList[0]] = Argument(outer);
+        facts.Subject = heir;
+        facts.Member = member;
 
-        Assert.Equal(found, RefinementClosings.NoValue(heir, new FieldResult(hits, owner, [path]))?.Name);
+        Assert.Equal(found, ClosingValues.NoValue(heir, member, facts, facts)?.Name);
+        Assert.Equal(inner == "hidden" ? "N" : "N, M", string.Join(", ", facts.ReadSlots.Select(slot => slot.Name)));
+        Assert.Equal(1, facts.Closings);
     }
 
     [Fact]
     public void AnInstanceFieldIsReachedThroughNoStorageOfTheType()
     {
         var cell = Dependent(HandBuiltModel.Class("Cell<>"), "N");
-        var own = new Field("own", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = cell };
-        var store = new Property("Store", slots.Int, new MemberModifiers()) { Getter = new PropertyAccessor { IsAuto = true } };
+        var own = new Field("own", integer, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = cell };
+        var store = new Property("Store", integer, new MemberModifiers()) { Getter = new PropertyAccessor { IsAuto = true } };
 
-        Assert.False(RefinementClosings.HoldsStorage(new FieldResult(own, cell, [])));
-        Assert.False(RefinementClosings.HoldsStorage(new PropertyResult(store, cell, [])));
-        Assert.Null(RefinementClosings.NoValue(slots.Closed(cell, range), new FieldResult(own, cell, [])));
+        Assert.False(ClosingValues.HoldsStorage(new FieldResult(own, cell, []), facts));
+        Assert.False(ClosingValues.HoldsStorage(new PropertyResult(store, cell, []), facts));
+        Assert.Null(ClosingValues.NoValue(new ConstructedType(cell, [range]), new FieldResult(own, cell, []), facts, facts));
     }
 
     [Fact]
     public void ARefusedStaticPropertyIsNamed()
     {
         var cell = Dependent(HandBuiltModel.Class("Cell<>"), "N");
-        var store = new Property("Store", slots.Int, new MemberModifiers { IsStatic = true }) { Getter = new PropertyAccessor { IsAuto = true } };
-        var diagnostics = new DiagnosticBag();
+        var store = new Property("Store", integer, new MemberModifiers { IsStatic = true }) { Getter = new PropertyAccessor { IsAuto = true } };
+        var refusal = ClosingValues.Refusal(new ConstructedType(cell, [range]), new PropertyResult(store, cell, []), facts, facts);
 
-        Assert.True(RefinementClosings.Refuse(slots.Closed(cell, range), new PropertyResult(store, cell, []), HandBuiltModel.Node(), diagnostics));
-        Assert.Contains("auto-property 'Store' reached", Assert.Single(diagnostics.ToImmutableArray()).Message, StringComparison.Ordinal);
+        Assert.NotNull(refusal);
+        Assert.Same(cell.TypeParametersList[0], refusal.Parameter);
+        Assert.Equal("Store", refusal.Member);
     }
 
     private IMistType Argument(string name)
@@ -249,7 +271,7 @@ public sealed class RefinementClosingDecisionTests
             "range" => range,
             "hidden" => hidden,
             "unknown" => UnknownType.Instance,
-            _ => slots.Literal(5),
+            _ => new LiftedType(integer, 5L),
         };
     }
 
@@ -258,7 +280,7 @@ public sealed class RefinementClosingDecisionTests
         foreach(var name in names)
         {
             definition.TypeParametersList.Add(
-                new TypeParameter(name, definition.TypeParametersList.Count, definition.Scope, definition) { IsDependent = true, Domain = (MistType)slots.Int });
+                new TypeParameter(name, definition.TypeParametersList.Count, definition.Scope, definition) { IsDependent = true, Domain = integer });
         }
 
         return definition;
@@ -273,6 +295,18 @@ public sealed class RefinementClosingDecisionTests
         public bool Proven { get; init; }
 
         public required IMistType Closed { get; init; }
+
+        public IMistType? Source { get; init; }
+
+        public IMistType? Target { get; init; }
+
+        public bool Included { get; init; }
+
+        public bool ReadonlyStampable { get; init; }
+
+        public Dictionary<IMistType, IAdmittedValues?> Values { get; } = [];
+
+        public IAdmittedValues? AllValues { get; set; }
 
         public void Complete(ITypeParameter slot)
         {
@@ -316,25 +350,209 @@ public sealed class RefinementClosingDecisionTests
         public bool Forwards(IMistType source, IMistType target)
         {
             Asked.Add("forwards");
+            if(Source is not null)
+            {
+                Assert.Same(Source, source);
+                Assert.Same(Target, target);
+            }
+
             return Proven;
         }
 
         public bool Includes(IMistType source, IRefinedType refinement)
         {
-            throw new NotSupportedException();
+            Asked.Add("includes");
+            Assert.Same(Source, source);
+            Assert.Same(Target, refinement);
+            return Included;
         }
 
         public bool IsReadonlyStampable(IMistType domain)
         {
-            throw new NotSupportedException();
+            Asked.Add("stampable");
+            Assert.Same(Target, domain);
+            return ReadonlyStampable;
         }
 
         public IAdmittedValues? ValuesOf(IMistType subject)
         {
-            throw new NotSupportedException();
+            Asked.Add(ReferenceEquals(subject, Source) ? "source values" : "domain values");
+            return Values[subject];
         }
 
         public IAdmittedValues Everything()
+        {
+            Asked.Add("everything");
+            return AllValues ?? throw new NotSupportedException();
+        }
+    }
+
+    private sealed class Values(List<string> asked, IAdmittedValues? expected, bool included) : IAdmittedValues
+    {
+        public bool IsSubsetOf(IAdmittedValues other)
+        {
+            asked.Add("subset");
+            Assert.Same(expected, other);
+            return included;
+        }
+    }
+
+    private sealed class ClosingFacts : IClosingFacts, IMemberClosing, ITypeReading
+    {
+        public Dictionary<ITypeParameter, IMistType> Arguments { get; } = [];
+
+        public Dictionary<IMistType, TypeForm> Forms { get; } = [];
+
+        public List<ITypeParameter> ReadSlots { get; } = [];
+
+        public IMistType? Subject { get; set; }
+
+        public LookupResult? Member { get; set; }
+
+        public IMistType? Span { get; set; }
+
+        public int Closings { get; private set; }
+
+        public bool IsDependent(ITypeParameter slot)
+        {
+            return ((TypeParameter)slot).IsDependent;
+        }
+
+        public bool IsPack(ITypeParameter slot)
+        {
+            return ((TypeParameter)slot).IsPack;
+        }
+
+        public bool IsOfMethod(ITypeParameter slot)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IMistType Unwrapped(IMistType subject)
+        {
+            return subject;
+        }
+
+        public bool IsSpan(IMistType definition)
+        {
+            return ReferenceEquals(Span, definition);
+        }
+
+        public ITypeParameter? ProjectedSlot(IProperty property)
+        {
+            return null;
+        }
+
+        public bool HasBackingStorage(IProperty property)
+        {
+            return true;
+        }
+
+        public IMemberClosing ClosingAt(IMistType subject, LookupResult member)
+        {
+            Assert.Same(Subject, subject);
+            Assert.Same(Member, member);
+            Closings++;
+            return this;
+        }
+
+        public IMistType ArgumentOf(ITypeParameter slot)
+        {
+            ReadSlots.Add(slot);
+            return Arguments[slot];
+        }
+
+        public TypeForm FormOf(IMistType subject)
+        {
+            return Forms.GetValueOrDefault(subject, TypeForm.Other);
+        }
+
+        public IReadOnlyList<ITypeParameter> TypeParametersOf(IMistType definition)
+        {
+            return ((IMemberType)definition).TypeParameters;
+        }
+
+        public IMistType DomainOf(IMistType value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public string WrittenNameOf(IMistType value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IReadOnlyList<IMistType> ElementsOf(IMistType pack)
+        {
+            throw new NotSupportedException();
+        }
+
+        public string NamespaceOf(IMistType declared)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IMistType? ProjectionSourceOf(IMistType definition)
+        {
+            throw new NotSupportedException();
+        }
+
+        public OwnershipKind ProjectionModeOf(IMistType definition)
+        {
+            throw new NotSupportedException();
+        }
+
+        public string QualifierOf(OwnershipKind ownership)
+        {
+            throw new NotSupportedException();
+        }
+
+        public TypePackKind PackKindOf(ITypeParameter parameter)
+        {
+            throw new NotSupportedException();
+        }
+
+        public OwnershipKind? ProjectedOwnershipOf(ITypeParameter parameter)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IMethod? DeclaringMethodOf(ITypeParameter parameter)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IExtensionBlock? ExtensionBlockOf(ITypeParameter parameter)
+        {
+            throw new NotSupportedException();
+        }
+
+        public bool SpellsAsBase(IRefinedType refined)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IReadOnlyList<ITypeParameter> ClosedParametersOf(IRefinedType refined)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IMistType? ClosingOf(IRefinedType refined, ITypeParameter parameter)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IMistType? DeclaringTypeOf(IMethod method)
+        {
+            throw new NotSupportedException();
+        }
+
+        public bool IsExtensionMethod(IMethod method)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IMistType? ReceiverTypeOf(IExtensionBlock block)
         {
             throw new NotSupportedException();
         }

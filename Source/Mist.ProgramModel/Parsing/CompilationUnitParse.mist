@@ -1,0 +1,91 @@
+using System;
+using System.Collections.Immutable;
+using Mist.Generated;
+using Storm.Runtime;
+
+namespace Mist.Parsing;
+
+public abstract ICompilationUnitHost
+{
+    void ReportEntry(DiagnosticEntry entry);
+    void ScanTokens(TokenStream stream, SyntaxNode? root);
+    bool RecoverIncomplete(int farthest);
+    void ReportIncomplete(Token token, string described);
+    void Validate(SyntaxNode root);
+}
+
+public sealed class CompilationUnitParse
+{
+    private readonly DiagnosticBag entries;
+    private int end;
+    private int farthest;
+
+    public TokenStream Stream { get; }
+    public SyntaxNode? Root { get; private set; }
+
+    public CompilationUnitParse(string path, string contents, ImmutableArray<Token> tokens)
+    {
+        this.entries = new DiagnosticBag();
+        this.end = 0;
+        this.farthest = 0;
+        this.Stream = new TokenStream(new SourceText(path, contents), QualifiedNameTokens.Prepare(tokens));
+        this.Root = void;
+    }
+
+    public void Read()
+    {
+        var (root, end, farthest) = MistParser.WithPositions.ParseCompilationUnit(this.Stream, this.entries);
+        this.Root = root;
+        this.end = end;
+        this.farthest = farthest;
+    }
+
+    public void Report(ICompilationUnitHost host)
+    {
+        foreach (var entry in this.entries.Entries)
+        {
+            host.ReportEntry(entry);
+        }
+
+        host.ScanTokens(this.Stream, this.Root);
+
+        if (this.Root is SyntaxNode root)
+        {
+            this.ReportUnconsumed(host);
+            host.Validate(root);
+        }
+    }
+
+    private void ReportUnconsumed(ICompilationUnitHost host)
+    {
+        var tokens = this.Stream.DefaultChannelTokens;
+        // The CompilationUnit rule leaves the end-of-file token unconsumed, so it is not counted.
+        var content = tokens.Length;
+        if (content > 0 && tokens[content - 1].Kind == (int)TokenKind.EndOfFile)
+        {
+            content = content - 1;
+        }
+
+        if (this.end >= content)
+        {
+            return;
+        }
+
+        var deepest = Math.Min(this.farthest, tokens.Length - 1);
+        if (!host.RecoverIncomplete(deepest))
+        {
+            var token = tokens[deepest];
+            host.ReportIncomplete(token, Describe(token));
+        }
+    }
+
+    private static string Describe(Token token)
+    {
+        if (token.Kind == (int)TokenKind.EndOfFile)
+        {
+            return "end of file";
+        }
+
+        return $"'{token.Lexeme}'";
+    }
+}

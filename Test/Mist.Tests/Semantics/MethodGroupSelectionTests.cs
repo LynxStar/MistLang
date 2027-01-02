@@ -45,6 +45,63 @@ public sealed class MethodGroupSelectionTests
         Assert.Equal(new[] { "hidden", "refused", "specific" }, facts.Filters);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyEverySecondPassAsksForProof(bool byReturn)
+    {
+        var facts = new Facts();
+        (byReturn ? facts.ReturnTypes : facts.ParameterTypes)[facts.Method] = facts.Other;
+        (byReturn ? facts.ReturnTypes : facts.ParameterTypes)[facts.Fallback] = facts.Other;
+
+        Assert.Empty(MethodGroupSelection.Select(facts.Target, facts).Matches);
+
+        Assert.Equal(new[] { 1, 3, 5, 7 }, facts.ProofPasses);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ExactCandidateWinsBeforeProofIsAskedInEitherList(bool lessSpecific, bool byReturn)
+    {
+        var facts = new Facts { ProvesAll = true };
+        (byReturn ? facts.ReturnTypes : facts.ParameterTypes)[facts.Method] = facts.Other;
+        IReadOnlyList<IMethod> both = [facts.Method, facts.Fallback];
+        facts.Primary = lessSpecific ? [] : both;
+        facts.LessSpecific = lessSpecific ? both : [];
+
+        Assert.Same(facts.Fallback, MethodGroupSelection.Select(facts.Target, facts).Winner?.Method);
+        Assert.Empty(facts.ProofPasses);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReturnThatOwesProofClosesOnlyInAProofPass(bool proof)
+    {
+        var facts = new Facts { ProvesAll = true };
+
+        Assert.Equal(proof, MethodGroupSelection.Close(facts.Method, [facts.Type], facts.Other, proof, facts) is not null);
+        Assert.Equal(proof ? 1 : 0, facts.Proofs);
+    }
+
+    [Fact]
+    public void FixedArityBreaksAReturnDifferenceOnlyWhenNoResultIsExpected()
+    {
+        var facts = new Facts { ProvesAll = true };
+        facts.FixedMethod = facts.Method;
+        facts.Primary = [facts.Method, facts.Fallback];
+        facts.ReturnTypes[facts.Fallback] = facts.Other;
+
+        Assert.Same(facts.Type, MethodGroupSelection.ResultType([facts.Type], facts, false));
+
+        facts.ParameterTypes[facts.Method] = facts.Other;
+        facts.ParameterTypes[facts.Fallback] = facts.Other;
+        Assert.True(MethodGroupSelection.Select(facts.Target, facts).Ambiguous);
+    }
+
     [Fact]
     public void DeferralIsRemovedOnlyAfterBothCandidateListsAndProofModes()
     {
@@ -160,6 +217,21 @@ public sealed class MethodGroupSelectionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void RefusalEvidenceAsksForProofOnlyAfterBothExactPasses(bool byReturn)
+    {
+        var facts = new Facts { IsEnumRefused = true, ProvesAll = true };
+        (byReturn ? facts.ReturnTypes : facts.ParameterTypes)[facts.Method] = facts.Other;
+        (byReturn ? facts.ReturnTypes : facts.ParameterTypes)[facts.Fallback] = facts.Other;
+
+        var refused = MethodGroupSelection.RefusedByEnum([facts.Type], facts.Type, facts);
+
+        Assert.Equal(new IMethod[] { facts.Method, facts.Fallback }, refused.Select(match => match.Method));
+        Assert.Equal(new[] { 2, 3 }, facts.ProofPasses);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void EnumAdmissionIsOptInAndUsesTheFirstRefusal(bool admits)
     {
         var facts = new Facts { HideAll = true, IsEnumRefused = true };
@@ -223,6 +295,18 @@ public sealed class MethodGroupSelectionTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SignaturePreferenceComparesEveryParameter(bool sameLast)
+    {
+        var facts = new Facts { Fixed = true };
+        var left = new Closing(facts.Method, [new Parameter("p", facts.Type), new Parameter("q", facts.Type)], facts.Type, facts);
+        var right = new Closing(facts.Fallback, [new Parameter("p", facts.Type), new Parameter("q", sameLast ? facts.Type : facts.Other)], facts.Type, facts);
+
+        Assert.Equal(sameLast, MethodGroupSelection.BeatsOnSignature(left, right, true, facts));
+    }
+
     private sealed class Closing(IMethod method, IReadOnlyList<IParameter> parameters, IMistType result, Facts facts) : IMethodGroupClosing
     {
         public IMethod Method { get; } = method;
@@ -250,6 +334,12 @@ public sealed class MethodGroupSelectionTests
         public IReadOnlyList<IMistType>? ClosingArguments { get; private set; }
         public IMistType? InferenceResult { get; private set; }
         public IReadOnlyList<IParameter>? ClosedParameters { get; set; }
+        public Dictionary<IMethod, IMistType> ParameterTypes { get; } = [];
+        public Dictionary<IMethod, IMistType> ReturnTypes { get; } = [];
+        public IReadOnlyList<IMethod>? Primary { get; set; }
+        public IReadOnlyList<IMethod>? LessSpecific { get; set; }
+        public IMethod? FixedMethod { get; set; }
+        public bool ProvesAll { get; init; }
         public IMistType? ProofFrom { get; set; }
         public IMistType? ProofTo { get; set; }
         public int WinningPass { get; init; }
@@ -265,7 +355,8 @@ public sealed class MethodGroupSelectionTests
         public int Closings { get; private set; }
         public int Inferences { get; private set; }
         public int ReturnReads { get; set; }
-        public int Proofs { get; private set; }
+        public List<int> ProofPasses { get; } = [];
+        public int Proofs => ProofPasses.Count;
         public int EnumChecks { get; private set; }
 
         public Facts()
@@ -277,6 +368,11 @@ public sealed class MethodGroupSelectionTests
         public IReadOnlyList<IMethod> Candidates(bool lessSpecific)
         {
             Searches.Add(lessSpecific);
+            if((lessSpecific ? LessSpecific : Primary) is { } listed)
+            {
+                return listed;
+            }
+
             var method = lessSpecific ? Fallback : Method;
             return Duplicate ? [method, Fallback] : [method];
         }
@@ -297,7 +393,8 @@ public sealed class MethodGroupSelectionTests
         {
             Closings++;
             ClosingArguments = arguments;
-            return new Closing(candidate, ClosedParameters ?? [new Parameter("p", Type)], Type, this);
+            return new Closing(candidate, ClosedParameters ?? [new Parameter("p", ParameterTypes.GetValueOrDefault(candidate, Type))],
+                ReturnTypes.GetValueOrDefault(candidate, Type), this);
         }
 
         public bool Same(IMistType declared, IMistType expected)
@@ -307,8 +404,8 @@ public sealed class MethodGroupSelectionTests
 
         public bool Proven(IMistType origin, IMistType destination)
         {
-            Proofs++;
-            return ReferenceEquals(origin, ProofFrom) && ReferenceEquals(destination, ProofTo);
+            ProofPasses.Add(Searches.Count - 1);
+            return ProvesAll || (ReferenceEquals(origin, ProofFrom) && ReferenceEquals(destination, ProofTo));
         }
 
         public bool Breaks(IMethodGroupClosing candidate, IReadOnlyList<IMethodGroupClosing> rivals)
@@ -347,7 +444,7 @@ public sealed class MethodGroupSelectionTests
 
         public bool PrefersFixed(IMethodGroupClosing left, IMethodGroupClosing right, int? statedTypeArity)
         {
-            return Fixed;
+            return Fixed || (FixedMethod is not null && ReferenceEquals(left.Method, FixedMethod));
         }
 
         public bool RefusedEnum(IMethodGroupClosing candidate)

@@ -44,7 +44,7 @@ public sealed class StorageWriteTargetTests : ProgramModelProbe
         Assert.Equal(("MIST0395", 16), (refused.Number.Value, refused.Position().Start.Line));
         var target = typeof(StorageWriteTargetTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(attribute => attribute.Key == "ProgramModelTarget").Value;
-        Assert.All([typeof(StorageWriteLedger), typeof(StorageWriteSolution), typeof(StorageWriteBody).GetInterfaces().Single()],
+        Assert.All([typeof(StorageWriteLedger), typeof(StorageWriteSolution), typeof(StorageCollection), typeof(StorageAccesses), typeof(StorageWriteBody).GetInterfaces().Single()],
             type => Assert.Equal(target, type.Assembly.GetName().Name));
     }
 }

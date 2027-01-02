@@ -12,27 +12,31 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// </para>
 /// </summary>
 internal abstract class ImportingScope(Scope? parent, ProgramModel programModel, DiagnosticBag diagnostics)
-    : Scope(parent)
+    : Scope(parent), IImportLevel
 {
-    private readonly List<string> imports = [];
+    protected ImportList ImportList { get; } = new();
 
     /// <summary>
     /// Repeats collapse, so importing a namespace twice cannot make it ambiguous with itself.
     /// </summary>
     public void DeclareImport(string namespaceName)
     {
-        if(!imports.Contains(namespaceName))
-        {
-            imports.Add(namespaceName);
-        }
+        ImportList.Declare(namespaceName);
     }
 
     public void WithdrawImport(string namespaceName)
     {
-        _ = imports.Remove(namespaceName);
+        ImportList.Withdraw(namespaceName);
     }
 
-    public IReadOnlyList<string> Imports => imports;
+    public IReadOnlyList<string> Imports => ImportList.Names;
+
+    IMistType IImportLevel.ErrorType => Types.ErrorType.Instance;
+
+    IMistType? IImportLevel.FindType(string namespaceName, string name)
+    {
+        return programModel.FindType(namespaceName, name);
+    }
 
     /// <summary>
     /// Mist-declared namespaces are tried before CLR-projected ones because the standard library is
@@ -42,51 +46,18 @@ internal abstract class ImportingScope(Scope? parent, ProgramModel programModel,
     /// </summary>
     protected LookupResult LookupImports(LookupRequest request)
     {
-        var declared = LookupTier(request, fromMistSource: true);
-
-        return declared is NotFoundResult
-            ? LookupTier(request, fromMistSource: false)
-            : declared
-            ;
+        return Reported(ImportList.Lookup(request.Name, this), request);
     }
 
-    private LookupResult LookupTier(LookupRequest request, bool fromMistSource)
+    protected LookupResult Reported(ImportAnswer answer, LookupRequest request)
     {
-        IMistType? match = null;
-        string? matchedNamespace = null;
-        string? conflictNamespace = null;
-
-        foreach(var imported in imports)
+        // The error type is returned either way, so a caller without a node can report in its own
+        // terms.
+        if(answer.Conflict is { } conflict && request.LocationNode is { } node)
         {
-            var found = programModel.FindType(imported, request.Name);
-            if(found is null || found.Assembly.HasMistSource != fromMistSource)
-            {
-                continue;
-            }
-
-            if(match is null)
-            {
-                match = found;
-                matchedNamespace = imported;
-            }
-            else if(!ReferenceEquals(match, found))
-            {
-                conflictNamespace = imported;
-            }
+            (request.Diagnostics ?? diagnostics).ReportAtNodeTyped(ProgramModelDiagnostics.AmbiguousType, node, null, new NameValue(request.Name), new NameValue(conflict.First), new NameValue(conflict.Last));
         }
 
-        if(conflictNamespace is not null)
-        {
-            // The error type is returned either way, so a caller without a node can report in its own
-            // terms.
-            if(request.LocationNode is { } node)
-            {
-                (request.Diagnostics ?? diagnostics).ReportAtNodeTyped(ProgramModelDiagnostics.AmbiguousType, node, null, new NameValue(request.Name), new NameValue(matchedNamespace!), new NameValue(conflictNamespace));
-            }
-
-            return new TypeResult(Types.ErrorType.Instance);
-        }
-
-        return match is null ? new NotFoundResult() : new TypeResult(match);
+        return answer.Result;
     }
 }

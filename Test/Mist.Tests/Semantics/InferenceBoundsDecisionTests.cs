@@ -152,10 +152,32 @@ public sealed class InferenceBoundsDecisionTests
         {
             var conflict = Assert.IsType<TypeArgumentConflict>(result.Conflict);
             Assert.Same(parameters[1], conflict.Parameter);
-            var closing = new IMistType?[3];
-            Assert.Same(conflict, bounds.FixInto(parameters, closing, conflict));
-            Assert.Equal([left, null, null], closing);
+            Assert.Collection(conflict.Bounds, bound => Assert.Same(right, bound), bound => Assert.Same(left, bound));
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABlockedConflictPrecedesTheFinalSelectionWhichStillKeepsPartialResults(bool hasHole)
+    {
+        var left = HandBuiltModel.Class("Left");
+        var right = HandBuiltModel.Class("Right");
+        var bounds = new InferenceBounds(3, new Relations());
+        bounds.Record(0, left, firstOnly: false);
+        bounds.Record(1, right, firstOnly: false);
+        bounds.Record(1, left, firstOnly: false);
+        if(!hasHole)
+        {
+            bounds.Record(2, right, firstOnly: false);
+        }
+
+        var parameters = Parameters();
+        var blocked = new TypeArgumentConflict(parameters[2], [left, right]);
+        var closing = new IMistType?[3];
+
+        Assert.Same(blocked, bounds.FixInto(parameters, closing, blocked));
+        Assert.Equal([left, null, hasHole ? null : right], closing);
     }
 
     private static ITypeParameter[] Parameters()

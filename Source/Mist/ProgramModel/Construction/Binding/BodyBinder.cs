@@ -7,7 +7,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -48,7 +47,7 @@ internal static class BodyBinder
         // they reference the constructor's parameters, and before it, matching the order
         // they run in.
         var chain = method is Constructor { ChainNode: { } node } constructor
-            ? BindChainArguments(constructor, node, bodyScope, context)
+            ? ConstructorChains.Bind(constructor, node, bodyScope, context)
             : null;
 
         // An async method's body returns the RESULT, not the task its signature advertises, so the
@@ -69,40 +68,6 @@ internal static class BodyBinder
             },
             context);
         return new BoundDelegate(body, chain);
-    }
-
-    private static BoundChain BindChainArguments(Constructor constructor, ConstructorChainNode chain, BodyScope scope, BuilderContext context)
-    {
-        var argumentList = chain switch
-        {
-            ThisChainConstructorChainNode thisChain => thisChain.Arguments,
-            BaseChainConstructorChainNode baseChain => baseChain.Arguments,
-            _ => null,
-        };
-
-        var bindingCtx = new BindingContext(scope, returnType: null) { IsOutsideBody = true };
-
-        var target = chain is BaseChainConstructorChainNode
-            ? (constructor.DeclaringType as ConcreteType)?.BaseType
-            : constructor.DeclaringType;
-
-        if(target is null)
-        {
-            return new BoundChain(ArgumentBinder.Bind(argumentList, bindingCtx, context), null, null, null, []);
-        }
-
-        var ((arguments, writtenRef, _), choice) = ExpressionBinder.BindConstructorCall(target, argumentList, chain, bindingCtx, context);
-
-        var interner = context.ProgramModel.TypeInterner;
-        var parameterTypes = choice.Selected?.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
-
-        var bound = choice.FailureExpression is { } failure
-            ? [failure]
-            : OwnedProvenance.AtParameters(
-                context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(arguments, choice.Form, interner, (scope, context)), choice.Selected?.ParametersList);
-        var contextTypes = ContextBinding.TypesOf(choice.Selected, type => choice.Substitution.Apply(type, interner));
-        return new BoundChain(bound, choice.Selected, parameterTypes, contextTypes, writtenRef, choice.Form);
     }
 
     /// <summary>

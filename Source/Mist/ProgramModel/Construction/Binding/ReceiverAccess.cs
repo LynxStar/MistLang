@@ -1,6 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
@@ -15,26 +14,66 @@ internal static class ReceiverAccess
     public static IReadOnlyList<T> Reachable<T>(
         IReadOnlyList<T> candidates, Func<T, MemberModifiers> modifiers, IMistType receiver, Scope scope) where T : IOverload
     {
-        if(!candidates.Any(candidate => modifiers(candidate).Accessibility == Accessibility.Protected))
-        {
-            return candidates;
-        }
-
-        var (owner, assembly) = AccessSite.Of(scope);
-        return [.. candidates.Where(candidate => modifiers(candidate).IsStatic || candidate.DeclaringType is not { } declaring
-            || !MemberAccess.ReceiverRefuses(owner, assembly, modifiers(candidate).Accessibility, declaring, receiver))];
+        var input = new Candidates<T>(candidates, modifiers, scope);
+        return (IReadOnlyList<T>)ReceiverCandidates.Filter(input, MemberAccess.Admission, receiver, creation: false);
     }
 
     public static IReadOnlyList<Constructor> Creatable(IReadOnlyList<Constructor> candidates, Scope scope)
     {
-        if(!candidates.Any(candidate => candidate.Modifiers.Accessibility == Accessibility.Protected))
+        var input = new Candidates<Constructor>(candidates, candidate => candidate.Modifiers, scope);
+        return (IReadOnlyList<Constructor>)ReceiverCandidates.Filter(input, MemberAccess.Admission, null, creation: true);
+    }
+
+    private sealed class Candidates<T>(IReadOnlyList<T> candidates, Func<T, MemberModifiers> modifiers, Scope scope) : IReceiverCandidates where T : IOverload
+    {
+        private IReadOnlyList<T> selected = [];
+
+        public IMistType? Owner { get; private set; }
+        public IAssembly? Assembly { get; private set; }
+        public int Count => selected.Count;
+
+        public object Original()
         {
             return candidates;
         }
 
-        var (owner, assembly) = AccessSite.Of(scope);
-        List<Constructor> creatable = [.. candidates.Where(candidate => candidate.DeclaringType is not { } declaring
-            || !MemberAccess.CreationRefuses(owner, assembly, candidate.Modifiers.Accessibility, declaring))];
-        return creatable.Count == 0 ? candidates : creatable;
+        public object Selected()
+        {
+            return selected;
+        }
+
+        public bool Any(Func<object, bool> matches)
+        {
+            return candidates.Cast<object>().Any(matches);
+        }
+
+        public MemberModifiers Modifiers(object candidate)
+        {
+            return modifiers((T)candidate);
+        }
+
+        public IMistType? Declaring(object candidate)
+        {
+            return ((T)candidate).DeclaringType;
+        }
+
+        public void Begin()
+        {
+            (Owner, Assembly) = AccessSite.Of(scope);
+        }
+
+        public void Collect(Func<object, bool> matches)
+        {
+            var result = new List<T>();
+            foreach(var candidate in candidates)
+            {
+                if(matches(candidate))
+                {
+                    result.Add(candidate);
+                }
+            }
+
+            selected = result;
+        }
     }
 }

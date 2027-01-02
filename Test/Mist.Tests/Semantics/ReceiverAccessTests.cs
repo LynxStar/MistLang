@@ -39,9 +39,9 @@ public sealed class ReceiverAccessTests
     [Fact]
     public void APrivateOverloadStaysForTheAccessRuleToRefuse()
     {
-        var secret = Say(Accessibility.Private);
+        Method[] candidates = [Say(Accessibility.Private)];
 
-        Assert.Equal([secret], Reachable([secret], declaring));
+        Assert.Same(candidates, Reachable(candidates, declaring));
     }
 
     [Fact]
@@ -57,9 +57,9 @@ public sealed class ReceiverAccessTests
     [Fact]
     public void AProtectedConstructorWithNoSiblingStaysForTheAccessRuleToRefuse()
     {
-        var hidden = Constructor(Accessibility.Protected);
+        Constructor[] candidates = [Constructor(Accessibility.Protected)];
 
-        Assert.Equal([hidden], ReceiverAccess.Creatable([hidden], derived.Scope));
+        Assert.Same(candidates, ReceiverAccess.Creatable(candidates, derived.Scope));
     }
 
     private IReadOnlyList<Method> Reachable(IReadOnlyList<Method> candidates, ClassType receiver)

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramModel.Contracts.Diagnostics;
 
 namespace Mist.Common.Diagnostics;
 
@@ -10,13 +11,29 @@ public sealed record DiagnosticPolicyOverrides(
 {
     public DiagnosticPolicy Apply(DiagnosticPolicy manifest)
     {
-        return manifest with
+        var settings = new AdmissionSettings(manifest.PromoteAllWarnings, new Numbers(manifest.Promoted),
+            new Numbers(manifest.Disabled), new Numbers(manifest.Enabled), manifest.PromotionSource);
+        var merged = settings.WithOverrides(PromoteAll, Promoted is null ? null : new Numbers(Promoted),
+            new Numbers(Disabled ?? []), new Numbers(Enabled ?? []), new Numbers([]));
+        return new DiagnosticPolicy(merged.PromoteAll, ((Numbers)merged.Promoted).Values,
+            ((Numbers)merged.Disabled).Values, ((Numbers)merged.Enabled).Values)
         {
-            PromoteAllWarnings = PromoteAll ?? manifest.PromoteAllWarnings,
-            Promoted = Promoted ?? (PromoteAll.HasValue ? [] : manifest.Promoted),
-            Disabled = manifest.Disabled.Union(Disabled ?? []).Except(Enabled ?? []),
-            Enabled = manifest.Enabled.Union(Enabled ?? []).Except(Disabled ?? []),
-            PromotionSource = PromoteAll.HasValue || Promoted is not null ? "command line" : manifest.PromotionSource,
+            PromotionSource = merged.Source,
         };
+    }
+
+    private sealed class Numbers(ImmutableHashSet<DiagnosticNumber> values) : IDiagnosticNumberSet
+    {
+        public ImmutableHashSet<DiagnosticNumber> Values { get; } = values;
+
+        public IDiagnosticNumberSet Union(IDiagnosticNumberSet other)
+        {
+            return new Numbers(Values.Union(((Numbers)other).Values));
+        }
+
+        public IDiagnosticNumberSet Except(IDiagnosticNumberSet other)
+        {
+            return new Numbers(Values.Except(((Numbers)other).Values));
+        }
     }
 }

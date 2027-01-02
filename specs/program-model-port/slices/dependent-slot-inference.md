@@ -39,3 +39,28 @@ Paths are under `Source/Mist/ProgramModel/Construction/Binding`.
 | `SlotFacts.cs` | Slot facts, the capture request, a use's closings and the interner | Parameters, expressions, substitutions and the interner are Mist's |
 
 `ProgramModelContracts.props` excludes both twins by filename, so the Mist build has no C# decision to fall back to.
+
+## Cost
+
+macOS arm64, .NET 10.0.13, a Release harness over the Debug compiler assemblies, best of five rounds after 20,000
+warm-up calls. Each row makes a fresh `SlotInference`, as a selection attempt does. "C# before" is the replaced class
+in the same process.
+
+| Operation | C# before | Default twins | Mist slice |
+|---|---|---|---|
+| Judge a call of an ordinary method | 59 ns, 208 B | 85 ns, 336 B | 108 ns, 336 B |
+| Judge a call of a method with one known slot | 95 ns, 296 B | 205 ns, 440 B | 181 ns, 440 B |
+| Capture one slot and take the captures | 1,244 ns, 1,312 B | 1,141 ns, 1,464 B | 1,173 ns, 1,464 B |
+| Record one nested refusal | 256 ns, 676 B | 234 ns, 560 B | 249 ns, 560 B |
+
+An ordinary call pays 128 bytes for its `SlotUse`, `SlotFacts` and decision object.
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| Eligibility, ordinals, ancestor path, written name, order, isolation by candidate, first refusal, one request per slot | `DependentSlotsDecisionTests`, Tier 1 |
+| Direct and enclosing carriers, static and instance receivers, packs, block before method, shown types | `SlotCarrierDecisionTests`, Tier 1 |
+| The real inference consumer | `SlotInferenceDecisionTests`, Tier 1 |
+| Method groups, extension methods and properties, and the report | `SlotMethodGroupBindingTests`, `ExtensionPropertyClosingTests`, `BodySiteClosingBindingTests`, Tier 2 |
+| The selected build supplies the decisions alone | The assembly theory of `DependentSlotsDecisionTests` |

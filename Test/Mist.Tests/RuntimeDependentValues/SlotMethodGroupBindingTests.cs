@@ -100,7 +100,7 @@ public sealed class SlotMethodGroupBindingTests
         };
 
         var failed = SlotInference.RefuseUncarried(
-            new SlotUse(count, TypeSubstitution.Empty, receiver, slots.Refinements.Built.Interner), readsArguments: true, HandBuiltModel.Node(), binding.Builder);
+            new SlotUse(count, TypeSubstitution.Empty, receiver, binding.Built.Interner), readsArguments: true, HandBuiltModel.Node(), binding.Builder);
 
         Assert.Equal(refused, failed);
         Assert.Equal(refused ? ["MIST0490"] : [], binding.Diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Number.Value));

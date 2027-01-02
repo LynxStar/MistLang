@@ -1,8 +1,10 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -63,6 +65,10 @@ public sealed class SlotCarrierDecisionTests
             "nested" => slots.Closed(bag, direct),
             "result" => slots.Refinements.Built.Interner.GetOrCreateFunctionType([], direct),
             "bare" => slot,
+            "owned" => slots.Refinements.Built.Interner.GetOrCreateQualifiedType(direct, OwnershipKind.Owned),
+            "refined" => HandBuiltModel.Refined(direct),
+            "spread" => new SpreadType(direct),
+            "alias" => new TypeAlias("Held", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()) { AliasedType = direct },
             _ => slots.Int,
         };
     }
@@ -107,6 +113,10 @@ public sealed class SlotCarrierDecisionTests
     [InlineData("bare", true, true)]
     [InlineData("direct", false, true)]
     [InlineData("other", false, false)]
+    [InlineData("owned", true, true)]
+    [InlineData("refined", true, true)]
+    [InlineData("spread", true, true)]
+    [InlineData("alias", false, false)]
     public void AnArgumentCarriesASlotOfItsClosingOrOfAnEnclosingOneWhereArgumentsAreRead(string shape, bool readsArguments, bool refused)
     {
         var n = slots.Dependent("N");

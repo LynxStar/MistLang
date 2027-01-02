@@ -187,6 +187,17 @@ public sealed class DependentSlotsDecisionTests
         Assert.Null(kept.Refuse(new SlotUse(first, TypeSubstitution.Empty, null, slots.Refinements.Built.Interner), [first]));
     }
 
+    [Fact]
+    public void ASelectedCallDoesNotReadAnUnknownSlotFromTheArgumentThatCarriesIt()
+    {
+        var count = new Method("Count", slots.Int, [new Parameter("r", slots.Closed(ring, n))], default);
+        count.TypeParametersList.Add(n);
+        var use = new SlotUse(count, TypeSubstitution.ForParameters([n], [UnknownType.Instance]), null, slots.Refinements.Built.Interner);
+
+        Assert.Same(n, new DependentSlots(facts, []).Refuse(use, [])?.Parameter);
+        Assert.Null(SlotCarriers.FirstUncarried(use, readsArguments: true, facts));
+    }
+
     [Theory]
     [InlineData(typeof(DependentSlots))]
     [InlineData(typeof(SlotCarriers))]

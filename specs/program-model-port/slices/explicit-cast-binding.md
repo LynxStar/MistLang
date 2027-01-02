@@ -40,17 +40,19 @@ or operand follows the same service calls as before; the slice adds no diagnosti
 
 ## Cost and verification
 
-Apple arm64, .NET 10 runtime with SDK 11.0.101, Debug compiler assemblies. A scratch Release-independent
+Apple arm64, .NET 10 runtime with SDK 11.0.101, Debug compiler assemblies. A scratch Debug
 console harness parses each expression once through `ParsedSyntax`, constructs one `BindingFragments`, warms
 5,000 calls and measures `GC.GetAllocatedBytesForCurrentThread` over 50,000 `ExpressionBinder.BindExpression`
 calls. The baseline is `086b858d8ebb75fe1adc61317a3f7e50caeb983d`.
 
-| Expression | Before | Default after |
-|---|---:|---:|
-| `(byte)2` | 2,528 B/call | 2,600 B/call |
-| `(long)42` | 1,232 B/call | 1,304 B/call |
+| Expression | Default before | Default after | Mist-backed after |
+|---|---:|---:|---:|
+| `(byte)2` | 2,528 B/call | 2,600 B/call | 2,496 B/call |
+| `(long)42` | 1,232 B/call | 1,304 B/call | 1,200 B/call |
 
-The extra 72 B is the per-cast adapter holding the context, slot binder and tuple trials. Candidate lists are
+The default build's extra 72 B is the per-cast adapter holding the context, slot binder and tuple trials.
+The Mist-backed build also selects all earlier Mist slices; its total is not an isolated measurement of this
+slice's improvement. Candidate lists are
 borrowed without materialization or record copies. Direct tuple conversion uses an empty candidate list; the
 Mist helper constructs that list while the seed uses an empty array. Existing service iterators remain lazy.
 A selected result bypasses built-in classification and the converted operand's type getter.
@@ -61,4 +63,7 @@ exception. The selected-result cases forbid reading the converted operand's type
 supplies two Tier 2 cases for capture order, restored target scope, selected operator identity and retained
 closing and source anchor. Existing cast admission, selection, packed, flags, tuple conversion, regex and
 conversion-closing tests exercise the real services. The same tests and full regression suite run on both
-compiler configurations; sample membership and baselines remain unchanged.
+compiler configurations; sample membership and baselines remain unchanged. An IL probe of the real
+`OperatorBinder.BindCast` entry resolves its unconditional call to `ExplicitCastBinding.Bind` in `Mist.Core`
+on the default build and in `MistProgramModel` on the variant. The latter contains no helper definition in
+`Mist.Core`, so there is no C# fallback on this path.

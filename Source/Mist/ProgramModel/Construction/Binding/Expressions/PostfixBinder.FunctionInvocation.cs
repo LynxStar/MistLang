@@ -1,8 +1,11 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -11,11 +14,6 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 internal static partial class PostfixBinder
 {
-    /// <summary>
-    /// Invoking a VALUE rather than a method group, which resolves no member and chooses no overload:
-    /// the receiver's function shape states what the call takes and produces, including the closed
-    /// Invoke signature of a nominal CLR delegate. The receiver retains its declared type for emission.
-    /// </summary>
     private static Expression BindFunctionInvocation(
         SyntaxNode node,
         Expression receiver,
@@ -24,53 +22,131 @@ internal static partial class PostfixBinder
         BuilderContext context,
         IReadOnlyList<SlotCapture> captures)
     {
-        var present = receiver is MemberAccessExpression { IsConditional: true } access ? access.PresentType : null;
-        var callee = present ?? receiver.Type;
-        if(receiver is TypeReferenceExpression || DelegateShape.Of(callee) is not { } function)
-        {
-            TypeResolution? failedTarget = receiver.Type is ErrorType && PriorFailure.Of(receiver)
-                ? new TypeResolution(receiver.Type, isFailed: true)
-                : null;
-            var untargeted = ArgumentBinder.BindTargeted(arguments, targets: null, ctx, context, fallbackTarget: failedTarget).Arguments;
+        var callee = new Callability.Callee(receiver, ctx.Scope, context);
+        return (Expression)FunctionInvocations.Bind(
+            callee, callee, new FunctionInvocationSteps(node, receiver, arguments, ctx, context, captures));
+    }
 
-            return RetainReceiverFailure(receiver, context.Diagnostics, () => Callability.Refuses(receiver, node, context)
-                ? new ErrorExpression(node, [receiver, .. untargeted])
-                : new InvocationExpression(node, receiver, untargeted, receiver.Type, null, parameterTypes: null) { Captures = captures }, untargeted);
+    private sealed class CallArguments(ArgumentBinder.BoundArguments bound) : IFunctionArguments
+    {
+        public ArgumentBinder.BoundArguments Bound => bound;
+
+        public int Count => bound.Arguments.Count;
+    }
+
+    private sealed class FunctionInvocationSteps(
+        SyntaxNode node,
+        Expression receiver,
+        ArgumentListNode? written,
+        BindingContext ctx,
+        BuilderContext context,
+        IReadOnlyList<SlotCapture> captures) : IFunctionInvocationSteps
+    {
+        private TypeInterner Interner => context.ProgramModel.TypeInterner;
+
+        private IMistType Void => context.Resolver.LookupWellKnown(WellKnownTypes.Void);
+
+        public IMistType Error => ErrorType.Instance;
+
+        public bool HoldsError(IMistType slot)
+        {
+            return PriorFailure.InTypeSlot(slot, enclosingTypeFailed: true);
         }
 
-        var targetFailures = PriorFailure.Of(receiver)
-            ? function.ParameterTypes.Select(type => PriorFailure.InTypeSlot(type, enclosingTypeFailed: true)).ToArray()
-            : null;
-        var (bound, writtenRef, emptySpreads) = ArgumentBinder.BindTargeted(
-            arguments, function.ParameterTypes, ctx, context, targetFailures: targetFailures);
-
-        if(bound.Count != function.ParameterTypes.Count)
+        public IFunctionArguments BindUntargeted(TypeResolution? fallback)
         {
-            return RetainReceiverFailure(receiver, context.Diagnostics, () =>
+            return new CallArguments(ArgumentBinder.BindTargeted(written, targets: null, ctx, context, fallbackTarget: fallback));
+        }
+
+        public IFunctionArguments BindTargeted(IReadOnlyList<IMistType> targets, IReadOnlyList<bool>? failures)
+        {
+            return new CallArguments(ArgumentBinder.BindTargeted(written, targets, ctx, context, targetFailures: failures));
+        }
+
+        public IFailureValue Retain(IFunctionArguments arguments, Func<IFailureValue> bind)
+        {
+            return RetainReceiverFailure(receiver, context.Diagnostics, () => (Expression)bind(), Values(arguments));
+        }
+
+        public void Refuse(CallRefusal refusal)
+        {
+            if(refusal.Name is not { } name)
             {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FunctionCallArityMismatch, node, null, DiagnosticSnapshot.Type(function), new QuantityValue(function.ParameterTypes.Count), new QuantityValue(bound.Count));
-                return new ErrorExpression(node, [receiver, .. bound]);
-            }, bound);
+                context.Diagnostics.ReportAtNodeTyped(
+                    ProgramModelDiagnostics.ValueNotCallable, node, null, DiagnosticSnapshot.Type(refusal.Type));
+                return;
+            }
+
+            var namespaces = refusal.Offering.Count == 0 ? null
+                : new SequenceValue(SlotKind.Name, [.. refusal.Offering.Select(offering => (SlotValue)new NameValue(offering))], ItemPrefix: "'", ItemSuffix: "'");
+            context.Diagnostics.ReportAtNodeTyped(
+                ProgramModelDiagnostics.NotCallable, node, null,
+                new NameValue(name), DiagnosticSnapshot.Type(refusal.Type), new OptionalValue(SlotKind.Sequence, namespaces));
         }
 
-        var invoke = DelegateShape.InvokeOf(callee);
-        var converted = ImplicitConversions.AtParameters(bound, invoke, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
-        var returnType = ClrInboundLifting.Close(
-            invoke?.Modifiers ?? default, function.ReturnType,
-            context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
-        var yieldsTask = TaskResult.IsTask(TaskResult.Unaliased(returnType));
-        if(present is not null)
+        public void RefuseArity(IFunctionType function, int count)
         {
-            returnType = OptionalLifting.Lift(returnType, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
+            context.Diagnostics.ReportAtNodeTyped(
+                ProgramModelDiagnostics.FunctionCallArityMismatch, node, null,
+                DiagnosticSnapshot.Type(function), new QuantityValue(function.ParameterTypes.Count), new QuantityValue(count));
         }
 
-        var invocation = new InvocationExpression(node, receiver, converted, returnType, null, function.ParameterTypes)
+        public IFailureValue Failed(IFunctionArguments arguments)
         {
-            InvokeMethod = invoke,
-            Captures = captures,
-            WrittenRef = writtenRef,
-            EmptySpreads = emptySpreads,
-        };
-        return yieldsTask ? AutoDrop(invocation, ctx, context) : invocation;
+            return new ErrorExpression(node, [receiver, .. Values(arguments)]);
+        }
+
+        public IFailureValue Open(IFunctionArguments arguments)
+        {
+            return new InvocationExpression(node, receiver, Values(arguments), receiver.Type, null, parameterTypes: null) { Captures = captures };
+        }
+
+        public IMethod? InvokeOf(IMistType called)
+        {
+            return DelegateShape.InvokeOf(called);
+        }
+
+        public IReadOnlyList<IFailureValue> Convert(IFunctionArguments arguments, IMethod? invoke, IReadOnlyList<IMistType> targets)
+        {
+            return ImplicitConversions.AtParameters(Values(arguments), (Method?)invoke, targets, Interner, (ctx.Scope, context));
+        }
+
+        public IMistType CloseResult(IMethod? invoke, IMistType declared)
+        {
+            return ClrInboundLifting.Close(invoke?.Modifiers ?? default, declared, Void, Interner);
+        }
+
+        public bool IsTask(IMistType result)
+        {
+            return TaskResult.IsTask(TaskResult.Unaliased(result));
+        }
+
+        public IMistType Lift(IMistType result)
+        {
+            return OptionalLifting.Lift(result, Void, Interner);
+        }
+
+        public IFailureValue Invoke(
+            IFunctionArguments arguments, IReadOnlyList<IFailureValue> converted, IMistType result, IReadOnlyList<IMistType> targets, IMethod? invoke)
+        {
+            var bound = ((CallArguments)arguments).Bound;
+            return new InvocationExpression(node, receiver, (IReadOnlyList<Expression>)converted, result, null, targets)
+            {
+                InvokeMethod = (Method?)invoke,
+                Captures = captures,
+                WrittenRef = bound.WrittenRef,
+                EmptySpreads = bound.EmptySpreads,
+            };
+        }
+
+        public IFailureValue AutoDrop(IFailureValue invocation)
+        {
+            return PostfixBinder.AutoDrop((InvocationExpression)invocation, ctx, context);
+        }
+
+        private static IReadOnlyList<Expression> Values(IFunctionArguments arguments)
+        {
+            return ((CallArguments)arguments).Bound.Arguments;
+        }
     }
 }

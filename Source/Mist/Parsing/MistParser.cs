@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
-using Mist.Lexing;
 using Mist.Lexing.Contracts;
 using Mist.Parsing.Contracts;
 
@@ -15,66 +14,22 @@ public sealed partial class MistParser : IParser
     public ParseResult Parse(TokenStream tokens, DiagnosticBag diagnostics)
     {
         diagnostics.Stage = PipelineStage.Parsing;
-        var processedTokens = ReclassifyKeywordsInQualifiedNames(tokens.AllTokens);
-
-        var stormDiagnostics = new Storm.Runtime.DiagnosticBag();
-        var stormTokenStream = new Storm.Runtime.TokenStream(
-            new Storm.Runtime.SourceText(tokens.Source.Path, tokens.Source.Contents),
-            processedTokens);
-
-        (Storm.Runtime.SyntaxNode? Root, int End, int Farthest) parse = default;
+        var unit = new CompilationUnitParse(tokens.Source.Path, tokens.Source.Contents, tokens.AllTokens);
         try
         {
-            parse = Grammar.Read(stormTokenStream, WithPositions.ParseCompilationUnit, stormDiagnostics);
+            unit.Read();
         }
         catch(NotImplementedException)
         {
             diagnostics.ReportTyped(ParserDiagnostics.ParseStub, new FileOnly(tokens.Source.Path));
         }
 
-        foreach(var entry in stormDiagnostics.Entries)
-        {
-            diagnostics.ReportTyped(ParserDiagnostics.ParseError, StormEntryLocation.Of(tokens.Source, entry.FilePath, entry.Line, entry.Column), new TextValue(entry.Message));
-        }
-
-        // The PEG parser backtracks out of a failed `stackalloc T[n]` alternative and keeps only a
-        // generic MIST0123, so a token scan reports the missing or empty size.
-        DetectStackallocSizeErrors(stormTokenStream, tokens.Source, diagnostics);
-
-        DetectRemovedInterfaceKeyword(tokens, diagnostics);
-
-        DetectRemovedTraitKeyword(tokens, diagnostics);
-
-        DetectPropertyDefaultInAbstract(parse.Root, stormTokenStream, tokens.Source, diagnostics);
-
-        if(parse.Root is { } root)
-        {
-            var recovery = new TypeArgumentRecovery(stormTokenStream, tokens.Source, diagnostics);
-            // The CompilationUnit rule leaves the EOF sentinel unconsumed, so it is not counted.
-            var defaultTokens = tokens.DefaultChannelTokens;
-            var contentTokenCount = defaultTokens.Length > 0
-                && defaultTokens[^1].Kind == (int)TokenKind.EndOfFile
-                ? defaultTokens.Length - 1
-                : defaultTokens.Length;
-
-            if(parse.End < contentTokenCount)
-            {
-                var farthest = Math.Min(parse.Farthest, defaultTokens.Length - 1);
-                if(!recovery.ReportIncomplete(farthest))
-                {
-                    var unconsumedToken = defaultTokens[farthest];
-                    var described = unconsumedToken.Kind == (int)TokenKind.EndOfFile ? "end of file" : $"'{unconsumedToken.Lexeme}'";
-                    diagnostics.ReportTyped(ParserDiagnostics.ParseIncomplete, TokenLocation(tokens.Source, unconsumedToken, point: true), new TextValue(described), new QuantityValue(unconsumedToken.Start.Line));
-                }
-            }
-
-            ValidateSyntax(root, new ParsedOrigin(tokens.Source), diagnostics, recovery);
-        }
+        unit.Report(new CompilationUnitHost(tokens, unit.Stream, diagnostics));
 
         return new ParseResult(
             tokens.Source,
             tokens,
-            Root: parse.Root,
+            Root: unit.Root,
             Diagnostics: ImmutableArray<Diagnostic>.Empty);
     }
 
@@ -231,37 +186,5 @@ public sealed partial class MistParser : IParser
                 diagnostics.ReportTyped(ParserDiagnostics.RemovedTraitKeyword, TokenLocation(tokens.Source, defaultTokens[i], point: false));
             }
         }
-    }
-
-    private static ImmutableArray<Storm.Runtime.Token> ReclassifyKeywordsInQualifiedNames(
-        ImmutableArray<Storm.Runtime.Token> tokens)
-    {
-        ImmutableArray<Storm.Runtime.Token>.Builder? result = null;
-        var inName = false;
-        for(var i = 0; i < tokens.Length; i++)
-        {
-            var token = tokens[i];
-            if(token.Channel != Storm.Runtime.TokenChannel.Default)
-            {
-                continue;
-            }
-
-            var kind = (TokenKind)token.Kind;
-            if(inName && kind is TokenKind.IDENTIFIER or TokenKind.DOT)
-            {
-                continue;
-            }
-
-            if(inName && Generated.MistLexer.IsDeclaredIn(kind, "tokens/keywords.storm"))
-            {
-                result ??= tokens.ToBuilder();
-                result[i] = new Storm.Runtime.Token((int)TokenKind.IDENTIFIER, token.Span, token.Start, token.End, token.Channel, token.Lexeme);
-                continue;
-            }
-
-            inName = kind is TokenKind.USING or TokenKind.NAMESPACE;
-        }
-
-        return result?.MoveToImmutable() ?? tokens;
     }
 }

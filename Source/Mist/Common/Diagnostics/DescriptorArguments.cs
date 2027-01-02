@@ -2,8 +2,10 @@ using System.Collections.Immutable;
 
 namespace Mist.Common.Diagnostics;
 
-internal sealed class DescriptorArguments(MistDiagnostic descriptor, ImmutableArray<SlotValue> arguments) : ITemplateArguments
+internal sealed class DescriptorArguments(MistDiagnostic descriptor, ImmutableArray<SlotValue> arguments) : ISchemaArguments
 {
+    public string Template => descriptor.Template;
+
     public int SlotCount => descriptor.Slots.Length;
 
     public int ArgumentCount => arguments.Length;
@@ -26,5 +28,25 @@ internal sealed class DescriptorArguments(MistDiagnostic descriptor, ImmutableAr
     public string Text(int argument)
     {
         return DiagnosticRenderer.Render(arguments[argument]);
+    }
+
+    public int SlotKind(int slot)
+    {
+        return (int)descriptor.Slots[slot].Kind;
+    }
+
+    public int? SlotElementKind(int slot)
+    {
+        return (int?)descriptor.Slots[slot].ElementKind;
+    }
+
+    public ISlotValueReading? Argument(int argument)
+    {
+        return SlotValueReading.Of(arguments[argument]);
+    }
+
+    public string KindName(int kind)
+    {
+        return ((SlotKind)kind).ToString();
     }
 }

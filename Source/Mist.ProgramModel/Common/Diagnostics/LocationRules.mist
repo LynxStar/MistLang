@@ -1,0 +1,103 @@
+namespace Mist.Common.Diagnostics;
+
+public enum LocationShape
+{
+    Unplaced,
+    Range,
+    Point,
+    ManifestKey,
+    MappedOutput
+}
+
+public abstract ISourceFile
+{
+    string Path { get; }
+    int Length { get; }
+    bool IsSameFile(ISourceFile other);
+}
+
+public struct LocationReading
+{
+    public LocationShape Shape { get; }
+    public ISourceFile? File { get; }
+    public int Offset { get; }
+    public int Length { get; }
+
+    public LocationReading(LocationShape shape, ISourceFile? file, int offset, int length)
+    {
+        this.Shape = shape;
+        this.File = file;
+        this.Offset = offset;
+        this.Length = length;
+    }
+
+    public bool Is(LocationShape expected)
+    {
+        return (byte)this.Shape == (byte)expected;
+    }
+}
+
+public static class LocationRules
+{
+    public static string? Fault(LocationReading location)
+    {
+        if (location.Is(LocationShape.Unplaced))
+        {
+            return void;
+        }
+
+        if (location.File is ISourceFile file)
+        {
+            return LocationRules.Fault(file, location.Offset, LocationRules.Width(location));
+        }
+
+        return void;
+    }
+
+    public static string? Fault(ISourceFile file, int start, int length)
+    {
+        var end = (long)start + (long)length;
+        if (start < 0 || length < 0 || end > (long)file.Length)
+        {
+            return $"span [{start}, +{length}) does not fit '{file.Path}' ({file.Length} characters)";
+        }
+
+        return void;
+    }
+
+    public static bool? Contains(LocationReading outer, LocationReading inner)
+    {
+        if (!LocationRules.HasExtent(outer) || !LocationRules.HasExtent(inner))
+        {
+            return void;
+        }
+
+        if (outer.File is ISourceFile file && inner.File is ISourceFile within)
+        {
+            return file.IsSameFile(within) && outer.Offset <= inner.Offset
+                && LocationRules.End(inner) <= LocationRules.End(outer);
+        }
+
+        return void;
+    }
+
+    private static bool HasExtent(LocationReading location)
+    {
+        return location.Is(LocationShape.Range) || location.Is(LocationShape.Point);
+    }
+
+    private static int Width(LocationReading location)
+    {
+        if (location.Is(LocationShape.Point))
+        {
+            return 0;
+        }
+
+        return location.Length;
+    }
+
+    private static long End(LocationReading location)
+    {
+        return (long)location.Offset + (long)LocationRules.Width(location);
+    }
+}

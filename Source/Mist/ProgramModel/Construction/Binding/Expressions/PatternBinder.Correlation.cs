@@ -12,32 +12,50 @@ internal static partial class PatternBinder
         TuplePositionalPatternPrimaryPatternNode node, List<PatternNode> nodes, UnionType input,
         bool bindingsPermitted, BindingContext ctx, BuilderContext context, bool failed)
     {
-        var candidates = input.Constituents.OfType<ITupleType>().Where(tuple => tuple.ElementTypes.Count == nodes.Count).ToList();
-        var elements = new List<Pattern>();
-        var interner = context.ProgramModel.TypeInterner;
-
-        for(var i = 0; i < nodes.Count; i++)
+        var steps = new TupleSteps(nodes, bindingsPermitted, ctx, context, failed);
+        if(TuplePatternPlan.Correlate(input, nodes.Count, ErrorType.Instance, steps) is not { } plan)
         {
-            var types = candidates.Select(tuple => tuple.ElementTypes[i]).ToList();
-            var bases = types.Select(Requirement.Unrefined).Distinct().ToList();
-            var flowing = types.Count == 0 ? ErrorType.Instance
-                : types.Count == 1 ? types[0] : bases.Count == 1 ? bases[0] : interner.GetOrCreateUnionType(types);
-
-            if(Bind(nodes[i], flowing, bindingsPermitted, ctx, context, failed) is not { } pattern)
-            {
-                return null;
-            }
-
-            elements.Add(pattern);
-            _ = candidates.RemoveAll(tuple => !TupleCorrelation.MayMatch(pattern, tuple.ElementTypes[i]));
+            return null;
         }
 
-        var selected = candidates.Count == 1 ? (IMistType)candidates[0] : null;
-        return new TuplePattern(node, elements, selected ?? input, testedType: null, binding: null)
+        return new TuplePattern(node, steps.Elements, plan.NarrowedType, testedType: null, binding: null)
         {
             CorrelatedInput = input,
-            Constituent = selected,
-            IsFailed = failed || elements.Any(element => element.IsFailed),
+            Constituent = plan.Constituent,
+            IsFailed = steps.IsFailed,
         };
+    }
+
+    private sealed class TupleSteps(List<PatternNode> nodes, bool bindingsPermitted, BindingContext ctx, BuilderContext context, bool failed) : ITuplePatternSteps
+    {
+        public List<Pattern> Elements { get; } = new(nodes.Count);
+
+        public bool IsFailed => failed || Elements.Any(element => element.IsFailed);
+
+        public bool BindElement(int index, IMistType type)
+        {
+            if(Bind(nodes[index], type, bindingsPermitted, ctx, context, failed) is not { } pattern)
+            {
+                return false;
+            }
+
+            Elements.Add(pattern);
+            return true;
+        }
+
+        public bool MayMatch(int index, IMistType type)
+        {
+            return TupleCorrelation.MayMatch(Elements[index], type);
+        }
+
+        public IMistType Unrefined(IMistType type)
+        {
+            return Requirement.Unrefined(type);
+        }
+
+        public IMistType Union(IReadOnlyList<IMistType> types)
+        {
+            return context.ProgramModel.TypeInterner.GetOrCreateUnionType(types);
+        }
     }
 }

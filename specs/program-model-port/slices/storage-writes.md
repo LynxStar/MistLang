@@ -51,7 +51,22 @@ and a call it adds stands for a part of the construction the argument spells.
 
 ## Cost
 
-COST
+Measured on an Apple arm64 machine with .NET 10 and Debug assemblies, through the C# callers' own methods: the best of
+five runs after warm-up, with 50,000, 1,000 and 1,000,000 iterations for the three kinds of row. Solving includes
+reading the bodies. Differences of about 20% in the solving times are noise between runs.
+
+| Operation | C# before | Seed twin | This contract, in Mist |
+|---|---|---|---|
+| Solve one member | 2,974 ns, 2,904 B | 2,306 ns, 2,912 B | 2,167 ns, 2,912 B |
+| Solve one member that calls itself | 2,516 ns, 4,040 B | 2,613 ns, 4,096 B | 1,992 ns, 4,112 B |
+| Solve a chain of 100 members | 196 us, 307 KB | 231 us, 343 KB | 183 us, 343 KB |
+| Solve a cycle of 100 members | 176 us, 308 KB | 191 us, 344 KB | 179 us, 344 KB |
+| Read a member that writes one parameter | 33 ns, 32 B | 111 ns, 376 B | 118 ns, 376 B |
+| Read a member that writes nothing | 33 ns, 32 B | 59 ns, 104 B | 68 ns, 104 B |
+| Read a bodiless member | 156 ns, 600 B | 196 ns, 672 B | 194 ns, 672 B |
+
+A read that finds writes copies them into a set of `TypeParameter`, since a set is not covariant. The copy goes when
+the callers read the contract. Reads happen only for a receiver closed with `unknown`.
 
 ## Proof
 

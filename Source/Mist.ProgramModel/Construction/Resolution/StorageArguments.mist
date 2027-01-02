@@ -1,0 +1,155 @@
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public enum StoragePosition
+{
+    None,
+    ArrayElement,
+    ProjectedArgument,
+}
+
+public abstract IArgumentTypes
+{
+    IMistType Failure { get; }
+    IMistType Resolve(TypeReferenceNode written);
+    IMistType ResolveSingle(SingleTypeRefNode written);
+}
+
+public abstract IStorageArgumentEntities : IArgumentTypes, IProjectionStorage
+{
+    IMistType? OptionalInner(IMistType argument);
+    bool IsSharedRelevant(ITypeParameter parameter);
+    bool IsOwned(IMistType referent);
+    IMistType Qualify(IMistType referent, OwnershipKind mode);
+    IMistType Unite(IReadOnlyList<IMistType> alternatives);
+    void RefuseBorrowed(TypeArgumentNode written);
+    void RefuseOwned(QualifiedAlternativeNode written);
+}
+
+public static class StorageArguments
+{
+    public static IMistType ResolvePlain(
+        TypeReferenceTypeArgumentTypeArgumentNode written, StoragePosition position, IStorageArgumentEntities entities)
+    {
+        var argument = entities.Resolve(written.Type);
+        if (Is(position, StoragePosition.ProjectedArgument))
+        {
+            ProjectionStorage.Prepare(argument, entities);
+        }
+
+        if (Is(position, StoragePosition.None) && (entities.OptionalInner(argument) ?? argument) is IQualifiedType)
+        {
+            entities.RefuseBorrowed(written);
+            return entities.Failure;
+        }
+
+        return argument;
+    }
+
+    public static IMistType Resolve(
+        QualifiedTypeArgumentTypeArgumentNode written, StoragePosition position, IStorageArgumentEntities entities)
+    {
+        if (Is(position, StoragePosition.None))
+        {
+            entities.RefuseBorrowed(written);
+            return entities.Failure;
+        }
+
+        var isProjected = Is(position, StoragePosition.ProjectedArgument);
+        if (written.SingleTypeRefs.Length == 0 && written.StorageAlternatives.Length == 0)
+        {
+            return Qualified(written.First, isProjected, isProjected, entities);
+        }
+
+        // Resolved ahead of the plain alternatives it follows in the union, which fixes the order of their diagnostics.
+        var first = Qualified(written.First, isProjected, false, entities);
+        var alternatives = new List<IMistType>(written.SingleTypeRefs.Length + written.StorageAlternatives.Length + 1);
+        foreach (var plain in written.SingleTypeRefs)
+        {
+            alternatives.Add(entities.ResolveSingle(plain));
+        }
+
+        alternatives.Add(first);
+        foreach (var alternative in written.StorageAlternatives)
+        {
+            alternatives.Add(Alternative(alternative, isProjected, entities));
+        }
+
+        return entities.Unite(alternatives);
+    }
+
+    private static IMistType Alternative(StorageAlternativeNode written, bool isProjected, IStorageArgumentEntities entities)
+    {
+        if (written is QualifiedStorageStorageAlternativeNode qualified)
+        {
+            return Qualified(qualified.Qualified, isProjected, false, entities);
+        }
+
+        if (written is PlainStorageStorageAlternativeNode plain)
+        {
+            return entities.ResolveSingle(plain.Plain);
+        }
+
+        return entities.Failure;
+    }
+
+    private static IMistType Qualified(
+        QualifiedAlternativeNode written, bool isProjected, bool keepsOwned, IStorageArgumentEntities entities)
+    {
+        var referent = entities.ResolveSingle(written.Referent);
+        if (written.Qualifier is not OwnedSpecifierOwnershipSpecifierNode)
+        {
+            return entities.Qualify(referent, ModeOf(written.Qualifier));
+        }
+
+        if (isProjected)
+        {
+            ProjectionStorage.Prepare(referent, entities);
+        }
+
+        if (!SuppliesOwner(referent, entities))
+        {
+            entities.RefuseOwned(written);
+            return entities.Failure;
+        }
+
+        if (keepsOwned)
+        {
+            return entities.Qualify(referent, OwnershipKind.Owned);
+        }
+
+        return referent;
+    }
+
+    private static bool SuppliesOwner(IMistType referent, IStorageArgumentEntities entities)
+    {
+        if (referent is IQualifiedType)
+        {
+            return false;
+        }
+
+        if (referent is ITypeParameter parameter)
+        {
+            return !entities.IsSharedRelevant(parameter);
+        }
+
+        return entities.IsOwned(referent);
+    }
+
+    private static OwnershipKind ModeOf(OwnershipSpecifierNode qualifier)
+    {
+        if (qualifier is ReadonlyRefSpecifierOwnershipSpecifierNode) { return OwnershipKind.ReadonlyRef; }
+        if (qualifier is BorrowedSpecifierOwnershipSpecifierNode) { return OwnershipKind.Borrowed; }
+        if (qualifier is FrozenSpecifierOwnershipSpecifierNode) { return OwnershipKind.Frozen; }
+        return OwnershipKind.Unrestricted;
+    }
+
+    private static bool Is(StoragePosition position, StoragePosition expected)
+    {
+        return (int)position == (int)expected;
+    }
+}

@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
 using DriverCompilationUnit = Mist.Driver.Contracts.CompilationUnit;
@@ -22,100 +23,135 @@ internal sealed class CompilationUnitBuilder
 
     public Scope? Build(DriverCompilationUnit unit)
     {
-        var ast = unit.Ast as CompilationUnitNode
-            ?? throw new InvalidOperationException($"ICE: unit '{unit.Source.Path}' has no parsed compilation root.");
-        var sourceText = unit.Source;
-        var namespaceRoot = unit.NamespaceRoot;
-        var projectFolder = unit.ProjectFolder;
-
-        // The assembly is resolved before the file scope rather than with the type registration
-        // below, because it decides which implicit usings this file resolves through.
-        var assembly = ResolveAssembly(unit);
-        var fileScope = new FileScope(context.ScopeFor(assembly), context.ProgramModel, context.Diagnostics);
-
-        var fileNamespace = namespaceBuilder.Build(fileScope, ast, sourceText, namespaceRoot, projectFolder);
-        if(fileNamespace is null)
-        {
-            return null;
-        }
-
-        // The type walk stashes extension blocks without their unit (see PendingExtension.Unit), so
-        // every block stashed past this count is this unit's.
-        var firstExtension = context.PendingExtensions.Count;
-        var result = typeBuilder.Build(fileScope, fileNamespace, ast, assembly);
-
-        // Read off the scope AFTER namespaceBuilder ran, which is what populated the imports.
-        var relativePath = ComputeRelativePath(sourceText.Path, unit.ProjectFolder);
-        var modelUnit = new ModelCompilationUnit
-        {
-            SourcePath = sourceText.Path,
-            RelativePath = relativePath,
-            Usings = [.. fileScope.Imports],
-            HasTopLevelStatements = result.TopLevelMethod is not null,
-            TopLevelMethod = result.TopLevelMethod,
-            BlockNamespaces = BlockNamespaceName.DeclaredIn(ast),
-        };
-        modelUnit.Types.AddRange(result.Types);
-
-        for(var i = firstExtension; i < context.PendingExtensions.Count; i++)
-        {
-            context.PendingExtensions[i].Unit = modelUnit;
-            context.PendingExtensions[i].Assembly = assembly;
-        }
-
-        assembly.CompilationUnits.Add(modelUnit);
-
-        return fileScope;
+        var site = new Site(this, unit);
+        return UnitConstruction.Build(site, PlatformPaths.Instance) ? site.FileScope : null;
     }
 
-    /// <summary>
-    /// Determines which assembly a unit's declarations belong to. The unit carries two
-    /// independent flags rather than one boundary, so they are folded here: stdlib units
-    /// are the standard library, units with no origin project belong to the project being
-    /// compiled, and the rest arrived through a reference.
-    /// </summary>
-    private MistAssembly ResolveAssembly(DriverCompilationUnit unit)
+    private sealed class Site(CompilationUnitBuilder builder, DriverCompilationUnit unit) : IUnitSite
     {
-        var programModel = context.ProgramModel;
+        private readonly BuilderContext context = builder.context;
+        private MistAssembly? owner;
+        private string? fileNamespace;
+        private TypeBuilderResult? types;
+        private ModelCompilationUnit? modelUnit;
 
-        if(unit.IsStdlib)
+        public FileScope? FileScope { get; private set; }
+
+        public CompilationUnitNode? Root()
         {
-            return programModel.StandardAssembly
-                ?? throw new InvalidOperationException(
-                    "ICE: a stdlib unit was processed but the compilation did not report "
-                    + "loading the standard library.");
+            return unit.Ast as CompilationUnitNode;
         }
 
-        if(unit.OriginProjectPath is null)
+        public CompilationUnitNode MissingRoot()
         {
-            return programModel.SelfAssembly
-                ?? throw new InvalidOperationException(
-                    "ICE: a compilation unit was processed before the self assembly was established.");
+            throw new InvalidOperationException($"ICE: unit '{unit.Source.Path}' has no parsed compilation root.");
         }
 
-        // Referenced assemblies come from the compilation's project list, which the driver
-        // populates alongside the units themselves. A unit citing a project that is not
-        // there means the two disagree.
-        return programModel.FindReferenceAssembly(unit.OriginProjectPath)
-            ?? throw new InvalidOperationException(
-                $"ICE: unit '{unit.Source.Path}' cites referenced project "
-                + $"'{unit.OriginProjectPath}', which is absent from the compilation's project list.");
-    }
-
-    private static string ComputeRelativePath(string? sourcePath, string? projectFolder)
-    {
-        if(string.IsNullOrEmpty(sourcePath) || string.IsNullOrEmpty(projectFolder))
+        public bool IsStandard()
         {
-            return "";
+            return unit.IsStdlib;
         }
 
-        var fileDir = Path.GetDirectoryName(sourcePath);
-        if(string.IsNullOrEmpty(fileDir))
+        public string? OriginProject()
         {
-            return "";
+            return unit.OriginProjectPath;
         }
 
-        var relative = Path.GetRelativePath(projectFolder, fileDir);
-        return relative == "." ? "" : relative;
+        public IAssembly? StandardAssembly()
+        {
+            return context.ProgramModel.StandardAssembly;
+        }
+
+        public IAssembly? SelfAssembly()
+        {
+            return context.ProgramModel.SelfAssembly;
+        }
+
+        public IAssembly? ReferenceAssembly(string projectPath)
+        {
+            return context.ProgramModel.FindReferenceAssembly(projectPath);
+        }
+
+        public IAssembly Missing(UnitBoundary boundary)
+        {
+            // Referenced assemblies come from the compilation's project list, which the driver
+            // populates alongside the units themselves. A unit citing a project that is not
+            // there means the two disagree.
+            throw new InvalidOperationException(boundary switch
+            {
+                UnitBoundary.Standard => "ICE: a stdlib unit was processed but the compilation did not report "
+                    + "loading the standard library.",
+                UnitBoundary.Self => "ICE: a compilation unit was processed before the self assembly was established.",
+                _ => $"ICE: unit '{unit.Source.Path}' cites referenced project "
+                    + $"'{unit.OriginProjectPath}', which is absent from the compilation's project list.",
+            });
+        }
+
+        public string SourcePath()
+        {
+            return unit.Source.Path;
+        }
+
+        public string ProjectFolder()
+        {
+            return unit.ProjectFolder;
+        }
+
+        public void OpenScope(IAssembly assembly)
+        {
+            owner = (MistAssembly)assembly;
+            FileScope = new FileScope(context.ScopeFor(owner), context.ProgramModel, context.Diagnostics);
+        }
+
+        public bool BuildNamespace(CompilationUnitNode root)
+        {
+            fileNamespace = builder.namespaceBuilder.Build(FileScope!, root, unit.Source, unit.NamespaceRoot, unit.ProjectFolder);
+            return fileNamespace is not null;
+        }
+
+        public int PendingCount()
+        {
+            return context.PendingExtensions.Count;
+        }
+
+        public void BuildTypes(CompilationUnitNode root)
+        {
+            types = builder.typeBuilder.Build(FileScope!, fileNamespace!, root, owner!);
+        }
+
+        public IReadOnlyList<string> Imports()
+        {
+            return FileScope!.Imports;
+        }
+
+        public bool HasTopLevelMethod()
+        {
+            return types!.TopLevelMethod is not null;
+        }
+
+        public void CreateUnit(UnitPlan plan)
+        {
+            modelUnit = new ModelCompilationUnit
+            {
+                SourcePath = unit.Source.Path,
+                RelativePath = plan.RelativePath,
+                Usings = plan.Imports,
+                HasTopLevelStatements = plan.HasTopLevelStatements,
+                TopLevelMethod = types!.TopLevelMethod,
+                BlockNamespaces = plan.BlockNamespaces,
+            };
+            modelUnit.Types.AddRange(types.Types);
+        }
+
+        public void Own(int index)
+        {
+            context.PendingExtensions[index].Unit = modelUnit;
+            context.PendingExtensions[index].Assembly = owner;
+        }
+
+        public void Publish()
+        {
+            owner!.CompilationUnits.Add(modelUnit!);
+        }
     }
 }

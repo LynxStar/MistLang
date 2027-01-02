@@ -17,6 +17,12 @@ Mist.Core.dll                  the rest of the compiler, without the seed twins 
 `tools/program-model-target/build.sh` builds the third, and `ProgramModelMistArtifacts` selects it. The default build
 compiles the seed twins, because it has no Mist compiler to start from. Both builds run the same consumers and tests.
 
+For a new slice, put the Mist implementation under `Source/Mist.ProgramModel/`. Give each new C# twin
+under `Source/Mist/` a filename ending in `.ProgramModelSeed.cs`. The default build includes it and
+`ProgramModelContracts.props` excludes it when the Mist implementation is selected. Keep shared callers
+and adapters in ordinary files so both builds use them. Record the contract table, proof and bridge
+removal conditions in a separate Markdown file for the slice in `specs/program-model-port/slices/`.
+
 A Mist library emits a generic type only for the closings it uses, so a generic helper is invisible to a C# consumer.
 That is why the helpers are typed on contracts and are not generic over the entity.
 

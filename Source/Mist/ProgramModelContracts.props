@@ -9,6 +9,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProgramModelSeed Include="$(MSBuildThisFileDirectory)**/*.ProgramModelSeed.cs" Exclude="$(MSBuildThisFileDirectory)bin/**;$(MSBuildThisFileDirectory)obj/**" />
     <ProgramModelSeed Include="$(MSBuildThisFileDirectory)ProgramModel/Model/Scopes/LookupAnswers.cs" />
     <ProgramModelSeed Include="$(MSBuildThisFileDirectory)ProgramModel/Model/Scopes/NearestCandidates.cs" />
     <ProgramModelSeed Include="$(MSBuildThisFileDirectory)ProgramModel/Model/Scopes/DeclaringChain.cs" />

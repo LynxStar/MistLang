@@ -1,0 +1,155 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model.Types;
+
+internal sealed class ShownParameter
+{
+    public ITypeParameter Parameter { get; }
+    public string? Label { get; set; }
+
+    public ShownParameter(ITypeParameter parameter)
+    {
+        this.Parameter = parameter;
+        this.Label = void;
+    }
+}
+
+internal sealed class ShownParameters
+{
+    private readonly ITypeReading reading;
+    private readonly List<ShownParameter> shown;
+
+    public ShownParameters(ITypeReading reading)
+    {
+        this.reading = reading;
+        this.shown = new List<ShownParameter>();
+    }
+
+    public string? Show(ITypeParameter parameter)
+    {
+        foreach (var known in this.shown)
+        {
+            if (System.Object.ReferenceEquals(known.Parameter, parameter))
+            {
+                return known.Label;
+            }
+        }
+
+        this.shown.Add(new ShownParameter(parameter));
+        return void;
+    }
+
+    public bool Distinguish()
+    {
+        var names = new Dictionary<string, int>();
+        foreach (var known in this.shown)
+        {
+            Count(names, known.Parameter.Name);
+        }
+
+        var labels = new Dictionary<string, int>();
+        var collides = false;
+        foreach (var known in this.shown)
+        {
+            if (names[known.Parameter.Name] > 1)
+            {
+                var label = Declared(known.Parameter, false);
+                known.Label = label;
+                Count(labels, label);
+                collides = true;
+            }
+        }
+
+        foreach (var known in this.shown)
+        {
+            if (known.Label is string label && labels[label] > 1)
+            {
+                known.Label = Declared(known.Parameter, true);
+            }
+        }
+
+        return collides;
+    }
+
+    private static void Count(Dictionary<string, int> counts, string text)
+    {
+        if (counts.ContainsKey(text))
+        {
+            counts[text] = counts[text] + 1;
+        }
+        else
+        {
+            counts[text] = 1;
+        }
+    }
+
+    private string Declared(ITypeParameter parameter, bool detailed)
+    {
+        var name = TypeSpelling.StripArity(parameter.Name);
+        if (this.reading.DeclaringMethodOf(parameter) is IMethod method)
+        {
+            return $"{name} of {DeclaredBy(method, detailed)}";
+        }
+
+        if (parameter.DeclaringType is IMistType owner)
+        {
+            return $"{name} of type {OwnerName(owner, detailed)}";
+        }
+
+        if (this.reading.ExtensionBlockOf(parameter) is IExtensionBlock block)
+        {
+            var receiver = "";
+            if (this.reading.ReceiverTypeOf(block) is IMistType received)
+            {
+                receiver = Spell(received);
+            }
+
+            return $"{name} of extension({receiver} {block.ReceiverParameterName})";
+        }
+
+        return name;
+    }
+
+    private string DeclaredBy(IMethod method, bool detailed)
+    {
+        var kind = "method";
+        if (this.reading.IsExtensionMethod(method)) { kind = "extension method"; }
+
+        var owner = "";
+        if (this.reading.DeclaringTypeOf(method) is IMistType declaring)
+        {
+            owner = $"{OwnerName(declaring, detailed)}.";
+        }
+
+        var signature = "";
+        if (detailed)
+        {
+            var parameters = new List<string>();
+            foreach (var parameter in method.Parameters)
+            {
+                parameters.Add(Spell(parameter.Type));
+            }
+
+            signature = $"({string.Join(", ", parameters)})";
+        }
+
+        return $"{kind} {owner}{method.Name}{signature}";
+    }
+
+    private string Spell(IMistType subject)
+    {
+        return TypeSpelling.Spell(subject, this.reading, SpellingMode.Source, void, void);
+    }
+
+    private static string OwnerName(IMistType owner, bool detailed)
+    {
+        if (detailed)
+        {
+            return TypeSpelling.StripArity(owner.FullyQualifiedName);
+        }
+
+        return TypeSpelling.StripArity(owner.Name);
+    }
+}

@@ -42,7 +42,7 @@ internal interface IConstantOperand
 {
     IMistType Type { get; }
     IConstantOperand? IdentityOperand { get; }
-    IReadOnlyList<IConstantOperand>? Arms { get; }
+    IEnumerable<IConstantOperand>? Arms { get; }
     Int128? Written();
     Int128? Evaluate();
     bool AwaitsMember();
@@ -275,7 +275,7 @@ internal sealed class OperatorAdmission(IOperandTypeFacts facts)
             return SignedConstant(same);
         }
 
-        if(operand.Arms is IReadOnlyList<IConstantOperand> arms)
+        if(operand.Arms is IEnumerable<IConstantOperand> arms)
         {
             foreach(var arm in arms)
             {

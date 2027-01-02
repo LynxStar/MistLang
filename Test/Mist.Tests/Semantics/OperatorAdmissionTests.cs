@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Reflection;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
@@ -6,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -252,6 +254,21 @@ public sealed class OperatorAdmissionTests
         Assert.Equal(["wide written", "first evaluated", "negative evaluated"], log);
     }
 
+    [Theory]
+    [InlineData(-1, null, "reads arm 0")]
+    [InlineData(3, 0, "reads arm 0, reads arm 1")]
+    public void ABoundSwitchReadsNoArmPastTheFirstThatDoesNotConvert(int first, int? expected, string asked)
+    {
+        var node = HandBuiltModel.Node();
+        var integer = built.Type("Int32");
+        var arms = new[] { first, 4 }.Select(value =>
+            new SwitchArm(node, new CatchAllPattern(node, integer, null), null, HandBuiltModel.Literal(integer, value)));
+        var choice = new SwitchExpression(node, HandBuiltModel.Literal(integer, 1), new LoggedArms([.. arms], log), integer);
+
+        Assert.Equal([null, expected], OperatorAdmissibility.ConstantsOf(HandBuiltModel.Literal(built.Type("UInt64")), choice));
+        Assert.Equal(asked, string.Join(", ", log));
+    }
+
     private static TypeAlias Alias(IMistType? aliased)
     {
         return new TypeAlias("Named", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()) { AliasedType = aliased };
@@ -305,13 +322,40 @@ public sealed class OperatorAdmissionTests
         }
     }
 
+    private sealed class LoggedArms(SwitchArm[] arms, List<string> log) : IReadOnlyList<SwitchArm>
+    {
+        public int Count => arms.Length;
+
+        public SwitchArm this[int index]
+        {
+            get
+            {
+                log.Add($"reads arm {index}");
+                return arms[index];
+            }
+        }
+
+        public IEnumerator<SwitchArm> GetEnumerator()
+        {
+            for(var index = 0; index < arms.Length; index++)
+            {
+                yield return this[index];
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
+    }
+
     private sealed class Operand(string name, IMistType type, int? value, List<string> log) : IConstantOperand
     {
         public IMistType Type => type;
 
         public IConstantOperand? IdentityOperand { get; set; }
 
-        public IReadOnlyList<IConstantOperand>? Arms { get; set; }
+        public IEnumerable<IConstantOperand>? Arms { get; set; }
 
         public bool Awaits { get; set; }
 

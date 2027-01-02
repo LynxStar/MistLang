@@ -12,9 +12,7 @@ internal sealed class ConstantOperand(Expression expression) : IConstantOperand
 
     public IConstantOperand? IdentityOperand => expression is AsExpression { Kind: AsConversionKind.Identity } same ? new ConstantOperand(same.Operand) : null;
 
-    public IReadOnlyList<IConstantOperand>? Arms => expression is SwitchExpression choice
-        ? [.. choice.Arms.Select(arm => new ConstantOperand(arm.Result))]
-        : null;
+    public IEnumerable<IConstantOperand>? Arms => (expression as SwitchExpression)?.Arms.Select(arm => new ConstantOperand(arm.Result));
 
     public Int128? Written()
     {

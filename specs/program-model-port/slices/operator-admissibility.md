@@ -31,10 +31,10 @@ The implementation is three files in `Source/Mist.ProgramModel`: `Model/Expressi
 | `OperatorSelection.Select(...) is var (selected, tied)` | tuple | `OperatorOutcome IDeclaredOperators.Select(kind, operands)` | The outcome is owned by the call | The same candidates and the same list | No winner and no tie falls back to the built-in | One outcome, and one operand list in Mist where C# passed an array |
 | `wellKnown(type)` | delegate | `IMistType IBinaryOperators.Known(name)` | Borrowed from the model | By reference | None | Asked once, and only for the type that is the answer |
 | `joins(operand)` | local function | `bool IBinaryOperators.JoinsText(operand)` | Borrowed | None | False without an interner | Asked only of a ref struct beside text |
-| `ConstantsOf(left, right)` | static with local functions | `IReadOnlyList<Int128?> Constants(IConstantOperand, IConstantOperand)` | The caller owns the list | By value, left then right | Absent where no constant is known | `Written` unless a signed operand stands beside a `ulong`; then `Evaluate`, and `AwaitsMember` only where that finds no value. A switch stops at its first arm that does not convert |
+| `ConstantsOf(left, right)` | static with local functions | `IReadOnlyList<Int128?> Constants(IConstantOperand, IConstantOperand)` | The caller owns the list | By value, left then right | Absent where no constant is known | `Written` unless a signed operand stands beside a `ulong`; then `Evaluate`, and `AwaitsMember` only where that finds no value. A switch stops at its first arm that does not convert. `Arms` is a lazy `IEnumerable`, so no later arm is read or wrapped: one iterator for the switch and one adapter for each arm read |
 | `FitsUInt64`, `PairsWithSigned`, `SameEnum`, `OrdersAsANumber`, `SameForeignOrAnonymous` | static | Private to the rules, over `IOperandTypeFacts` | Borrowed | Declared enums and foreign types by qualified name, anonymous types by identity relation | None | As before |
 
-There is no source `out` parameter, iterator or record copy on the path.
+There is no source `out` parameter or record copy on the path, and `Arms` is its only iterator.
 
 The order of a binary decision is kept, because each step hides the next: bitwise and shift, a packed enum, an operand
 without a type, `unknown` and a union, a declared operator, an open operand, a signed operand beside a `ulong`, and
@@ -80,7 +80,7 @@ for each comparison of two enum values, which the backend emits as `object.Equal
 
 | Claim | Where |
 |---|---|
-| Promotion, widths and bitwise results; wrappers; what is never asked; deferral before selection; intrinsic fallback; whole ties; packed text; enum bases; foreign types; constant order, unbound members and the first refused arm; the selected assembly | `OperatorAdmissionTests`, Tier 1 |
+| Promotion, widths and bitwise results; wrappers; what is never asked; deferral before selection; intrinsic fallback; whole ties; packed text; enum bases; foreign types; constant order, unbound members and the first refused arm, with no later arm read from a bound switch; the selected assembly | `OperatorAdmissionTests`, Tier 1 |
 | Flags, closed enums, anonymous types, negation, the `ulong` boundary through real expressions | `FlagsOperatorDecisionTests`, `ClosedEnumDecisionTests`, `AnonymousOperatorDecisionTests`, `UnaryNegationRuleTests`, `OperatorPositionRefusalTests`, `BitwiseDecisionTests` |
 | Ref structs beside text | `RefStructConcatenationDecisionTests` |
 | Declared operators and ties through real lookup | `ClosedOperatorSelectionTests`, `OperatorDecisionTests` |

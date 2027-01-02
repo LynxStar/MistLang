@@ -45,7 +45,7 @@ public abstract IConstantOperand
 {
     IMistType Type { get; }
     IConstantOperand? IdentityOperand { get; }
-    IReadOnlyList<IConstantOperand>? Arms { get; }
+    Standard.IEnumerable<IConstantOperand>? Arms { get; }
     Int128? Written();
     Int128? Evaluate();
     bool AwaitsMember();
@@ -309,7 +309,7 @@ public sealed class OperatorAdmission
             return this.SignedConstant(same);
         }
 
-        if (operand.Arms is IReadOnlyList<IConstantOperand> arms)
+        if (operand.Arms is Standard.IEnumerable<IConstantOperand> arms)
         {
             foreach (var arm in arms)
             {

@@ -18,9 +18,9 @@ as the question takes.
 | C# helper | Form | Mist contract | Ownership and lifetime | Identity and equality | Failures | Evaluation and allocation |
 |---|---|---|---|---|---|---|
 | `FailureRole` | enum | `enum FailureRole` with the same five members | Value | Value | None | None |
-| `FailureInput` | record struct | `readonly struct FailureInput`: `Value`, `Role` | Value is borrowed | Not compared. `Value` is the bound node itself | None | None |
-| `OperationFailure` | record struct | `readonly struct OperationFailure`: `Reported`, `Pending`, `Count`, `At(index)` | Operands are borrowed | Not compared | `Reported` and `Pending` are independent | A role is computed when `At` is called, so there is no second list |
-| `operation with { Reported = true }` | record copy | None. The rejected newtype is part of computing `Reported` | | | | |
+| `FailureInput` | record struct | None. An input is a position: `Operands[index]` with `RoleAt(index)` | Operands are borrowed | The operand is the bound node itself | None | No second list |
+| `OperationFailure` | record struct | `readonly struct OperationFailure`: `Reported`, `Pending`, `Operands`, `RoleAt(position)` | Operands are borrowed | Not compared | `Reported` and `Pending` are independent | A role is computed when `RoleAt` is called |
+| `operation with { Reported = true }` | record copy | None. The rejected newtype is part of computing `Reported` | Nothing held | | None | None |
 | `OperationFailure.Of`, `Describe` | switch over node classes | `OperationFailure FailureProvenance.Describe(IFailureValue value)` | | | | Reads one `BoundOperation` from the view |
 | `ArmInputs` | iterator | None. A switch's operands are one list: the scrutinee, then each arm's guard before its result | | Source order | | Eager, as its caller already was |
 | `PriorFailure.Of` | recursion | `bool FailureProvenance.IsReported(IFailureValue value)` | | | | Stops at a reported operation without visiting its inputs, and at the first failed input |

@@ -3,7 +3,7 @@
 At `911735199`, three switches selected expressions by kind. Counting
 the default in each, `PriorFailure.Of` had 25 arms,
 `FailureDependency.Inputs` had 33 and `NeedsAnalysis` had seven. The
-first two shared 20 expression kinds. [OperationFailure](../../../Source/Mist/ProgramModel/Construction/Binding/OperationFailure.cs)
+first two shared 20 expression kinds. [OperationFailure](../../../Source/Mist.ProgramModel/Construction/Binding/FailureProvenance.mist)
 now describes all 36 distinct kinds and a default in one switch. None
 of the three readers selects by expression kind.
 

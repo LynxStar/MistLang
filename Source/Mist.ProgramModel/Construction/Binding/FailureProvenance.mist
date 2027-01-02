@@ -1,0 +1,253 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public enum FailureRole
+{
+    PriorAndAnalysis,
+    PriorOnly,
+    AnalysisOnly,
+    ThroughResultSlot,
+    Independent
+}
+
+// Reported and pending are independent. An operation can already have a complaint and still need analysis of its inputs.
+public readonly struct OperationFailure
+{
+    private readonly OperationShape shape;
+
+    public IReadOnlyList<IFailureValue> Operands { get; }
+    public bool Reported { get; }
+    public bool Pending { get; }
+
+    public OperationFailure(OperationShape shape, IReadOnlyList<IFailureValue> operands, bool reported, bool pending)
+    {
+        this.shape = shape;
+        this.Operands = operands;
+        this.Reported = reported;
+        this.Pending = pending;
+    }
+
+    public FailureRole RoleAt(int position)
+    {
+        if (this.Is(OperationShape.Coalesce) && position == 0)
+        {
+            return FailureRole.ThroughResultSlot;
+        }
+
+        if (this.Is(OperationShape.Replace) && position > 0)
+        {
+            return FailureRole.Independent;
+        }
+
+        if (this.Is(OperationShape.Replace) || this.Is(OperationShape.SpreadSourceRead))
+        {
+            return FailureRole.PriorOnly;
+        }
+
+        if (this.Is(OperationShape.Coalesce) || this.Is(OperationShape.RetainedError) || this.Is(OperationShape.LocalRead)
+            || this.Is(OperationShape.Cast) || this.Is(OperationShape.As) || this.Is(OperationShape.AsyncLift)
+            || this.Is(OperationShape.Clone) || this.Is(OperationShape.ExtensionPropertyAccess)
+            || this.Is(OperationShape.ArrayCreation) || this.Is(OperationShape.TupleLiteral)
+            || this.Is(OperationShape.AnonymousObject) || this.Is(OperationShape.Spread)
+            || this.Is(OperationShape.Stackalloc) || this.Is(OperationShape.Range)
+            || this.Is(OperationShape.InterpolatedString))
+        {
+            return FailureRole.AnalysisOnly;
+        }
+
+        return FailureRole.PriorAndAnalysis;
+    }
+
+    private bool Is(OperationShape expected)
+    {
+        return (byte)this.shape == (byte)expected;
+    }
+}
+
+public sealed class FailureProvenance
+{
+    private readonly IFailureView view;
+    private readonly IMistType errorType;
+    private readonly IMistType unknownType;
+
+    public FailureProvenance(IFailureView view, IMistType errorType, IMistType unknownType)
+    {
+        this.view = view;
+        this.errorType = errorType;
+        this.unknownType = unknownType;
+    }
+
+    public OperationFailure Describe(IFailureValue value)
+    {
+        var operation = this.view.Read(value);
+        var resultType = value.Type;
+        return new OperationFailure(
+            operation.Shape, operation.Operands, this.IsReportedItself(operation, resultType), this.IsPendingItself(operation, resultType));
+    }
+
+    public bool IsReported(IFailureValue value)
+    {
+        var operation = this.Describe(value);
+        if (operation.Reported)
+        {
+            return true;
+        }
+
+        for (var index = 0; index < operation.Operands.Count; index = index + 1)
+        {
+            var role = operation.RoleAt(index);
+            if ((Same(role, FailureRole.PriorAndAnalysis) || Same(role, FailureRole.PriorOnly)) && this.IsReported(operation.Operands[index]))
+            {
+                return true;
+            }
+
+            if (Same(role, FailureRole.ThroughResultSlot) && this.InTypeSlot(value.Type, operation.Operands[index]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public bool NeedsAnalysis(IFailureValue value)
+    {
+        var operation = this.Describe(value);
+        if (operation.Pending)
+        {
+            return true;
+        }
+
+        for (var index = 0; index < operation.Operands.Count; index = index + 1)
+        {
+            var role = operation.RoleAt(index);
+            if (IsAnalyzed(role) && this.NeedsAnalysis(operation.Operands[index]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public IReadOnlyList<IFailureValue> AnalysisInputs(IFailureValue value)
+    {
+        var operation = this.Describe(value);
+        var inputs = new List<IFailureValue>();
+        for (var index = 0; index < operation.Operands.Count; index = index + 1)
+        {
+            var role = operation.RoleAt(index);
+            if (IsAnalyzed(role))
+            {
+                inputs.Add(operation.Operands[index]);
+            }
+        }
+
+        return inputs;
+    }
+
+    public bool InTypeSlot(IMistType? slot, bool enclosingTypeFailed)
+    {
+        return enclosingTypeFailed && this.HoldsError(slot);
+    }
+
+    public bool InTypeSlot(IMistType? slot, IFailureValue source)
+    {
+        return this.HoldsError(slot) && this.IsReported(source);
+    }
+
+    public bool IsRejectedNewtype(IMistType candidate)
+    {
+        return this.view.IsSourceRejected(candidate)
+            || (candidate is IConstructedType constructed && this.view.IsSourceRejected(constructed.Definition));
+    }
+
+    private static bool Same(FailureRole role, FailureRole expected)
+    {
+        return (byte)role == (byte)expected;
+    }
+
+    private static bool IsAnalyzed(FailureRole role)
+    {
+        return Same(role, FailureRole.PriorAndAnalysis) || Same(role, FailureRole.AnalysisOnly) || Same(role, FailureRole.ThroughResultSlot);
+    }
+
+    private bool IsReportedItself(BoundOperation operation, IMistType resultType)
+    {
+        var failed = operation.FailedDeclarations > 0;
+        if (operation.Is(OperationShape.MethodGroup))
+        {
+            failed = failed && operation.FailedDeclarations == operation.Declarations;
+        }
+
+        return failed || this.InTypeSlot(resultType, operation.IsTypeFailed) || this.IsRejectedNewtype(resultType);
+    }
+
+    private bool IsPendingItself(BoundOperation operation, IMistType resultType)
+    {
+        if (operation.Is(OperationShape.RetainedError))
+        {
+            return operation.FailedDeclarations == 0;
+        }
+
+        if (operation.Is(OperationShape.Unary) || operation.Is(OperationShape.Binary))
+        {
+            return Object.ReferenceEquals(resultType, this.errorType);
+        }
+
+        if (operation.Is(OperationShape.MemberAccess))
+        {
+            return Object.ReferenceEquals(resultType, this.errorType) && (operation.IsConditional || this.FoundNothingOnUnknown(operation));
+        }
+
+        return operation.Called is IMethod called && !called.Modifiers.IsStatic && operation.CalledOn is IAbstractType;
+    }
+
+    private bool FoundNothingOnUnknown(BoundOperation access)
+    {
+        return Object.ReferenceEquals(access.Operands[0].Type, this.unknownType) && (access.Member is void || access.Member is NotFoundResult);
+    }
+
+    private bool HoldsError(IMistType? slot)
+    {
+        if (slot is ITupleType tuple)
+        {
+            return this.AnyHoldsError(tuple.ElementTypes);
+        }
+
+        if (slot is IUnionType alternatives)
+        {
+            return this.AnyHoldsError(alternatives.Constituents);
+        }
+
+        if (slot is IFunctionType function)
+        {
+            return this.HoldsError(function.ReturnType) || this.AnyHoldsError(function.ParameterTypes);
+        }
+
+        if (slot is IConstructedType constructed)
+        {
+            return this.AnyHoldsError(constructed.TypeArguments);
+        }
+
+        return Object.ReferenceEquals(slot, this.errorType);
+    }
+
+    private bool AnyHoldsError(IReadOnlyList<IMistType> slots)
+    {
+        for (var index = 0; index < slots.Count; index = index + 1)
+        {
+            if (this.HoldsError(slots[index]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

@@ -66,3 +66,44 @@ None of these decides where an access goes.
 | `Close`, `RecordStorage`, `MemberType`, `StorageName` | `TypeSubstitution.ForMember`, the closing registry, `PostfixBinder.MemberTypeOf` applied through the closing, and `MemberResolution.StorageName` |
 | `IsClosedWithUnknown`, `Hidden`, `ReportHidden` | `UnknownViews` |
 | `NeedsAnalysis`, `Withhold`, `Deferred` | `FailureDependency`, `DiagnosticBag.Withhold`, and the error expression |
+
+## The bridge
+
+| File, in `Construction/Binding/Expressions` | Role | Removed when |
+|---|---|---|
+| `TaskDropBinding.ProgramModelSeed.cs`, `ConditionalAccess.ProgramModelSeed.cs`, `MemberFailures.ProgramModelSeed.cs` | Seed twins for the default build | The default build starts from a Mist compiler |
+| `PostfixBinder.cs` | Keeps the signatures `BindPostfixSuffix`, the call of a value and `OperatorBinder` use | The postfix binder is Mist's |
+| `PostfixBinder.ConditionalAccess.cs` | Implements the steps of an access and a drop, and constructs their results | Expressions, lookup, closings and the interner are Mist's |
+| `PostfixBinder.MemberFailures.cs` | Keeps the two signatures the ordinary access shares. Implements withholding and the hidden member facts | The diagnostic bag, `UnknownViews` and `BoundFailureView` are Mist's |
+
+## Cost
+
+Bytes for each whole `PostfixBinder.BindPostfix`, from `GC.GetAllocatedBytesForCurrentThread` over 2,000 calls after
+2,000 to warm up, the lowest of five rounds. Apple arm64, .NET 10, Debug assemblies. C# before is
+`6092f44c84a5dac88901e6e2458841ac90c6b439`.
+
+| Expression | C# before | Seed twin | This contract, in Mist |
+|---|---:|---:|---:|
+| `sure.Held` | 1,816 | 1,848 | 1,848 |
+| `maybe?.Held` | 2,024 | 2,064 | 2,112 |
+| `sure?.Held`, which is refused | 1,752 | 1,792 | 1,888 |
+| `sure.Later()`, which yields a task | 24,464 | 24,496 | 24,840 |
+| `maybe?.Later()` | 25,216 | 25,296 | 25,928 |
+| `maybe?.Later()?.Drop()` | 38,704 | 38,824 | 39,784 |
+| `((Box?)(sure?.Held))?.Nope`, whose report is deferred | 15,464 | 15,544 | 16,736 |
+
+The default build adds 32 to 120 B for the adapters. Each access has one for its receiver's failure and one for its
+steps or hidden check, and each drop has one. The Mist column also runs every other slice in Mist, so its difference is
+not this slice's alone.
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| Every context and position that keeps a task, the type `Drop` is found on, the implicit flag, and a type without `Drop` | `TaskDropDecisionTests`, Tier 1 |
+| The order of an access, what each outcome keeps, and which receiver a written `Drop` takes | `ConditionalAccessDecisionTests`, Tier 1 |
+| One report deferred, none or several committed, the children and the fallback, one evaluation, and when a member is judged hidden | `MemberFailureDecisionTests`, Tier 1 |
+| The same through the real binder, with the recorded closing, the report and the nodes | `ConditionalAccessBindingTests`, Tier 2, which also passes on the C# this replaced |
+| Conditional tasks in async, initializer and lambda contexts, and function fields | `ConditionalCallBindingTests`, unchanged |
+| The selected assembly holds the decisions, and `Mist.Core` holds no twin beside it | The three decision classes |
+| Everything else is unchanged | The full suite on both builds |

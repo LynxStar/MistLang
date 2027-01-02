@@ -6,7 +6,7 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// Concrete rather than abstract because a scope that declares nothing is a useful thing to have --
 /// it is what a synthetic type gets.
 /// </summary>
-internal class Scope : IApplicationScope
+internal class Scope : IApplicationScope, IClosingScope
 {
     public Scope(Scope? parent)
     {

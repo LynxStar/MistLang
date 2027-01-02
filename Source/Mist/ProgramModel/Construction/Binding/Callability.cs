@@ -1,136 +1,117 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-/// <summary>
-/// What a call written on a VALUE rather than on a method group may reach. A value is called through
-/// its type, so only a function type or a CLR delegate answers; a field or property of any other type
-/// is not a candidate for the call at all, which is what lets an extension method of the same name
-/// answer instead, and what makes the call an error where none is in scope.
-/// <para>
-/// A union does not answer, being uncallable until it is narrowed (first-class-functions Requirement
-/// 6.10). An OPTIONAL callable is let through all the same: its call is one the target accepts, so
-/// whether absence must be ruled out first is a rule about optionals and not about what can be
-/// called, and <c>?.</c> lifts every member it reaches. A callee the binder has already failed on,
-/// cannot represent yet, or whose type answers nothing is left as it is found, for the same reason an
-/// unresolved member on one is.
-/// </para>
-/// </summary>
 internal static class Callability
 {
-    public static bool IsCallable(IMistType type, TypeInterner interner)
-    {
-        var present = OptionalLifting.NonVoidPortion(AliasTransparency.Expand(type, interner), interner);
-
-        if(!ReferenceEquals(present, type))
-        {
-            return IsCallable(present, interner);
-        }
-
-        return type switch
-        {
-            RefinedType refined => IsCallable(refined.BaseType, interner),
-            Newtype { SourceType: { } source } => IsCallable(source, interner),
-            _ => DelegateShape.Of(type) is not null,
-        };
-    }
-
     public static MethodGroupExpression? ExtensionMethods(Expression callee, BindingContext ctx, BuilderContext context)
     {
-        if(callee is not MemberAccessExpression { Member: FieldResult or PropertyResult } access
-            || !Judges(access)
-            || IsCallable(access.Type, context.ProgramModel.TypeInterner))
-        {
-            return null;
-        }
-
-        var (found, constructed, _) = MemberResolution.ResolveExtensionMethods(
-            ReceiverType(access, context), access.MemberName, VisibilityOf(access), context, ctx.Scope);
-
-        return found is MethodGroupResult { Methods.Count: > 0 } group
-            ? new MethodGroupExpression(
-                access.Node, access.Receiver, access.MemberName, group.Methods, constructed, access.IsConditional)
-            {
-                Paths = group.Paths,
-                LessSpecific = group.LessSpecific ?? [],
-            }
-            : null;
+        var site = new Callee(callee, ctx.Scope, context);
+        return (MethodGroupExpression?)CallableValues.ExtensionGroup(site, site);
     }
 
-    public static bool Refuses(Expression callee, Storm.Runtime.SyntaxNode call, BuilderContext context)
+    internal sealed class Callee(Expression value, Scope scope, BuilderContext context) : ICallee, ICalleeAccess, ICallabilityQueries
     {
-        if(callee is TypeReferenceExpression named && !PriorFailure.Of(callee))
+        private readonly MemberAccessExpression? access = value as MemberAccessExpression;
+
+        private TypeInterner Interner => context.ProgramModel.TypeInterner;
+
+        public IFailureValue Value => value;
+
+        public string? Name => value switch
         {
-            var read = ReferenceEquals(named.Type, named.ReferencedType) ? context.Resolver.LookupWellKnown(WellKnownTypes.Type) : named.Type;
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ValueNotCallable, call, null, DiagnosticSnapshot.Type(read));
-            return true;
-        }
-
-        if(!Judges(callee) || IsCallable(callee.Type, context.ProgramModel.TypeInterner))
-        {
-            return false;
-        }
-
-        var type = callee is MemberAccessExpression { IsConditional: true }
-            ? OptionalLifting.NonVoidPortion(callee.Type, context.ProgramModel.TypeInterner)
-            : callee.Type;
-
-        if(NameOf(callee) is not { } name)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ValueNotCallable, call, null, DiagnosticSnapshot.Type(type));
-            return true;
-        }
-
-        var offering = callee is MemberAccessExpression access
-            ? ExtensionLookup.NamespacesOffering(
-                ReceiverType(access, context), name, VisibilityOf(access), context.ProgramModel)
-            : [];
-
-        var namespaces = offering.Count == 0 ? null
-            : new SequenceValue(SlotKind.Name, [.. offering.Select(name => (SlotValue)new NameValue(name))], ItemPrefix: "'", ItemSuffix: "'");
-        context.Diagnostics.ReportAtNodeTyped(
-            ProgramModelDiagnostics.NotCallable, call, null,
-            new NameValue(name), DiagnosticSnapshot.Type(type), new OptionalValue(SlotKind.Sequence, namespaces));
-
-        return true;
-    }
-
-    private static bool Judges(Expression callee)
-    {
-        return callee is not (UnresolvedExpression or TypeReferenceExpression or NamespaceReferenceExpression)
-            && callee.Type is not (MethodGroupType or UnboundLambdaType)
-            && MemberResolution.AnswersMembers(callee.Type)
-            && !PriorFailure.Of(callee);
-    }
-
-    private static string? NameOf(Expression callee)
-    {
-        return callee switch
-        {
-            MemberAccessExpression access => access.MemberName,
+            MemberAccessExpression member => member.MemberName,
             LocalReferenceExpression local => local.Local.Name,
-            FieldReferenceExpression field => field.Field.Name,
+            FieldReferenceExpression stored => stored.Field.Name,
             PropertyReferenceExpression property => property.Property.Name,
             ExtensionPropertyAccessExpression extension => extension.Property.Name,
             _ => null,
         };
-    }
 
-    private static IMistType ReceiverType(MemberAccessExpression access, BuilderContext context)
-    {
-        return access.Receiver is TypeReferenceExpression named ? named.ReferencedType
-            : access.IsConditional ? OptionalLifting.NonVoidPortion(access.Receiver.Type, context.ProgramModel.TypeInterner)
-            : access.Receiver.Type;
-    }
+        public IMistType? NamedType => (value as TypeReferenceExpression)?.ReferencedType;
 
-    private static MemberVisibility VisibilityOf(MemberAccessExpression access)
-    {
-        return access.Receiver is TypeReferenceExpression ? MemberVisibility.StaticOnly : MemberVisibility.InstanceOnly;
+        public bool IsPlaceholder => value is UnresolvedExpression or NamespaceReferenceExpression;
+
+        public bool IsReported => PriorFailure.Of(value);
+
+        public ICalleeAccess? Access => access is null ? null : this;
+
+        public IFailureValue Receiver => access!.Receiver;
+
+        public IMistType? NamedReceiver => (access!.Receiver as TypeReferenceExpression)?.ReferencedType;
+
+        public LookupResult? Member => access!.Member;
+
+        public bool IsConditional => access!.IsConditional;
+
+        public IMistType? PresentType => access!.PresentType;
+
+        public IMistType Expand(IMistType subject)
+        {
+            return AliasTransparency.Expand(subject, Interner);
+        }
+
+        public IMistType Present(IMistType subject)
+        {
+            return OptionalLifting.NonVoidPortion(subject, Interner);
+        }
+
+        public IFunctionType? Shape(IMistType subject)
+        {
+            return DelegateShape.Of(subject);
+        }
+
+        public bool IsUnsettled(IMistType subject)
+        {
+            return subject is MethodGroupType or UnboundLambdaType;
+        }
+
+        public bool AnswersMembers(IMistType subject)
+        {
+            return MemberResolution.AnswersMembers(subject);
+        }
+
+        public IMistType TypeValue()
+        {
+            return context.Resolver.LookupWellKnown(WellKnownTypes.Type);
+        }
+
+        public ExtensionAnswer FindExtensions(IMistType receiver, bool isStatic)
+        {
+            var (found, constructed, _) = MemberResolution.ResolveExtensionMethods(
+                receiver, access!.MemberName, Visibility(isStatic), context, scope);
+            return new ExtensionAnswer(found, constructed);
+        }
+
+        public IReadOnlyList<IMethod>? Methods(LookupResult found)
+        {
+            return (found as MethodGroupResult)?.Methods;
+        }
+
+        public IFailureValue Group(ExtensionAnswer answer)
+        {
+            var group = (MethodGroupResult)answer.Found;
+            return new MethodGroupExpression(
+                access!.Node, access.Receiver, access.MemberName, group.Methods, (ConstructedType?)answer.Constructed, access.IsConditional)
+            {
+                Paths = group.Paths,
+                LessSpecific = group.LessSpecific ?? [],
+            };
+        }
+
+        public IReadOnlyList<string> Offering(IMistType receiver, string name, bool isStatic)
+        {
+            return ExtensionLookup.NamespacesOffering(receiver, name, Visibility(isStatic), context.ProgramModel);
+        }
+
+        private static MemberVisibility Visibility(bool isStatic)
+        {
+            return isStatic ? MemberVisibility.StaticOnly : MemberVisibility.InstanceOnly;
+        }
     }
 }

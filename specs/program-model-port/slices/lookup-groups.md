@@ -1,0 +1,74 @@
+# Slice: merging method groups during name lookup
+
+The [requirements](../requirements.md) say what a slice owes and the [design](../design.md) how one is built. This
+document is the contract table for the merge that `CandidateSet.Resolve` runs (MIST-4886).
+
+**Path.** A lookup gathers one method group for each scope or base type that answers the name, each at a depth. The
+merge turns them into one overload set: it orders the groups, drops what a conformer or a native override answers,
+groups the rest by signature, keeps one declaration for each group and gives each the path of constructions it was
+reached through. Choosing between the overload set and a field, property or type is `NearestCandidates`, which is
+already Mist. Ranking overloads at a call is `OverloadResolution`, which is not in this slice.
+
+## Mapping
+
+"Borrowed" means the helper stores the reference it was given, never copies or changes it, and drops it when the
+lookup ends.
+
+| C# helper | Form | Mist contract | Ownership and lifetime | Identity and equality | Errors | Evaluation and allocation |
+|---|---|---|---|---|---|---|
+| `List<(MethodGroupResult Group, int Depth)>` | tuple list | `class MethodGroups`: `Count`, `NearestDepth`, `Open(depth)`, `Merge(facts, receiver, closesSignatures, readsNativeSlots)` | One `CandidateSet` owns it for one lookup | Keeps an empty group, because its depth counts as the nearest | `NearestDepth` is the greatest `int` without a group | One object and its list for each set that meets a method |
+| The projection of a group | LINQ iterator | `class MethodCandidateGroup`: `Depth`, `Add(...)` | The `MethodGroups` that opened it owns it | In the order declared | None | Rows are made when the group is added, not when the set is resolved |
+| `CandidateSet.MethodCandidate` | record struct | `class MethodCandidate`: `Method`, `Owner`, `Depth`, `Path`, `HasBody`, `IsDeclared`, `IsDerivedClone`, `HasNativeSlot`, `HasConstraintName` | Entities and path are borrowed | By reference. The record compared method, depth and path, which only differs for a method added twice at one depth along one path object. No lookup does that | None | One object for each method |
+| `MergeMethods` returning `(List<Method>, Dictionary<Method, IReadOnlyList<ConstructedType>>?)` | tuple | `IReadOnlyList<MergedMethod> Merge(...)`; `class MergedMethod`: `Method`, `Path` | Caller owns the list; entities and paths are borrowed | The winning entity and the path object it was added with, in the order its signature was first met | Empty when nothing stands | Eager, as before. One object for each overload kept. The adapter fills the `Dictionary` that `MethodGroupResult` still carries |
+| The key `(string Signature, int? Closing, string? Alternate)` and its value | tuples in a `Dictionary` | `class StandingMethod`, held in a list for each signature | The merge owns it | Signature by ordinal text, then closing number and alternate by value | A signature that names an unresolved type gets a text no other has, so it is always kept | One object for each overload kept and one list for each signature |
+| `DefaultOverloadClosings` returning `Dictionary<MethodCandidate, (IMistType, int?)>?` | tuple, nullable | `class DefaultOrigin`: `Closing`, `Index`, in a dictionary by candidate; absent when no default needs its closing | The merge owns it; closings are borrowed | Closings by `AreSameClosing`, numbered in the order met | Absent, not empty | Only for a concrete receiver with an abstract default, as before |
+| `FilledSignatures`, `NativeSlotsByFiller` | LINQ | Loops over the candidates | The merge owns the sets | Signatures by ordinal text, methods and types by reference | None | The same questions in the same order |
+| `NativeSlotFills.HiddenProjectedMethods` | iterator | `IReadOnlyList<IMethod> HiddenBy(candidate)` | Caller owns the list; methods are borrowed | By reference | Empty for none | The merge always read it to the end, so materializing it asks nothing more |
+| `OverloadSignature.Conditions` | iterator | `IReadOnlyList<string> ConditionsOf(candidate)`, `ConditionsAlongPath(candidate)` | Caller owns the list | Ordinal text, sorted | Empty for none | The sort already read every condition |
+
+## What the merge asks for
+
+Signatures, conditions and slot answers need the substitution, the interner and the conformance rules, which are C#
+over the C# classes. The merge asks for them through `IMethodGroupFacts` and decides nothing there. Each
+answer is for one candidate or one pair, and nothing is cached or handed back as a graph.
+
+| Question | Answered by |
+|---|---|
+| `SignatureOf(candidate)` | `OverloadSignature.Of` as declared, with exact passing when native slots are read |
+| `ClosedSignatureOf(candidate)` | The same through the receiver and the path |
+| `PathSignatureOf(candidate)` | The same through the path alone |
+| `ConditionsOf`, `ConditionsAlongPath` | `OverloadSignature.Conditions` |
+| `AreSetApart(left, right)` | `InheritedConditions.SetApart` or `ApartFromDefault` |
+| `AreRelated(left, right)` | `OverloadResolution.Related` |
+| `FillsSlot(candidate)` | `ConformanceAnswers.FillsSlot` |
+| `ClosedOwnerOf(candidate)` | The last construction of the path, closed through the receiver |
+| `AreSameClosing(left, right)` | `ContextKeys.Same` |
+| `HasCompetingAnswers(candidate)` | `DefaultSlots.Answering` |
+| `NeedsNamedClosing(candidate, closing)` | Whether the conformer overloads the default, or `AbstractDefaultCallAnalyzer.Ambiguous` |
+| `NativeFillsOf(candidate)`, `HiddenBy`, `OverriddenBy` | `NativeSlotFills` |
+| `AtClosing(method, closing)`, `ForConstraintPath(method)` | The copies `Method` makes of itself |
+
+A signature that names an unresolved type is absent, as before. An exception from one of these services passes through
+the merge unchanged.
+
+## Rules the merge keeps
+
+1. Groups are sorted by depth with `List.Sort`, the same call as before, so ties keep the order that call gives them.
+2. An abstract's slot is dropped where a concrete type's method fills the same closed signature.
+3. Of two declarations of one signature the nearer stands, whichever was added first at one depth. Between two
+   classes or structs the inherited one stands instead. A derived `Clone` farther away never replaces a nearer
+   derived one or one a struct declares.
+4. The path returned is the winner's own, never the one of the declaration it replaced.
+5. Through a type parameter one declaration reached through two closings is kept once for each closed signature.
+6. Two unrelated abstracts' slots of one signature are both kept where either has a condition.
+7. A method kept twice is copied, so each copy has its own path.
+
+## The bridge
+
+| File | Role | Removed when |
+|---|---|---|
+| `Model/Scopes/MethodGroupMerge.ProgramModelSeed.cs`, `Model/Scopes/MethodCandidates.ProgramModelSeed.cs` | Seed twins for the default build | The default build starts from a Mist compiler (MIST-1061 and the bootstrap) |
+| `Model/Scopes/MethodGroupFacts.cs` | Answers the questions above from the C# classes | `Method`, the substitution and the conformance rules are Mist's |
+| `Model/Scopes/CandidateSet.cs` | Splits what lookup adds between the two Mist helpers, and reads the merge back as a `MethodGroupResult` | `MethodGroupResult` and its callers are Mist's |
+
+`CandidateSet` keeps its constructor, `Add`, `AddTypeNames`, `IsEmpty` and `Resolve`, so no caller changes.

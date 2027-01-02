@@ -1,0 +1,102 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model;
+
+public abstract ITaskDropFacts
+{
+    IMethod? Called(IFailureValue expression);
+    IMistType? OwnerOf(IMethod method);
+    IFailureValue? Callee(IFailureValue call);
+    IFailureValue? AccessedOn(IFailureValue callee);
+}
+
+public static class TaskRecognition
+{
+    public static IMistType Yielded(IMistType returned, bool isAsync)
+    {
+        if (isAsync)
+        {
+            return ResultOf(returned) ?? returned;
+        }
+
+        return returned;
+    }
+
+    public static IMistType? ResultOf(IMistType subject)
+    {
+        if (subject is IConstructedType constructed && constructed.TypeArguments.Count == 1
+            && IsFamily(constructed.Definition.FullyQualifiedName))
+        {
+            return constructed.TypeArguments[0];
+        }
+
+        return void;
+    }
+
+    public static IMistType Unaliased(IMistType subject)
+    {
+        if (subject is ITypeAlias named && named.AliasedType is IConstructedType aliased
+            && (named.FullyQualifiedName == "Standard.Task" || named.FullyQualifiedName == "Standard.ValueTask"))
+        {
+            return aliased;
+        }
+
+        return subject;
+    }
+
+    public static bool IsTask(IMistType subject)
+    {
+        return ResultOf(subject) is IMistType;
+    }
+
+    public static bool IsValueTask(IMistType subject)
+    {
+        return subject is IConstructedType constructed && constructed.TypeArguments.Count == 1
+            && constructed.Definition.FullyQualifiedName == "Standard.ValueTask<>";
+    }
+
+    public static bool Awaits(IMistType subject)
+    {
+        if (IsTask(subject))
+        {
+            return true;
+        }
+
+        if (IndexerWalk.Unwrapped(subject) is IUnionType union)
+        {
+            foreach (var member in union.Constituents)
+            {
+                if (Awaits(member))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public static bool IsDrop(IMethod method, IMistType? owner)
+    {
+        return method.Name == "Drop" && method.Parameters.Count == 0 && method.Modifiers.IsIntrinsic
+            && owner is IMistType declaring && IsFamily(declaring.FullyQualifiedName);
+    }
+
+    public static IFailureValue? Dropped(IFailureValue expression, ITaskDropFacts facts)
+    {
+        if (facts.Called(expression) is IMethod method && IsDrop(method, facts.OwnerOf(method))
+            && facts.Callee(expression) is IFailureValue callee)
+        {
+            return facts.AccessedOn(callee);
+        }
+
+        return void;
+    }
+
+    private static bool IsFamily(string name)
+    {
+        return name == "Standard.Task<>" || name == "Standard.ValueTask<>";
+    }
+}

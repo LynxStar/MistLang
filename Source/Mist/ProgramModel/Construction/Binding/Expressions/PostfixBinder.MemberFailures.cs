@@ -1,8 +1,10 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 using DiagnosticBag = Mist.Common.Diagnostics.DiagnosticBag;
+using Withheld = Mist.Common.Diagnostics.Withheld;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -25,35 +27,77 @@ internal static partial class PostfixBinder
     private static Expression RetainReceiverFailure(
         Expression receiver, DiagnosticBag diagnostics, Func<Expression> bind, IReadOnlyList<Expression>? arguments = null)
     {
-        if(!FailureDependency.NeedsAnalysis(receiver))
-        {
-            return bind();
-        }
-
-        Expression? result = null;
-        var pending = diagnostics.Withhold(() => result = bind());
-        if(pending.Occurrences is [var diagnostic])
-        {
-            pending.Discard();
-            return new ErrorExpression(result!.Node, [receiver, .. arguments ?? []], diagnostic, fallbackInputs: [receiver]);
-        }
-
-        pending.Commit();
-        return result!;
+        return (Expression)MemberFailures.Retain(receiver, bind, arguments, new ReceiverFailureSteps(diagnostics));
     }
 
     private static bool HiddenOn(
         ConstructedType? constructed, LookupResult found, StorageAccess access, SyntaxNode node, BuilderContext context)
     {
-        if(constructed is null
-            || found is not (FieldResult or PropertyResult)
-            || !UnknownViews.IsClosedWithUnknown(constructed)
-            || UnknownViews.Hidden(found, access, constructed, context) is not { } hidden)
+        return MemberFailures.Hides(constructed, found, new HiddenMemberSteps(access, node, context));
+    }
+
+    private sealed class ReceiverFailureSteps(DiagnosticBag diagnostics) : IReceiverFailureSteps
+    {
+        public bool NeedsAnalysis(IFailureValue receiver)
         {
-            return false;
+            return FailureDependency.NeedsAnalysis((Expression)receiver);
         }
 
-        UnknownViews.Report(hidden, constructed, node, context);
-        return true;
+        public IWithheldBinding Withhold(Func<IFailureValue> bind)
+        {
+            IFailureValue? result = null;
+            var pending = diagnostics.Withhold(() => result = bind());
+            return new WithheldBinding((Expression)result!, pending);
+        }
+
+        public IFailureValue Deferred(IWithheldBinding withheld, IReadOnlyList<IFailureValue> children, IFailureValue fallback)
+        {
+            var binding = (WithheldBinding)withheld;
+            return new ErrorExpression(
+                binding.Bound.Node, [.. children.Cast<Expression>()], binding.Pending.Occurrences[0], fallbackInputs: [(Expression)fallback]);
+        }
+    }
+
+    private sealed class WithheldBinding(Expression bound, Withheld pending) : IWithheldBinding
+    {
+        public Expression Bound => bound;
+
+        public Withheld Pending => pending;
+
+        public IFailureValue Value => bound;
+
+        public int Count => pending.Occurrences.Length;
+
+        public void Commit()
+        {
+            pending.Commit();
+        }
+
+        public void Discard()
+        {
+            pending.Discard();
+        }
+    }
+
+    private class HiddenMemberSteps(StorageAccess access, SyntaxNode node, BuilderContext context) : IHiddenMemberSteps
+    {
+        protected SyntaxNode Node { get; } = node;
+
+        protected BuilderContext Context { get; } = context;
+
+        public bool IsClosedWithUnknown(IConstructedType owner)
+        {
+            return UnknownViews.IsClosedWithUnknown(owner);
+        }
+
+        public HiddenMember? Hidden(LookupResult found, IConstructedType owner)
+        {
+            return UnknownViews.Hidden(found, access, (ConstructedType)owner, Context);
+        }
+
+        public void ReportHidden(HiddenMember hidden, IConstructedType owner)
+        {
+            UnknownViews.Report(hidden, owner, Node, Context);
+        }
     }
 }

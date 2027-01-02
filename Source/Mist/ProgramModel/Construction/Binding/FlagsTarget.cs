@@ -4,68 +4,43 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-/// <summary>
-/// Which flags enum an array literal builds a value of where a type is expected, or null where it is an array.
-/// An array is preferred wherever the type could take one of any element, whether or not it could take this
-/// literal's: such a literal already has a meaning, or an error of its own.
-/// </summary>
 internal static class FlagsTarget
 {
     public static EnumType? Of(IMistType? expected, Func<IMistType, IMistType> arrayOf, TypeInterner interner)
     {
-        if(expected is null)
-        {
-            return null;
-        }
-
-        if(Enum(expected, interner) is { } flags)
-        {
-            return flags;
-        }
-
-        return Plain(expected, interner) is UnionType union
-            && union.Constituents.Select(member => Enum(member, interner)).OfType<EnumType>().ToList() is [var only]
-            && !union.Constituents.Any(member => TakesArray(member, only, arrayOf, interner))
-            ? only
-            : null;
+        return (EnumType?)FlagTargets.Of(expected, arrayOf, new Facts(interner));
     }
 
     public static EnumType? Enum(IMistType type, TypeInterner interner)
     {
-        return Plain(type, interner) is EnumType { IsFlags: true } flags ? flags : null;
+        return (EnumType?)FlagTargets.Enum(type, new Facts(interner));
     }
 
     public static bool TakesLiteral(IMistType type, Func<IMistType, IMistType> arrayOf, TypeInterner interner)
     {
-        return Enum(type, interner) is not null || TakesArray(type, UnknownType.Instance, arrayOf, interner);
+        return FlagTargets.TakesLiteral(type, UnknownType.Instance, arrayOf, new Facts(interner));
     }
 
-    private static IMistType Plain(IMistType type, TypeInterner interner)
+    private sealed class Facts(TypeInterner interner) : IFlagTypeFacts
     {
-        var plain = ConversionClassifier.Normalized(type, interner);
-
-        return plain is RefinedType refined ? Plain(refined.BaseType, interner) : plain;
-    }
-
-    private static bool TakesArray(
-        IMistType member, IMistType written, Func<IMistType, IMistType> arrayOf, TypeInterner interner, bool throughOperators = true)
-    {
-        var plain = Plain(member, interner);
-
-        if(plain is EnumType)
+        public IMistType Normalize(IMistType entity)
         {
-            return false;
+            return ConversionClassifier.Normalized(entity, interner);
         }
 
-        if(plain is UnknownType or TypeParameter or AssociatedType or ErrorType or NotProjectedType)
+        public bool IsUnresolved(IMistType entity)
         {
-            return true;
+            return entity is UnknownType or ErrorType or NotProjectedType;
         }
 
-        var elements = plain is ConstructedType constructed ? constructed.TypeArguments.Append(written) : [written];
+        public bool Converts(IMistType source, IMistType target)
+        {
+            return ConversionClassifier.IsImplicit(source, target, interner);
+        }
 
-        return elements.Any(element => ConversionClassifier.IsImplicit(arrayOf(element), plain, interner))
-            || (throughOperators && ConversionRelation.DeclaredOn(plain).Any(conversion =>
-                conversion.Operator.IsImplicit && TakesArray(conversion.Parameter, written, arrayOf, interner, throughOperators: false)));
+        public bool AnyImplicitParameter(IMistType owner, Func<IMistType, bool> accepts)
+        {
+            return ConversionRelation.DeclaredOn(owner).Any(conversion => conversion.Operator.IsImplicit && accepts(conversion.Parameter));
+        }
     }
 }

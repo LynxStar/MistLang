@@ -55,3 +55,32 @@ its steps into an `IEnumerator<T>`. The start is the first `MoveNext`, as before
 `SlotCapture` stays a C# entity. Mist does not store a value typed `unknown`, so it implements the empty contract
 `ITrialCapture`, which the Mist source declares. Remove the contract when the entity is Mist's. A trial's list keeps its
 concrete element type, so Mist appends to it through the CLR's untyped `IList`.
+
+## Cost
+
+Measured on an Apple arm64 machine with .NET 10, a Release harness over the Debug compiler assemblies, through the C#
+callers' own methods: the best of five runs after warm-up, one build after another, on a machine with other work on it.
+Read the times as indicative. The allocations are exact apart from the pending walk, whose type walk allocates too.
+
+| Operation | C# before | Seed twin | This contract, in Mist |
+|---|---|---|---|
+| Normalize two constituents | 184 ns, 744 B | 80 ns, 72 B | 89 ns, 72 B |
+| Normalize five in nested unions | 457 ns, 1,208 B | 305 ns, 80 B | 391 ns, 80 B |
+| Normalize 32 distinct constituents | 14.5 us, 4,704 B | 17.5 us, 312 B | 22.9 us, 312 B |
+| Walk 100 listed types | 783 ns, 64 B | 2,027 ns, 144 B | 1,363 ns, 144 B |
+| Count 100 listed types | 293 ns, 0 B | 499 ns, 64 B | 423 ns, 64 B |
+| Walk 100 types that wait | 18.1 us, 52,864 B | 17.5 us, 37,744 B | 18.4 us, 47,344 B |
+| Fork, make one capture, retain | 56 ns, 168 B | 78 ns, 200 B | 81 ns, 200 B |
+
+Nothing is materialized. A walk pays one call per entry and one object and one delegate per walk. The insertion sort is
+quadratic, as finding duplicates already is, and costs more than LINQ only for unions far wider than a program writes.
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| The walk's length, order, end and the moment of each question; which assembly each decision comes from | `InternedWalkTests`, Tier 1 |
+| Flattening, ordinal and stable order, erased names, comparison order, bare result, substitution without an interner | `UnionCanonicalizationTests`, Tier 1 |
+| Root and nested trials, several captures in one type, shared and separate pools | `TrialCapturesTests`, Tier 2 |
+| Trials through the binder's own attempts, and the interner's canonical identity | `TrialCaptureListingTests`, `InternerKeyPoolTests`, `UnionAndFunctionTypeInterningTests` and `InternedSequenceTests`, unchanged |
+| Everything else is unchanged | The full suite on both builds |

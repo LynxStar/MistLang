@@ -1,0 +1,364 @@
+using System;
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramModel.Construction.Members;
+
+public abstract IAttributeSignature
+{
+    bool HasFlattened { get; }
+    int ParameterCount { get; }
+    bool Accepts(int count);
+    IMistType Whole(int count, int index);
+    IMistType? Element(int count, int index);
+}
+
+public abstract IAttributeFacts
+{
+    bool IsFailed { get; }
+    LookupResult Member(string name);
+    IMistType Closed(LookupResult member, IMistType declared);
+    IReadOnlyList<IConstructor> Constructors();
+    bool Admits(IConstructor candidate, IMistType declaring);
+    bool RefusesCreation(IConstructor candidate, IMistType declaring);
+    IAttributeSignature Signature(IConstructor candidate);
+    ArrayLiteralExpressionPrimaryNode? Literal(ExpressionNode written);
+    IEnumType? Flags(IMistType slot);
+    bool TakesFlagsLiteral(IMistType slot);
+    bool TakesLiteral(IMistType slot);
+    IFailureValue? Trial(ExpressionNode literal, IMistType? target);
+    bool HoldsForeignElement(IFailureValue bound);
+    IFailureValue Constant(IFailureValue argument);
+    IMistType Underlying(IMistType subject);
+    bool Converts(IMistType from, IMistType to);
+    bool Implicit(IMistType from, IMistType to);
+    bool ConstantFits(IFailureValue constant, IMistType from, IMistType to);
+    bool IsNumeric(IMistType subject);
+    bool? IsZeroLiteral(IFailureValue value);
+    IFailureValue? Negated(IFailureValue value);
+    bool FoldsToZero(IFailureValue value);
+}
+
+public abstract IAttributeRanking
+{
+    bool Select(IReadOnlyList<IConstructor> matching);
+    void Refuse(IReadOnlyList<IConstructor> accessible);
+}
+
+public readonly struct AttributeArgument
+{
+    public ExpressionNode? Literal { get; }
+    public IFailureValue? Value { get; }
+
+    public AttributeArgument(ExpressionNode? literal, IFailureValue? value)
+    {
+        this.Literal = literal;
+        this.Value = value;
+    }
+}
+
+public sealed class AttributeTargeting
+{
+    private readonly IAttributeFacts facts;
+    private readonly FailureProvenance failures;
+    private readonly ITypeReading reading;
+
+    public AttributeTargeting(IAttributeFacts facts, FailureProvenance failures, ITypeReading reading)
+    {
+        this.facts = facts;
+        this.failures = failures;
+        this.reading = reading;
+    }
+
+    public IEnumType? Named(string name)
+    {
+        var found = this.facts.Member(name);
+        if (found is PropertyResult property)
+        {
+            return this.facts.Flags(this.facts.Closed(found, property.Declared.Type));
+        }
+
+        if (found is FieldResult stored)
+        {
+            return this.facts.Flags(this.facts.Closed(found, stored.Declared.Type));
+        }
+
+        return void;
+    }
+
+    public IReadOnlyList<IEnumType?> Positional(IReadOnlyList<AttributeArgument> arguments)
+    {
+        var targets = new List<IEnumType?>(arguments.Count);
+        var signatures = new List<IReadOnlyList<IMistType>>();
+        if (HasLiteral(arguments))
+        {
+            signatures = this.Signatures(arguments.Count);
+            foreach (var slots in signatures)
+            {
+                if (this.Takes(slots, arguments, false))
+                {
+                    signatures = new List<IReadOnlyList<IMistType>>();
+                    break;
+                }
+            }
+        }
+
+        var taking = new List<IReadOnlyList<IMistType>>();
+        foreach (var slots in signatures)
+        {
+            if (this.Takes(slots, arguments, true))
+            {
+                taking.Add(slots);
+            }
+        }
+
+        if (taking.Count == 0)
+        {
+            taking = signatures;
+        }
+
+        for (var i = 0; i < arguments.Count; i = i + 1)
+        {
+            if (arguments[i].Literal is ExpressionNode)
+            {
+                targets.Add(this.Shared(taking, i));
+            }
+            else
+            {
+                targets.Add(void);
+            }
+        }
+
+        return targets;
+    }
+
+    public void Select(IReadOnlyList<IFailureValue> arguments, IAttributeRanking ranking)
+    {
+        if (this.facts.IsFailed)
+        {
+            return;
+        }
+
+        foreach (var argument in arguments)
+        {
+            if (this.failures.IsReported(argument))
+            {
+                return;
+            }
+        }
+
+        var accessible = this.Accessible();
+        if (accessible.Count == 0 && arguments.Count == 0)
+        {
+            return;
+        }
+
+        var matching = new List<IConstructor>();
+        foreach (var candidate in accessible)
+        {
+            if (this.facts.Signature(candidate).Accepts(arguments.Count))
+            {
+                matching.Add(candidate);
+            }
+        }
+
+        if (!ranking.Select(matching))
+        {
+            ranking.Refuse(accessible);
+        }
+    }
+
+    public bool Reaches(IFailureValue argument, IMistType slot)
+    {
+        var constant = this.facts.Constant(argument);
+        var written = constant.Type;
+        if (ResultRecognition.ShapeOf(written, this.reading) is ResultShape result)
+        {
+            written = result.Success;
+        }
+
+        var from = this.facts.Underlying(written);
+        var to = this.facts.Underlying(slot);
+        return (this.facts.Converts(from, to) && !(from is IEnumType && this.facts.IsNumeric(to)))
+            || this.facts.ConstantFits(constant, from, to)
+            || (to is IEnumType && this.facts.IsNumeric(from) && this.IsZero(constant));
+    }
+
+    private static bool HasLiteral(IReadOnlyList<AttributeArgument> arguments)
+    {
+        foreach (var argument in arguments)
+        {
+            if (argument.Literal is ExpressionNode)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private List<IConstructor> Accessible()
+    {
+        var accessible = new List<IConstructor>();
+        foreach (var candidate in this.facts.Constructors())
+        {
+            if (this.IsAccessible(candidate))
+            {
+                accessible.Add(candidate);
+            }
+        }
+
+        return accessible;
+    }
+
+    private bool IsAccessible(IConstructor candidate)
+    {
+        if (this.reading.DeclaringTypeOf(candidate) is IMistType declaring)
+        {
+            return this.facts.Admits(candidate, declaring) && !this.facts.RefusesCreation(candidate, declaring);
+        }
+
+        return true;
+    }
+
+    private List<IReadOnlyList<IMistType>> Signatures(int count)
+    {
+        var signatures = new List<IReadOnlyList<IMistType>>();
+        foreach (var candidate in this.Accessible())
+        {
+            var signature = this.facts.Signature(candidate);
+            if (signature.Accepts(count))
+            {
+                if (count == signature.ParameterCount || !signature.HasFlattened)
+                {
+                    signatures.Add(Slots(signature, count, false));
+                }
+
+                if (signature.HasFlattened)
+                {
+                    signatures.Add(Slots(signature, count, true));
+                }
+            }
+        }
+
+        return signatures;
+    }
+
+    private static List<IMistType> Slots(IAttributeSignature signature, int count, bool expanded)
+    {
+        var slots = new List<IMistType>(count);
+        for (var i = 0; i < count; i = i + 1)
+        {
+            if (expanded && signature.Element(count, i) is IMistType element)
+            {
+                slots.Add(element);
+            }
+            else
+            {
+                slots.Add(signature.Whole(count, i));
+            }
+        }
+
+        return slots;
+    }
+
+    private bool Takes(IReadOnlyList<IMistType> slots, IReadOnlyList<AttributeArgument> arguments, bool admitsFlags)
+    {
+        for (var i = 0; i < arguments.Count; i = i + 1)
+        {
+            if (!this.Fits(arguments[i], slots[i], admitsFlags))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool Fits(AttributeArgument argument, IMistType slot, bool admitsFlags)
+    {
+        if (argument.Literal is ExpressionNode literal)
+        {
+            return this.FitsAsArray(literal, slot) || (admitsFlags && this.FitsAsFlags(literal, slot));
+        }
+
+        return argument.Value is IFailureValue bound && (this.failures.IsReported(bound) || this.Reaches(bound, slot));
+    }
+
+    private bool FitsAsArray(ExpressionNode literal, IMistType slot)
+    {
+        IMistType? target = void;
+        if (this.facts.Literal(literal) is ArrayLiteralExpressionPrimaryNode written && written.Elements is void)
+        {
+            if (this.facts.TakesFlagsLiteral(slot))
+            {
+                return false;
+            }
+
+            target = slot;
+        }
+
+        return this.facts.Trial(literal, target) is IFailureValue bound && this.facts.Implicit(bound.Type, slot);
+    }
+
+    private bool FitsAsFlags(ExpressionNode literal, IMistType slot)
+    {
+        return this.facts.Flags(slot) is IEnumType flags
+            && this.facts.Trial(literal, flags) is IFailureValue bound
+            && !this.facts.HoldsForeignElement(bound);
+    }
+
+    private bool IsZero(IFailureValue value)
+    {
+        if (this.facts.IsZeroLiteral(value) is bool zero)
+        {
+            return zero;
+        }
+
+        if (this.facts.Negated(value) is IFailureValue operand)
+        {
+            return this.IsZero(operand);
+        }
+
+        return this.facts.FoldsToZero(value);
+    }
+
+    private IEnumType? Shared(List<IReadOnlyList<IMistType>> signatures, int index)
+    {
+        IEnumType? shared = void;
+        var agrees = true;
+        foreach (var slots in signatures)
+        {
+            if (this.facts.TakesLiteral(slots[index]))
+            {
+                if (this.facts.Flags(slots[index]) is IEnumType flags)
+                {
+                    if (shared is IEnumType first)
+                    {
+                        agrees = agrees && Object.ReferenceEquals(first, flags);
+                    }
+                    else
+                    {
+                        shared = flags;
+                    }
+                }
+                else
+                {
+                    agrees = false;
+                }
+            }
+        }
+
+        if (agrees)
+        {
+            return shared;
+        }
+
+        return void;
+    }
+}

@@ -72,4 +72,5 @@ adapter. Bodies are collected once per program, and only after a receiver closed
 | The extension lookup is lazy, built once, and keeps the last block | `StorageCollectionTests`, Tier 1 |
 | The adapters, the closings and the remaining routines together | `StorageEffectsDecisionTests`, `StorageWriteSummaryTests` and `StaticGenericReceiverStorageEffectsTests`, Tier 2 |
 | A writer is hidden on a receiver closed with `unknown` | `UnknownViewFilteringTests` |
+| The collector comes from the selected assembly on each build | `StorageWriteTargetTests`, Tier 4 |
 | Everything else is unchanged | The full suite on both builds |

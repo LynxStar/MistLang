@@ -17,9 +17,20 @@ public sealed class VariadicMethodGroupBindingTests
         var group = VariadicMethodGroupClosingTests.Group(method);
         var target = new FunctionType([f.Built.Type("Int32"), f.Built.Type("String")], f.Built.Type("Int32"));
 
+        Assert.True(MethodGroupConversion.Accepts(group, target, f.Built.Interner));
+        Assert.Same(f.Built.Type("Int32"), MethodGroupConversion.ResultType(group, target.ParameterTypes, f.Built.Interner));
+        _ = Assert.IsType<FunctionReferenceExpression>(MethodGroupConversion.Convert(group, target, f.Built.Interner));
+        Assert.Empty(f.Built.Model.VariadicUses.All());
+        Assert.Empty(f.Built.Model.GenericCalls.All());
+        Assert.Empty(f.Built.Model.ConstructorConstraintClosures.Closings);
+
         var settled = MethodGroupConversion.SettleArgument(group, target, f.Builder, null);
 
         Assert.Same(method, Assert.IsType<FunctionReferenceExpression>(settled).Method);
+        var call = Assert.Single(f.Built.Model.GenericCalls.All());
+        Assert.Same(method, call.Method);
+        _ = Assert.Single(call.TypeArguments);
+        Assert.Same(group.Node, Assert.Single(f.Built.Model.ConstructorConstraintClosures.Closings).Node);
         Assert.Equal(new[] { 2 }, Assert.Single(f.Built.Model.VariadicUses.WidthsOf(method)));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }

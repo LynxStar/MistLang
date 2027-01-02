@@ -2,6 +2,8 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
 
@@ -32,69 +34,99 @@ internal sealed class ExtensionBuilder
 
     public void BuildAll()
     {
-        foreach(var pending in context.PendingExtensions)
-        {
-            Build(pending);
-        }
+        ExtensionRegistration.BuildAll(context.PendingExtensions.Select(pending => new Site(this, pending)), PlatformPaths.Instance);
     }
 
-    private void Build(PendingExtension pending)
+    private sealed class Site(ExtensionBuilder builder, PendingExtension pending) : IExtensionBlockSite
     {
-        var ast = pending.Ast;
-        var namespaceName = pending.NamespaceName;
+        private readonly BuilderContext context = builder.context;
+        private readonly ExtensionScope scope = new(pending.DeclaringScope);
+        private ExtensionBlock? block;
+        private MistNamespace? owner;
 
-        var extensionScope = new ExtensionScope(pending.DeclaringScope);
-
-        var receiverName = ast.ReceiverName.Lexeme;
-
-        var extensionBlock = new ExtensionBlock(receiverName, namespaceName, extensionScope, ast) { Assembly = pending.Assembly };
-
-        if(ast.TypeParams is not null)
+        public ExtensionBlockDeclarationNode Declaration()
         {
-            TypeParameterPopulator.Populate(
-                extensionBlock, extensionScope, null, ast.TypeParams, context.Diagnostics, context.Domains);
+            return pending.Ast;
         }
 
-        var receiverType = scopeResolver.Resolve(ast.ReceiverType, extensionScope);
-        extensionBlock.ResolvedReceiverType = receiverType;
-
-        // The receiver becomes nameable HERE, before members resolve, because a member signature may
-        // already mention it. A local rather than a parameter: the emitted `this` parameter does not
-        // exist until the carrier is written, and the scope chain answers locals.
-        extensionBlock.Receiver = new LocalVariable(receiverName, receiverType) { IsReceiver = true };
-
-        extensionBlock.CarrierName = CarrierNames.For(
-            receiverType, pending.Unit?.SourcePath, pending.Unit?.Extensions.Count ?? 0);
-
-        pending.Unit?.Extensions.Add(extensionBlock);
-
-        // No constraints to resolve: an extension block's grammar has no where clause.
-
-        foreach(var member in ast.Members)
+        public void Open(string receiverName)
         {
-            switch(member)
-            {
-                case ExtensionMethodMemberExtensionMemberDeclarationNode methodMember:
-                    methodBuilder.Resolve(methodMember.Method, extensionBlock);
-                    break;
-
-                case ExtensionPropertyMemberExtensionMemberDeclarationNode propertyMember:
-                    propertyBuilder.Resolve(propertyMember.Property, extensionBlock);
-                    break;
-
-                default:
-                    throw new InvalidOperationException($"Unrecognized extension member declaration node: {member.GetType().Name}");
-            }
+            block = new ExtensionBlock(receiverName, pending.NamespaceName, scope, pending.Ast) { Assembly = pending.Assembly };
         }
 
-        var ns = context.ProgramModel.GetOrAddNamespace(namespaceName);
-
-        if(!ns.Extensions.TryGetValue(receiverType, out var list))
+        public void DeclareParameters(TypeParameterListNode parameters)
         {
-            list = [];
-            ns.Extensions[receiverType] = list;
+            TypeParameterPopulator.Populate(block!, scope, null, parameters, context.Diagnostics, context.Domains);
         }
 
-        list.Add(extensionBlock);
+        public IMistType ResolveReceiver()
+        {
+            return builder.scopeResolver.Resolve(pending.Ast.ReceiverType, scope);
+        }
+
+        public void BindReceiver(string receiverName, IMistType receiver)
+        {
+            block!.ResolvedReceiverType = receiver;
+
+            // The receiver becomes nameable HERE, before members resolve, because a member signature may
+            // already mention it. A local rather than a parameter: the emitted `this` parameter does not
+            // exist until the carrier is written, and the scope chain answers locals.
+            block.Receiver = new LocalVariable(receiverName, receiver) { IsReceiver = true };
+        }
+
+        public ICompilationUnit? Unit()
+        {
+            return pending.Unit;
+        }
+
+        public int UnitExtensions()
+        {
+            return pending.Unit!.Extensions.Count;
+        }
+
+        public void NameCarrier(string name)
+        {
+            block!.CarrierName = name;
+        }
+
+        public void AddToUnit()
+        {
+            pending.Unit!.Extensions.Add(block!);
+        }
+
+        public void Method(MethodDeclarationNode node)
+        {
+            builder.methodBuilder.Resolve(node, block!);
+        }
+
+        public void Property(PropertyDeclarationNode node)
+        {
+            builder.propertyBuilder.Resolve(node, block!);
+        }
+
+        public void Unrecognized(ExtensionMemberDeclarationNode member)
+        {
+            throw new InvalidOperationException($"Unrecognized extension member declaration node: {member.GetType().Name}");
+        }
+
+        public void OpenNamespace()
+        {
+            owner = context.ProgramModel.GetOrAddNamespace(pending.NamespaceName);
+        }
+
+        public bool HasReceiver(IMistType receiver)
+        {
+            return owner!.Extensions.ContainsKey(receiver);
+        }
+
+        public void AddReceiver(IMistType receiver)
+        {
+            owner!.Extensions[receiver] = [];
+        }
+
+        public void Register(IMistType receiver)
+        {
+            owner!.Extensions[receiver].Add(block!);
+        }
     }
 }

@@ -70,6 +70,31 @@ public sealed class BodyAliasesTests
     }
 
     [Fact]
+    public void ASettledWriteDoesNotEndAFreshNarrowing()
+    {
+        BodyScope.Forget(Inside(outer), n);
+        outer.Settle();
+        AssertEnded(outer, "n");
+        outer.Narrow(n, narrow);
+
+        outer.Settle();
+
+        AssertEnded(outer, "");
+    }
+
+    [Fact]
+    public void ARebindEndsBothStoragesInTheInnerScopeImmediately()
+    {
+        outer.Alias(r, n, whole: true);
+        var inner = Inside(outer);
+
+        BodyScope.Rebind(inner, r, m);
+
+        AssertEnded(inner, "nmr");
+        AssertEnded(outer, "");
+    }
+
+    [Fact]
     public void ARebindToNoKnownStorageEndsTheAliasAndLinksNothing()
     {
         BodyScope.Rebind(outer, r, null);

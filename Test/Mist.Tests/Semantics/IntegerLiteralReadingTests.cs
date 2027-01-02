@@ -39,6 +39,8 @@ public sealed class IntegerLiteralReadingTests
     [InlineData("0b1010", 10)]
     [InlineData("0B1111_0000L", 240L)]
     [InlineData("0b1u", 1U)]
+    [InlineData("0B11111111_11111111_11111111_11111111_11111111_11111111_11111111_11111111lU", ulong.MaxValue)]
+    [InlineData("0x1Lu", 1UL)]
     public void EachSpelling_ReadsAsTheFirstTypeItsSuffixAllowsThatHoldsIt(string lexeme, object expected)
     {
         var (value, type) = IntegerLiterals.Read(lexeme)!.Value;
@@ -52,7 +54,14 @@ public sealed class IntegerLiteralReadingTests
     [InlineData("99999999999999999999UL")]
     [InlineData("0x1_0000_0000_0000_0000")]
     [InlineData("0b1_0000000000000000000000000000000000000000000000000000000000000000")]
-    public void AValuePastULongMaxValue_HasNoReading(string lexeme)
+    [InlineData("")]
+    [InlineData("0x")]
+    [InlineData("0b2")]
+    [InlineData("0x_Gu")]
+    [InlineData("_UL")]
+    [InlineData("-1")]
+    [InlineData(" 1")]
+    public void InvalidOrOverflowingDigits_HaveNoReading(string lexeme)
     {
         Assert.Null(IntegerLiterals.Read(lexeme));
     }
@@ -113,6 +122,10 @@ public sealed class IntegerLiteralReadingTests
     [InlineData("2147483647", int.MaxValue)]
     [InlineData("2147483648", null)]
     [InlineData("18446744073709551616", null)]
+    [InlineData("0x7FFF_FFFFlU", int.MaxValue)]
+    [InlineData("0B10000000000000000000000000000000U", null)]
+    [InlineData("18446744073709551615UL", null)]
+    [InlineData("0b2", null)]
     public void ALength_IsTheLiteralWhenAnIntHoldsIt(string lexeme, int? expected)
     {
         Assert.Equal(expected, IntegerLiterals.Length(lexeme));

@@ -68,8 +68,9 @@ The search pays one interface call for each slot. A refusal pays for the adapter
 
 | Claim | Where |
 |---|---|
-| Every pack position, empty, bracketed, spliced, nested and symbolic packs, and short lists, by reference | `PackPlacementTests`, Tier 1 |
-| The fixed slot a written position reads, and the spread positions | `PackPlacementTests` and `SpreadTypeArgumentTests`, Tier 1 |
+| Every pack position, empty, bracketed, spliced, nested and symbolic packs, short lists, and whether a pack is adopted or made | `PackPlacementTests`, Tier 1, on stated facts without an interner |
+| The absorbing slot, the fixed slot a written position reads, and the spread positions | `PackPlacementTests`, Tier 1. `SpreadTypeArgumentTests`, Tier 1, covers the spread positions through the adapter |
+| Each spelling of a pack is one interned type, and an adopted pack is in the slot's domain | `PackInterningTests`, Tier 2, through the adapter and the real `TypeInterner` |
 | An alias binds its pack before it expands | `AliasTransparencyTests`, Tier 1 |
 | Type identity, anchors, MIST0411 and MIST0421 through the resolver | `PackBindingTests`, `BracketedPackSlotIdentityTests` and `ScopeResolverSpreadArgumentTests`, Tier 2 |
 | The selected assembly holds the rule | `PackPlacementTests` compares it with the one the build selected |

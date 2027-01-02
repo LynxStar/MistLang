@@ -1,7 +1,6 @@
 using System.Reflection;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -10,56 +9,35 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "1")]
 public sealed class PackPlacementTests
 {
-    private readonly TypeInterner interner = new();
-    private readonly IMistType domain = new TypeParameter("Domain", 0, new Scope(null), null);
-    private readonly Dictionary<string, IMistType> named = [];
+    private static readonly IMistType Domain = Named("Domain");
 
-    /// <summary>
-    /// A slot is '.' for an ordinary parameter, 'U' for an unbracketed pack and 'B' for a bracketed one.
-    /// </summary>
     [Theory]
-    [InlineData("U", "", "[]")]
-    [InlineData("U", "a b", "[a b]")]
-    [InlineData("U.", "a", "[] a")]
-    [InlineData("U.", "a b c", "[a b] c")]
-    [InlineData(".U", "a", "a []")]
-    [InlineData(".U", "a b c", "a [b c]")]
-    [InlineData(".U.", "a b", "a [] b")]
-    [InlineData(".U.", "a b c d", "a [b c] d")]
-    [InlineData(".U.", "a [] b", "a [] b")]
-    [InlineData(".U.", "a [b c] d", "a [b c] d")]
-    [InlineData(".U.", "a [b] [c] d", "a [[b] [c]] d")]
-    [InlineData(".U.", "a b [c] d", "a [b [c]] d")]
-    [InlineData("BUB", "[a] b [c d]", "[a] [b] [c d]")]
-    [InlineData("BUB", "[a] []", "[a] [] []")]
-    [InlineData(".U.", "a ... [b c] d", "a [b c] d")]
-    [InlineData(".U.", "a ... [] d", "a [] d")]
-    [InlineData(".U.", "a b ... [c d] e f", "a [b c d e] f")]
-    [InlineData(".U.", "a ... [[b c]] d", "a [b c] d")]
-    [InlineData(".U.", "a ... t d", "a [... t] d")]
-    [InlineData("U.", "... t ... [a] b", "[... t a] b")]
-    [InlineData(".U.", "... [a b] c", "... [a b] [] c")]
-    [InlineData(".U.", "a", null)]
-    [InlineData("BUB", "[a]", null)]
-    [InlineData("U...", "... [a b c]", null)]
-    public void ThePackTakesTheMiddleAndTheEndsKeepTheirArguments(string slots, string written, string? expected)
+    [InlineData("", null)]
+    [InlineData("..", null)]
+    [InlineData("BB", null)]
+    [InlineData("U.", 0)]
+    [InlineData("B.U", 2)]
+    public void OnlyAnUnbracketedPackAbsorbs(string slots, int? expected)
     {
-        var parameters = Slots(slots);
-        var absorbing = slots.IndexOf('U');
-        Assert.Equal(absorbing, PackBinding.AbsorbingSlot(parameters));
+        Assert.Equal(expected, PackPlacement.AbsorbingSlot(PackNotation.Slots(slots), new StatedSlots(slots)));
+    }
 
-        var bound = PackBinding.Bind(parameters, Arguments(written), absorbing, interner, domain);
+    [Theory]
+    [InlineData("..", 2, "")]
+    [InlineData("BB", 2, "")]
+    [InlineData("U", 2, "0 1")]
+    [InlineData(".U.", 4, "1 2")]
+    [InlineData(".U.", 2, "")]
+    [InlineData(".U.", 1, "")]
+    public void ASpreadStandsOnlyWhereThePackAbsorbs(string slots, int written, string expected)
+    {
+        var parameters = PackNotation.Slots(slots);
+        var stated = new StatedSlots(slots);
 
-        if(expected is null)
-        {
-            Assert.Null(bound);
-            return;
-        }
+        var accepted = Enumerable.Range(0, written)
+            .Where(position => PackPlacement.AcceptsSpread(parameters, written, position, stated));
 
-        Assert.NotNull(bound);
-        var wanted = Arguments(expected);
-        Assert.Equal(wanted.Count, bound.Count);
-        Assert.All(wanted.Zip(bound), pair => Assert.Same(pair.First, pair.Second));
+        Assert.Equal(expected, string.Join(" ", accepted));
     }
 
     [Theory]
@@ -74,96 +52,111 @@ public sealed class PackPlacementTests
     [InlineData(".U..", 2, "0 3")]
     public void AWrittenPositionReadsTheFixedSlotItFills(string slots, int written, string expected)
     {
-        var parameters = Slots(slots);
+        var parameters = PackNotation.Slots(slots);
+        var stated = new StatedSlots(slots);
 
         var read = Enumerable.Range(0, written)
-            .Select(position => PackBinding.SlotAt(parameters, written, position) is { } slot ? $"{parameters.IndexOf(slot)}" : "-");
+            .Select(position => PackPlacement.SlotAt(parameters, written, position, stated) is { } slot ? $"{slot}" : "-");
 
         Assert.Equal(expected, string.Join(" ", read));
     }
 
-    [Fact]
-    public void AnAdoptedPackKeepsItsValueInTheSlotsDomain()
+    /// <summary>
+    /// The middle is written <c>lift</c> where the rule makes a new pack and <c>adopt</c> where it keeps the written one.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 0, "", "lift[]")]
+    [InlineData(1, 0, "a b", "lift[a, b]")]
+    [InlineData(2, 0, "a", "lift[] a")]
+    [InlineData(2, 0, "a b c", "lift[a, b] c")]
+    [InlineData(2, 1, "a", "a lift[]")]
+    [InlineData(2, 1, "a b c", "a lift[b, c]")]
+    [InlineData(3, 1, "a b", "a lift[] b")]
+    [InlineData(3, 1, "a b c d", "a lift[b, c] d")]
+    [InlineData(3, 1, "a [] b", "a adopt[] b")]
+    [InlineData(3, 1, "a [b c] d", "a adopt[b, c] d")]
+    [InlineData(3, 1, "a [b] [c] d", "a lift[[b], [c]] d")]
+    [InlineData(3, 1, "a b [c] d", "a lift[b, [c]] d")]
+    [InlineData(3, 1, "[a] b [c d]", "[a] lift[b] [c, d]")]
+    [InlineData(3, 1, "[a] []", "[a] lift[] []")]
+    [InlineData(3, 1, "a ... [b c] d", "a lift[b, c] d")]
+    [InlineData(3, 1, "a ... [] d", "a lift[] d")]
+    [InlineData(3, 1, "a b ... [c d] e f", "a lift[b, c, d, e] f")]
+    [InlineData(3, 1, "a ... [[b c]] d", "a adopt[b, c] d")]
+    [InlineData(3, 1, "a ... t d", "a lift[t...] d")]
+    [InlineData(2, 0, "... t ... [a] b", "lift[t..., a] b")]
+    [InlineData(3, 1, "... [a b] c", "[a, b]... lift[] c")]
+    public void ThePackTakesTheMiddleAndTheEndsKeepTheirArguments(int slots, int absorbing, string written, string expected)
     {
-        var value = new TypePackValue([Named("a")]);
-        var written = interner.LiftPack(Named("other"), value);
+        var arguments = new PackNotation(Pack).Arguments(written);
 
-        var bound = PackBinding.Bind(Slots("U"), [written], 0, interner, domain);
+        var bound = PackPlacement.Bind(slots, absorbing, arguments, new StatedValues());
 
         Assert.NotNull(bound);
-        var adopted = Assert.IsType<LiftedType>(Assert.Single(bound));
-        Assert.Same(domain, adopted.Type);
-        Assert.Same(value, adopted.Value);
+        Assert.Equal(expected, string.Join(" ", bound.Select(type => type.Name)));
+        var after = slots - absorbing - 1;
+        Assert.All(arguments.Take(absorbing).Zip(bound), pair => Assert.Same(pair.First, pair.Second));
+        Assert.All(arguments.TakeLast(after).Zip(bound.TakeLast(after)), pair => Assert.Same(pair.First, pair.Second));
+    }
+
+    [Theory]
+    [InlineData(2, 0, "")]
+    [InlineData(3, 1, "a")]
+    [InlineData(3, 1, "[a]")]
+    [InlineData(4, 0, "... [a b c]")]
+    public void AShortListIsRefusedBeforeAnyValueIsRead(int slots, int absorbing, string written)
+    {
+        Assert.Null(PackPlacement.Bind(slots, absorbing, new PackNotation(Pack).Arguments(written), new UnreadValues()));
     }
 
     [Fact]
-    public void AShortListIsRefusedByTheSelectedTargetBeforeAnyValueIsRead()
+    public void TheSelectedTargetHoldsTheRule()
     {
-        Assert.Null(PackPlacement.Bind(3, 1, [Named("a")], new UnreadValues()));
-
         var target = GetType().Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(attribute => attribute.Key == "ProgramModelTarget").Value;
+
         Assert.Equal(target, typeof(PackPlacement).Assembly.GetName().Name);
     }
 
-    private static List<TypeParameter> Slots(string kinds)
+    private static TypeParameter Named(string name)
     {
-        return [.. kinds.Select((kind, index) => new TypeParameter($"T{index}", index, new Scope(null), null)
-        {
-            PackKind = kind switch
-            {
-                'U' => TypePackKind.Unbracketed,
-                'B' => TypePackKind.Bracketed,
-                _ => TypePackKind.None,
-            },
-        })];
+        return new TypeParameter(name, 0, new Scope(null), null);
     }
 
-    private List<IMistType> Arguments(string text)
+    private static LiftedType Pack(IReadOnlyList<IMistType> elements)
     {
-        var tokens = new Queue<string>(text.Replace("[", " [ ").Replace("]", " ] ").Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        return List(tokens);
+        return new LiftedType(Domain, new TypePackValue(elements));
     }
 
-    private List<IMistType> List(Queue<string> tokens)
+    private sealed class StatedSlots(string kinds) : IPackSlots
     {
-        var items = new List<IMistType>();
-        while(tokens.TryDequeue(out var token) && token != "]")
+        public bool IsUnbracketedPack(ITypeParameter parameter)
         {
-            items.Add(Item(token, tokens));
+            return kinds[((TypeParameter)parameter).Ordinal] == 'U';
+        }
+    }
+
+    private sealed class StatedValues : IPackValues
+    {
+        public IMistType? SpreadOperand(IMistType argument)
+        {
+            return (argument as SpreadType)?.Operand;
         }
 
-        return items;
-    }
-
-    private IMistType Item(string token, Queue<string> tokens)
-    {
-        return token switch
+        public IReadOnlyList<IMistType>? Elements(IMistType candidate)
         {
-            "[" => interner.LiftPack(domain, new TypePackValue(List(tokens))),
-            "..." => Spread(Item(tokens.Dequeue(), tokens)),
-            _ => Named(token),
-        };
-    }
-
-    private IMistType Spread(IMistType operand)
-    {
-        return Remember($"{operand.Name}...", () => new SpreadType(operand));
-    }
-
-    private IMistType Named(string name)
-    {
-        return Remember(name, () => new TypeParameter(name, 0, new Scope(null), null));
-    }
-
-    private IMistType Remember(string name, Func<IMistType> create)
-    {
-        if(!named.TryGetValue(name, out var type))
-        {
-            named[name] = type = create();
+            return candidate is LiftedType { Value: TypePackValue pack } ? pack.Elements : null;
         }
 
-        return type;
+        public IMistType Adopt(IMistType pack)
+        {
+            return Named($"adopt{pack.Name}");
+        }
+
+        public IMistType Lift(IReadOnlyList<IMistType> elements)
+        {
+            return Named($"lift{Pack(elements).Name}");
+        }
     }
 
     private sealed class UnreadValues : IPackValues

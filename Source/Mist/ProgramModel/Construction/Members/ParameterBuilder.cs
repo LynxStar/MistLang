@@ -1,8 +1,8 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -11,20 +11,9 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
 
-internal sealed class ParameterBuilder
+internal sealed class ParameterBuilder(
+    ScopeResolver scopeResolver, AttributeBuilder attributeBuilder, DiagnosticBag diagnostics)
 {
-    private readonly ScopeResolver scopeResolver;
-    private readonly AttributeBuilder attributeBuilder;
-    private readonly DiagnosticBag diagnostics;
-
-    public ParameterBuilder(
-        ScopeResolver scopeResolver, AttributeBuilder attributeBuilder, DiagnosticBag diagnostics)
-    {
-        this.scopeResolver = scopeResolver;
-        this.attributeBuilder = attributeBuilder;
-        this.diagnostics = diagnostics;
-    }
-
     public List<Parameter> Resolve(ParameterListNode? paramList, Scope scope)
     {
         if(paramList is null)
@@ -32,132 +21,89 @@ internal sealed class ParameterBuilder
             return [];
         }
 
-        var nodes = new List<ParameterNode> { paramList.Parameter };
-        nodes.AddRange(paramList.Parameters);
-
-        var parameters = nodes.ConvertAll(node => ResolveParameter(node, scope));
-        var absorbing = ValuePack.FlattenedSlot(parameters);
-
-        for(var i = 0; i < parameters.Count; i++)
-        {
-            if(ParamsModifiers.WhyMalformed(parameters[i]) is { } reason)
-            {
-                diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ParamsParameterMalformed, nodes[i], null, new NameValue(parameters[i].Name), new TextValue(reason));
-            }
-        }
-
-        // Demoted for the reason a second bracket-free type pack is: the diagnostic is the verdict, and
-        // a list left with two absorbing slots has no reading a call could be bound or judged against.
-        foreach(var surplus in ParamsModifiers.Surplus(parameters))
-        {
-            diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.MultipleParamsParameters, nodes[surplus], null, new NameValue(parameters[surplus].Name), new NameValue(parameters[absorbing!.Value].Name));
-
-            parameters[surplus].IsFlattened = false;
-        }
-
-        // Only the HOMOGENEOUS form is pinned to the end. Its arguments are whatever runs off the
-        // end of the fixed ones, which no earlier slot can collect; a value pack binds inward from
-        // both ends instead and so may sit anywhere the Binding_Rule can reach it.
-        for(var i = 0; i < parameters.Count - 1; i++)
-        {
-            if(parameters[i].IsFlattened && ValuePack.PackParameterOf(parameters[i]) is null
-                && ParamsModifiers.WhyMalformed(parameters[i]) is null)
-            {
-                diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ParamsArrayNotLast, nodes[i], null, new NameValue(parameters[i].Name));
-            }
-        }
-
+        var sink = new Sink(scopeResolver, attributeBuilder, diagnostics, scope, paramList.Parameters.Length + 1);
+        ValueParameters.Populate(paramList, sink, ParamsModifiers.Facts);
         if(scope is MemberScope member)
         {
-            member.Parameters = parameters;
+            member.Parameters = sink.Parameters;
         }
 
-        return parameters;
+        return sink.Parameters;
     }
 
-    private Parameter ResolveParameter(ParameterNode param, Scope scope)
+    private sealed class Sink(
+        ScopeResolver resolver, AttributeBuilder attributes, DiagnosticBag reports, Scope scope, int capacity) : IValueParameterSink
     {
-        var name = param.Name.Lexeme;
+        public List<Parameter> Parameters { get; } = new(capacity);
 
-        // `params TArgs args` gives args the tuple the pack expands to, which is what makes it a
-        // real value: one parameter slot, a tuple type, and a flat call site. The homogeneous
-        // `params string[]` keeps the array it was written with and only takes the convention.
-        var resolution = ResolveParameterType(param, scope);
+        IReadOnlyList<IParameter> IValueParameterSink.Parameters => Parameters;
 
-        var isReadonly = param.Modifier is not null;
-        var isSlotBorrow = param.OwnershipSpecifier is SlotBorrowSpecifierParameterOwnershipSpecifierNode;
-        var written = (param.OwnershipSpecifier as WrittenOwnershipSpecifierParameterOwnershipSpecifierNode)?.Specifier;
-        var ownership = isSlotBorrow ? OwnershipKind.Borrowed : MemberTypeBuilder.ResolveOwnership(written);
-        var isRef = param.RefModifier is not null || isSlotBorrow;
-        var type = resolution.Type;
-        if(ownership == OwnershipKind.Unrestricted && type is QualifiedType { ReferentType: TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } referent })
+        public IMistType RejectSpread(ParameterNode node)
         {
-            type = referent;
-            var projected = ParameterModifier.ForQualification(referent.ProjectedOwnership.Value);
-            ownership = projected.Ownership;
-            isRef |= projected.IsRef;
-            isReadonly |= projected.IsReadonly;
-        }
-        else if(ownership == OwnershipKind.Unrestricted && type is TypeParameter { ProjectedOwnership: OwnershipKind.Owned })
-        {
-            ownership = OwnershipKind.Owned;
+            reports.ReportAtNodeTyped(ProgramModelDiagnostics.SpreadValueParameter, node, null, new NameValue(node.Name.Lexeme));
+            return ErrorType.Instance;
         }
 
-        // A Mist parameter's direction follows from the other two flags. It is recorded anyway so that
-        // a call site reads the same field whether the callee was declared here or projected.
-        var modifier = new ParameterModifier(
-            IsReadonly: isReadonly,
-            IsRef: isRef,
-            Ownership: ownership,
-            Direction: !isRef
-                ? ByRefDirection.None
-                : isReadonly ? ByRefDirection.In : ByRefDirection.Ref);
-
-        var parameter = new Parameter(name, type, modifier)
+        public ITypeParameter? FindPack(string name)
         {
-            IsFlattened = param.ParamsModifier is not null,
-            IsFailed = resolution.IsFailed,
-            DeclarationNode = param,
-            RefPrecedesOwnership = param.RefModifier is not null && ownership != OwnershipKind.Unrestricted,
-        };
-        attributeBuilder.Build(param.Attributes, parameter.DeclaredAttributesList, scope);
-
-        return parameter;
-    }
-
-    private TypeResolution ResolveParameterType(ParameterNode parameter, Scope scope)
-    {
-        if(parameter.Type.First is SpreadSingleTypeRefSingleTypeRefNode)
-        {
-            diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SpreadValueParameter, parameter, null, new NameValue(parameter.Name.Lexeme));
-            return new TypeResolution(ErrorType.Instance, isFailed: true);
+            return resolver.FindGenericDefinition(name, 0, scope) is TypeParameter { IsPack: true } pack ? pack : null;
         }
 
-        return PackNamedBy(parameter, scope) is { } pack
-            ? new TypeResolution(scopeResolver.Interner.GetOrCreateTupleType([new SpreadType(pack)]))
-            : scopeResolver.ResolveWithFailure(parameter.Type, scope);
-    }
+        public IMistType SpreadTuple(ITypeParameter pack)
+        {
+            return resolver.Interner.GetOrCreateTupleType([new SpreadType(pack)]);
+        }
 
-    private TypeParameter? PackNamedBy(ParameterNode param, Scope scope)
-    {
-        if(param is not
+        public TypeResolution ResolveType(TypeReferenceNode node)
+        {
+            return resolver.ResolveWithFailure(node, scope);
+        }
+
+        public OwnershipKind Written(OwnershipSpecifierNode node)
+        {
+            return MemberTypeBuilder.ResolveOwnership(node);
+        }
+
+        public OwnershipKind Projection(IMistType subject)
+        {
+            return (subject as TypeParameter)?.ProjectedOwnership ?? OwnershipKind.Unrestricted;
+        }
+
+        public ParameterModifier Qualification(OwnershipKind mode)
+        {
+            return ParameterModifier.ForQualification(mode);
+        }
+
+        public void Add(ParameterNode node, IMistType subject, bool failed, ParameterModifier modifier, bool flattened, bool refFirst)
+        {
+            var parameter = new Parameter(node.Name.Lexeme, subject, modifier)
             {
-                ParamsModifier: not null,
-                Type:
-                {
-                    SingleTypeRefs.Length: 0,
-                    First: NamedSingleTypeRefSingleTypeRefNode
-                    {
-                        Pure: null, TypeArgs: null, ArrayRank: null, Optional: null, Name: { IDENTIFIERs.Length: 0 } written,
-                    },
-                },
-            })
-        {
-            return null;
+                IsFlattened = flattened,
+                IsFailed = failed,
+                DeclarationNode = node,
+                RefPrecedesOwnership = refFirst,
+            };
+            attributes.Build(node.Attributes, parameter.DeclaredAttributesList, scope);
+            Parameters.Add(parameter);
         }
 
-        return scopeResolver.FindGenericDefinition(written.IDENTIFIER.Lexeme, arity: 0, scope) is TypeParameter { IsPack: true } named
-            ? named
-            : null;
+        public void Malformed(int index, string reason)
+        {
+            var parameter = Parameters[index];
+            reports.ReportAtNodeTyped(ProgramModelDiagnostics.ParamsParameterMalformed, parameter.DeclarationNode!, null, new NameValue(parameter.Name), new TextValue(reason));
+        }
+
+        public void Demote(int index, int first)
+        {
+            var parameter = Parameters[index];
+            reports.ReportAtNodeTyped(ProgramModelDiagnostics.MultipleParamsParameters, parameter.DeclarationNode!, null, new NameValue(parameter.Name), new NameValue(Parameters[first].Name));
+            parameter.IsFlattened = false;
+        }
+
+        public void NotLast(int index)
+        {
+            var parameter = Parameters[index];
+            reports.ReportAtNodeTyped(ProgramModelDiagnostics.ParamsArrayNotLast, parameter.DeclarationNode!, null, new NameValue(parameter.Name));
+        }
     }
 }

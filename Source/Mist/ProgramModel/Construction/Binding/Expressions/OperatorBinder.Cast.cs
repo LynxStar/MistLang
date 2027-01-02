@@ -1,6 +1,8 @@
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -8,73 +10,156 @@ internal static partial class OperatorBinder
 {
     private static Expression BindCast(CastExpressionUnaryNode cast, BindingContext ctx, BuilderContext context)
     {
-        var values = new SlotValueBinder(ctx, context);
-        var literalTarget = cast.Operand is PostfixExpressionUnaryNode { Primary: var written } && FlagsBinder.IsLiteral(written)
-            ? context.Resolver.Resolve(cast.TargetType, ctx.Scope, values)
-            : null;
-        var flags = literalTarget is null ? null : FlagsTarget.Enum(literalTarget, context.ProgramModel.TypeInterner);
-
-        // Tuple elements can receive targets once the cast destination or an operator provides the slots.
-        Expression operand;
-        using(ctx.PushTargetType(flags))
-        {
-            operand = ArgumentBinder.TupleOperand(cast.Operand) is { } literal
-                ? ArgumentBinder.BindUnsettledTuple(literal, ctx, context)
-                : BindUnary(cast.Operand, ctx, context);
-        }
-
-        var target = literalTarget ?? context.Resolver.Resolve(cast.TargetType, ctx.Scope, values);
-        if(LiteralBinder.AsRegexLiteral(operand, target) is { } pattern)
-        {
-            return pattern;
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var tuple = operand as TupleLiteralExpression;
-        var deferred = tuple is not null && TupleArgumentConversion.IsDeferred(tuple);
-        var trials = deferred ? ArgumentBinder.TupleTrials(ctx, context) : new(null, null, context.Resolver.ConstructTask);
-        var site = (ctx.Scope, context);
-        if(tuple is not null && TupleArgumentConversion.Target(tuple, target, interner, trials) is not null)
-        {
-            var settled = deferred ? LiteralBinder.SettleTuple(tuple, target, ctx, context) : tuple;
-            operand = ImplicitConversions.AtTupleElements(settled, target, interner, site);
-            return new CastExpression(cast, operand, target, [], target) { Captures = values.Captures };
-        }
-
-        var called = CastOperatorSelection.Best(operand, target, interner, trials);
-        var selected = called.Count == 1 ? called[0] : null;
-        if(deferred && tuple is not null)
-        {
-            operand = selected is not null ? LiteralBinder.SettleTupleValue(tuple, selected.Parameter, ctx, context)
-                : LiteralBinder.SettleTuple(tuple, null, ctx, context);
-        }
-
-        if(selected is not null)
-        {
-            selected.Operator.IsCalled = true;
-            context.ProgramModel.ConstructorConstraintClosures.RecordCallable(selected.Operator, selected.Closing, cast, ctx.Scope);
-            operand = ImplicitConversions.At(operand, selected.Parameter, interner, site);
-        }
-
-        return new CastExpression(cast, operand, target, called, selected?.Result ?? CastResultType(operand.Type, target, context))
-        {
-            Captures = values.Captures,
-        };
+        return (Expression)ExplicitCastBinding.Bind(cast, new CastSteps(ctx, context));
     }
 
-    private static IMistType CastResultType(IMistType operand, IMistType target, BuilderContext context)
+    private sealed class CastSteps(BindingContext ctx, BuilderContext context) : IExplicitCastSteps
     {
-        var interner = context.ProgramModel.TypeInterner;
+        private readonly SlotValueBinder values = new(ctx, context);
+        private TupleArgumentConversion.Trials trials;
 
-        if(EnumClosings.CopyParameter(operand, target) is not null)
+        public bool IsFlagsLiteral(PostfixNode written)
         {
-            return target;
+            return FlagsBinder.IsLiteral(written);
         }
 
-        return (EnumClosings.Declared(target) is not null || (Model.Types.PackedStorage.IsPacked(target) && IntegralConstant.IsIntegral(Model.Types.PackedStorage.Unwrap(operand))))
-            && ConversionClassifier.ClassifyBuiltInCast(operand, target, interner) is ConversionKind.Explicit or ConversionKind.None
-            ? OptionalLifting.Lift(target, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner)
-            : target
-            ;
+        public IMistType Resolve(TypeReferenceNode written)
+        {
+            return context.Resolver.Resolve(written, ctx.Scope, values);
+        }
+
+        public IMistType? FlagsTarget(IMistType target)
+        {
+            return Binding.FlagsTarget.Enum(target, context.ProgramModel.TypeInterner);
+        }
+
+        public TupleLiteralExpressionPrimaryNode? TupleOperand(UnaryNode written)
+        {
+            return ArgumentBinder.TupleOperand(written);
+        }
+
+        public IFailureValue BindTuple(TupleLiteralExpressionPrimaryNode written, IMistType? target)
+        {
+            using var frame = ctx.PushTargetType(target);
+            return ArgumentBinder.BindUnsettledTuple(written, ctx, context);
+        }
+
+        public IFailureValue BindUnary(UnaryNode written, IMistType? target)
+        {
+            using var frame = ctx.PushTargetType(target);
+            return OperatorBinder.BindUnary(written, ctx, context);
+        }
+
+        public IFailureValue? Regex(IFailureValue operand, IMistType target)
+        {
+            return LiteralBinder.AsRegexLiteral((Expression)operand, target);
+        }
+
+        public bool IsTuple(IFailureValue operand)
+        {
+            return operand is TupleLiteralExpression;
+        }
+
+        public bool IsDeferred(IFailureValue operand)
+        {
+            return TupleArgumentConversion.IsDeferred((Expression)operand);
+        }
+
+        public void DeferredTrials()
+        {
+            trials = ArgumentBinder.TupleTrials(ctx, context);
+        }
+
+        public void TaskTrials()
+        {
+            trials = new(null, null, context.Resolver.ConstructTask);
+        }
+
+        public bool TupleTarget(IFailureValue operand, IMistType target)
+        {
+            return TupleArgumentConversion.Target((TupleLiteralExpression)operand, target, context.ProgramModel.TypeInterner, trials) is not null;
+        }
+
+        public IFailureValue SettleTuple(IFailureValue operand, IMistType? target)
+        {
+            return LiteralBinder.SettleTuple((TupleLiteralExpression)operand, target, ctx, context);
+        }
+
+        public IFailureValue SettleTupleValue(IFailureValue operand, IMistType target)
+        {
+            return LiteralBinder.SettleTupleValue((TupleLiteralExpression)operand, target, ctx, context);
+        }
+
+        public IFailureValue ConvertTuple(IFailureValue operand, IMistType target)
+        {
+            return ImplicitConversions.AtTupleElements((TupleLiteralExpression)operand, target, context.ProgramModel.TypeInterner, (ctx.Scope, context));
+        }
+
+        public IReadOnlyList<ICastCandidate> Best(IFailureValue operand, IMistType target)
+        {
+            return CastOperatorSelection.Best((Expression)operand, target, context.ProgramModel.TypeInterner, trials);
+        }
+
+        public void MarkCalled(ICastCandidate selected)
+        {
+            ((ConversionFunction)selected).Operator.IsCalled = true;
+        }
+
+        public void RecordClosing(ICastCandidate selected, CastExpressionUnaryNode node)
+        {
+            var function = (ConversionFunction)selected;
+            context.ProgramModel.ConstructorConstraintClosures.RecordCallable(function.Operator, function.Closing, node, ctx.Scope);
+        }
+
+        public IFailureValue Convert(IFailureValue operand, IMistType target)
+        {
+            return ImplicitConversions.At((Expression)operand, target, context.ProgramModel.TypeInterner, (ctx.Scope, context));
+        }
+
+        public bool HasCopyParameter(IMistType operand, IMistType target)
+        {
+            return EnumClosings.CopyParameter(operand, target) is not null;
+        }
+
+        public bool IsEnum(IMistType target)
+        {
+            return EnumClosings.Declared(target) is not null;
+        }
+
+        public bool IsPacked(IMistType target)
+        {
+            return PackedStorage.IsPacked(target);
+        }
+
+        public bool IsIntegralUnwrapped(IMistType operand)
+        {
+            return IntegralConstant.IsIntegral(PackedStorage.Unwrap(operand));
+        }
+
+        public ExplicitCastConversion BuiltInCast(IMistType operand, IMistType target)
+        {
+            return ConversionClassifier.ClassifyBuiltInCast(operand, target, context.ProgramModel.TypeInterner) switch
+            {
+                ConversionKind.Identity => ExplicitCastConversion.Identity,
+                ConversionKind.Implicit => ExplicitCastConversion.Implicit,
+                ConversionKind.Explicit => ExplicitCastConversion.Explicit,
+                ConversionKind.None => ExplicitCastConversion.None,
+                _ => ExplicitCastConversion.Unclassified,
+            };
+        }
+
+        public IMistType Lift(IMistType target)
+        {
+            return OptionalLifting.Lift(target, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
+        }
+
+        public IFailureValue Publish(CastExpressionUnaryNode node, IFailureValue operand, IMistType target,
+            IReadOnlyList<ICastCandidate> called, IMistType result)
+        {
+            return new CastExpression(node, (Expression)operand, target, called.Count == 0 ? [] : (IReadOnlyList<ConversionFunction>)called, result)
+            {
+                Captures = values.Captures,
+            };
+        }
     }
 }

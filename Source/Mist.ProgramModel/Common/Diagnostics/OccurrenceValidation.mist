@@ -1,0 +1,74 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+
+namespace Mist.Common.Diagnostics;
+
+public enum OccurrenceBreachKind
+{
+    ArgumentSchema,
+    LocationBounds
+}
+
+public sealed class OccurrenceBreach
+{
+    public OccurrenceBreachKind Kind { get; }
+    public string Detail { get; }
+
+    public OccurrenceBreach(OccurrenceBreachKind kind, string detail)
+    {
+        this.Kind = kind;
+        this.Detail = detail;
+    }
+}
+
+public sealed class OccurrenceVerdict
+{
+    public bool KeepsLocation { get; }
+    public IReadOnlyList<int> MisplacedRelated { get; }
+    public bool RendersFallback { get; }
+    public IReadOnlyList<OccurrenceBreach> Breaches { get; }
+
+    public OccurrenceVerdict(bool keepsLocation, IReadOnlyList<int> misplacedRelated, bool rendersFallback, IReadOnlyList<OccurrenceBreach> breaches)
+    {
+        this.KeepsLocation = keepsLocation;
+        this.MisplacedRelated = misplacedRelated;
+        this.RendersFallback = rendersFallback;
+        this.Breaches = breaches;
+    }
+}
+
+public static class OccurrenceValidation
+{
+    public static OccurrenceVerdict Validate(
+        string? resolvedFault, LocationReading primary, ImmutableArray<LocationReading> related, ISchemaArguments arguments)
+    {
+        var boundsFault = resolvedFault ?? LocationRules.Fault(primary);
+        var keepsLocation = boundsFault is void;
+        var misplaced = new List<int>();
+        var position = 0;
+        foreach (var location in related)
+        {
+            if (LocationRules.Fault(location) is string fault)
+            {
+                misplaced.Add(position);
+                boundsFault = boundsFault ?? fault;
+            }
+
+            position = position + 1;
+        }
+
+        var breaches = new List<OccurrenceBreach>();
+        var schemaFault = ArgumentSchema.Breach(arguments);
+        if (schemaFault is string reason)
+        {
+            breaches.Add(new OccurrenceBreach(OccurrenceBreachKind.ArgumentSchema, reason));
+        }
+
+        if (boundsFault is string misfit)
+        {
+            breaches.Add(new OccurrenceBreach(OccurrenceBreachKind.LocationBounds, misfit));
+        }
+
+        return new OccurrenceVerdict(keepsLocation, misplaced, schemaFault is string, breaches);
+    }
+}

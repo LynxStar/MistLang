@@ -1,10 +1,13 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
-using Storm.Runtime;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -20,162 +23,163 @@ internal static class ObjectInitializerBinder
         BindingContext ctx,
         BuilderContext context)
     {
-        if(block?.Assignments is not { } assignments)
+        if(ObjectInitializers.Entries(block) is not { } entries)
         {
             return [];
         }
 
-        var bound = new List<ObjectInitializerAssignment>(1 + assignments.PropertyAssignments.Length);
-
-        Add(assignments.PropertyAssignment, type, bound, ctx, context);
-
-        foreach(var assignment in assignments.PropertyAssignments)
-        {
-            Add(assignment, type, bound, ctx, context);
-        }
-
+        var bound = new List<ObjectInitializerAssignment>(1 + entries.PropertyAssignments.Length);
+        ObjectInitializers.Bind(entries, new Steps(type, bound, ctx, context));
         return bound;
     }
 
-    private static void Add(
-        PropertyAssignmentNode assignment,
-        IMistType type,
-        List<ObjectInitializerAssignment> bound,
-        BindingContext ctx,
-        BuilderContext context)
+    private sealed class Steps(
+        IMistType type, List<ObjectInitializerAssignment> bound, BindingContext ctx, BuilderContext context) : IInitializerSteps
     {
-        if(assignment is not NamedPropertyAssignmentPropertyAssignmentNode named)
+        private TypeInterner Interner => context.ProgramModel.TypeInterner;
+
+        public InitializerStorage Storage(NamedPropertyAssignmentPropertyAssignmentNode entry)
         {
-            AddElement(assignment, type, bound, ctx, context);
-            return;
+            var lookup = MemberResolution.ResolveStorage(type, entry.Name.Lexeme, entry, ctx.Scope, context);
+            return new InitializerStorage(lookup.Type, lookup.Found, lookup.Reported);
         }
 
-        var memberName = named.Name.Lexeme;
-        var lookup = ResolveTarget(type, memberName, named, ctx.Scope, context);
-        var (target, found) = lookup;
-        var typeIsFailed = target is not null && AssignmentTargets.HasFailedMemberType(found);
-
-        Expression value;
-
-        using(ctx.PushTargetType(target, typeIsFailed))
+        public IReadOnlyList<IMethod>? Methods(LookupResult found)
         {
-            value = ExpressionBinder.BindExpression(named.Value, ctx, context);
+            return (found as MethodGroupResult)?.Methods;
         }
 
-        value = OwnedProvenance.At(
-            context.ProgramModel.Clones,
-            OwnedProvenance.OwnershipOf(found),
-            ImplicitConversions.At(NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner, (ctx.Scope, context))!, target, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
+        public bool IsEnumMember(LookupResult found)
+        {
+            return found is EnumMemberResult;
+        }
 
-        bound.Add(new ObjectInitializerAssignment(named, MemberResolution.StorageName(found, memberName), value, target, member: found) { IsTargetFailed = lookup.Reported });
+        public bool IsTypeFailed(LookupResult found)
+        {
+            return AssignmentTargets.HasFailedMemberType(found);
+        }
+
+        public void Refuse(NamedPropertyAssignmentPropertyAssignmentNode entry, InitializerRefusal refusal)
+        {
+            var descriptor = refusal == InitializerRefusal.Static
+                ? ProgramModelDiagnostics.InitializerTargetNotInstance
+                : ProgramModelDiagnostics.InitializerTargetNotAssignable
+                ;
+            context.Diagnostics.ReportAtNodeTyped(descriptor, entry, null, DiagnosticSnapshot.Type(type), new NameValue(entry.Name.Lexeme));
+        }
+
+        public void RefuseForm(PropertyAssignmentNode entry)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.CollectionInitializerNotSupported, entry, null);
+        }
+
+        public void RefuseCall(PropertyAssignmentNode entry, IMistType stored)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.NotCallable, entry, null,
+                new NameValue("Add"), DiagnosticSnapshot.Type(stored), new OptionalValue(SlotKind.Sequence, null));
+        }
+
+        public IFailureValue Value(ExpressionNode written)
+        {
+            return ExpressionBinder.BindExpression(written, ctx, context);
+        }
+
+        public IFailureValue ValueFor(ExpressionNode written, IMistType? target, bool isFailed)
+        {
+            using(ctx.PushTargetType(target, isFailed))
+            {
+                return ExpressionBinder.BindExpression(written, ctx, context);
+            }
+        }
+
+        public IFailureValue Admit(IFailureValue value, IMistType? target)
+        {
+            return NewtypeLiterals.Admit((Expression)value, target, Interner, (ctx.Scope, context))!;
+        }
+
+        public IFailureValue Convert(IFailureValue value, IMistType? target)
+        {
+            return ImplicitConversions.At((Expression)value, target, Interner, (ctx.Scope, context));
+        }
+
+        public IFailureValue Own(IFailureValue value, LookupResult found)
+        {
+            return OwnedProvenance.At(context.ProgramModel.Clones, OwnedProvenance.OwnershipOf(found), (Expression)value);
+        }
+
+        public InitializerMember FindAdd(PropertyAssignmentNode entry)
+        {
+            var (found, constructed, reported) = MemberResolution.Resolve(
+                type, "Add", MemberVisibility.InstanceOnly, entry, context, ctx.Scope);
+            return new InitializerMember(found, constructed, reported);
+        }
+
+        public IInitializerChoice Choose(PropertyAssignmentNode entry, InitializerMember add, IFailureValue value)
+        {
+            return new AddChoice(type, entry, (MethodGroupResult)add.Found, (ConstructedType?)add.Constructed, (Expression)value, ctx, context);
+        }
+
+        public void Assign(
+            NamedPropertyAssignmentPropertyAssignmentNode entry, IFailureValue value, IMistType? target, LookupResult found, bool isTargetFailed)
+        {
+            bound.Add(new ObjectInitializerAssignment(
+                entry, MemberResolution.StorageName(found, entry.Name.Lexeme), (Expression)value, target, member: found)
+            {
+                IsTargetFailed = isTargetFailed,
+            });
+        }
+
+        public void Append(
+            PropertyAssignmentNode entry, IFailureValue value, IInitializerChoice? selected, IReadOnlyList<IMistType>? parameterTypes, bool isTargetFailed)
+        {
+            var add = (AddChoice?)selected;
+            bound.Add(new ObjectInitializerAssignment(
+                entry, memberName: null, (Expression)value, targetType: null, add?.Method, form: add?.Form)
+            {
+                AddParameterTypes = parameterTypes,
+                IsTargetFailed = isTargetFailed,
+            });
+        }
     }
 
-    /// <summary>
-    /// A COLLECTION element names no member and stands for a call to <c>Add</c>.
-    /// </summary>
-    private static void AddElement(
-        PropertyAssignmentNode assignment,
+    private sealed class AddChoice(
         IMistType type,
-        List<ObjectInitializerAssignment> bound,
+        PropertyAssignmentNode entry,
+        MethodGroupResult group,
+        ConstructedType? constructed,
+        Expression value,
         BindingContext ctx,
-        BuilderContext context)
+        BuilderContext context) : IInitializerChoice
     {
-        if(Expression(assignment) is not { } expressionNode)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.CollectionInitializerNotSupported, assignment, null);
-
-            return;
-        }
-
-        var value = ExpressionBinder.BindExpression(expressionNode, ctx, context);
-        var (found, constructed, reported) = MemberResolution.Resolve(
-            type, "Add", MemberVisibility.InstanceOnly, assignment, context, ctx.Scope);
-
-        if(found is not MethodGroupResult { Methods.Count: > 0 } group)
-        {
-            if(!reported && StorageType(found) is { } stored)
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.NotCallable, assignment, null,
-                    new NameValue("Add"), DiagnosticSnapshot.Type(stored), new OptionalValue(SlotKind.Sequence, null));
-            }
-
-            bound.Add(new ObjectInitializerAssignment(assignment, memberName: null, value, targetType: null) { IsTargetFailed = true });
-            return;
-        }
-
-        var choice = ctx.Enums.Choose([value], context, () => OverloadResolution.Select(
+        private readonly OverloadChoice<Method> choice = ctx.Enums.Choose([value], context, () => OverloadResolution.Select(
             group.Methods, [value], constructed, null, context.ProgramModel.TypeInterner, [false], group.Paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen);
 
-        if(choice.Selected is null)
+        public Method? Method => choice.Selected;
+
+        public CallForm Form => choice.Form;
+
+        public IMethod? Selected => choice.Selected;
+
+        public IMistType Close(IMistType declared)
         {
-            var failure = OverloadFailure.Retain(
-                choice, group.Methods, [value], "method 'Add'", assignment, context.Diagnostics,
+            return choice.Substitution.Apply(declared, context.ProgramModel.TypeInterner);
+        }
+
+        public void Record(IReadOnlyList<IMistType> arguments)
+        {
+            context.ProgramModel.ConstructorConstraintClosures.RecordMethod(choice.Selected!, arguments, choice.Substitution, entry, ctx.Scope);
+        }
+
+        public IFailureValue Convert()
+        {
+            return ImplicitConversions.AtParameters([value], choice.Form, context.ProgramModel.TypeInterner, (ctx.Scope, context))[0];
+        }
+
+        public IFailureValue Retain()
+        {
+            return OverloadFailure.Retain(
+                choice, group.Methods, [value], "method 'Add'", entry, context.Diagnostics,
                 frames: ProjectedWithholding.Frames(type, "Add"));
-            bound.Add(new ObjectInitializerAssignment(assignment, memberName: null, failure, targetType: null));
-            return;
         }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var arguments = choice.Selected.TypeParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter, interner));
-        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(choice.Selected, arguments, choice.Substitution, assignment, ctx.Scope);
-
-        var parameterTypes = choice.Selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
-
-        bound.Add(new ObjectInitializerAssignment(
-            assignment, memberName: null, ImplicitConversions.AtParameters([value], choice.Form, interner, (ctx.Scope, context))[0], targetType: null, choice.Selected, form: choice.Form)
-        {
-            AddParameterTypes = parameterTypes,
-        });
-    }
-
-    private static IMistType? StorageType(LookupResult found)
-    {
-        return found switch
-        {
-            FieldResult field => field.Field.Type,
-            PropertyResult property => property.Property.Type,
-            _ => null,
-        };
-    }
-
-    private static ExpressionNode? Expression(PropertyAssignmentNode assignment)
-    {
-        return assignment is CollectionElementAssignmentPropertyAssignmentNode element
-            ? element.Value
-            : null;
-    }
-
-    private static MemberResolution.StorageLookup ResolveTarget(IMistType type, string memberName, SyntaxNode node, Scope boundIn, BuilderContext context)
-    {
-        var lookup = MemberResolution.ResolveStorage(type, memberName, node, boundIn, context);
-
-        if(lookup.Type is null)
-        {
-            return lookup with { Reported = lookup.Reported || ReportNotStorage(lookup.Found, type, memberName, node, context) };
-        }
-
-        return lookup;
-    }
-
-    /// <summary>
-    /// Tested for the kinds that DO exist and cannot be assigned, rather than for the absence of the
-    /// two that can: <see cref="MemberResolution"/> already reports a missing or ambiguous member, and a
-    /// negative test would call an ambiguous member not storage.
-    /// </summary>
-    private static bool ReportNotStorage(
-        LookupResult found, IMistType type, string memberName, SyntaxNode node, BuilderContext context)
-    {
-        if(MemberResolution.IsStaticStorage(found))
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotInstance, node, null, DiagnosticSnapshot.Type(type), new NameValue(memberName));
-            return true;
-        }
-        else if(found is MethodGroupResult or TypeResult or EnumMemberResult)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotAssignable, node, null, DiagnosticSnapshot.Type(type), new NameValue(memberName));
-            return true;
-        }
-
-        return false;
     }
 }

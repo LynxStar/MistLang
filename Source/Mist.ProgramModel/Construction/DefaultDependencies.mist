@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction;
+
+public abstract IDefaultClosing
+{
+    IMistType ArgumentFor(ITypeParameter parameter);
+}
+
+public abstract IDefaultSources
+{
+    Standard.IEnumerable<IMistType> ZeroSources(IConcreteType declaration);
+    ITupleType? NewtypeShape(IMistType held);
+    IReadOnlyList<IMistType>? PackElements(IMistType held);
+    IMistType? SpreadOperand(IMistType held);
+    ITypeParameter? PackOf(ITypeParameter parameter);
+    IDefaultClosing Closing(IConstructedType construction);
+}
+
+internal enum DefaultPath
+{
+    Acyclic,
+    Unsettled,
+    Returns
+}
+
+public sealed class DefaultDependencies
+{
+    private readonly IDefaultSources sources;
+    private readonly HashSet<IConcreteType> visiting;
+    private readonly Dictionary<IConcreteType, HashSet<ITypeParameter>> complete;
+    private readonly HashSet<IConcreteType> acyclic;
+    private int cuts;
+
+    public DefaultDependencies(IDefaultSources sources)
+    {
+        this.sources = sources;
+        this.visiting = new HashSet<IConcreteType>();
+        this.complete = new Dictionary<IConcreteType, HashSet<ITypeParameter>>();
+        this.acyclic = new HashSet<IConcreteType>();
+        this.cuts = 0;
+    }
+
+    public IReadOnlyList<ITypeParameter> ZeroNeeded(IConcreteType declaration)
+    {
+        var zeroes = new List<ITypeParameter>();
+        this.AddInScope(declaration, this.Needed(declaration), zeroes);
+        return zeroes;
+    }
+
+    public bool ReachesItself(IConcreteType declaration)
+    {
+        return !this.acyclic.Contains(declaration)
+            && this.From(declaration, declaration, new HashSet<IConcreteType>()) == DefaultPath.Returns;
+    }
+
+    private void AddInScope(IMemberType declared, HashSet<ITypeParameter> needed, List<ITypeParameter> zeroes)
+    {
+        if (declared.DeclaringType is IMemberType enclosing)
+        {
+            this.AddInScope(enclosing, needed, zeroes);
+        }
+
+        foreach (var parameter in declared.TypeParameters)
+        {
+            if (needed.Contains(parameter))
+            {
+                zeroes.Add(parameter);
+            }
+            else
+            {
+                this.AddElements(parameter, needed, zeroes);
+            }
+        }
+    }
+
+    private void AddElements(ITypeParameter pack, HashSet<ITypeParameter> needed, List<ITypeParameter> zeroes)
+    {
+        var start = zeroes.Count;
+        foreach (var candidate in needed)
+        {
+            if (this.sources.PackOf(candidate) is ITypeParameter owner && Object.ReferenceEquals(owner, pack))
+            {
+                var at = zeroes.Count;
+                while (at > start && zeroes[at - 1].Ordinal > candidate.Ordinal)
+                {
+                    at = at - 1;
+                }
+
+                zeroes.Insert(at, candidate);
+            }
+        }
+    }
+
+    private HashSet<ITypeParameter> Needed(IConcreteType declaration)
+    {
+        if (this.complete.ContainsKey(declaration))
+        {
+            return this.complete[declaration];
+        }
+
+        var needed = new HashSet<ITypeParameter>();
+        if (!this.visiting.Add(declaration))
+        {
+            this.cuts = this.cuts + 1;
+            return needed;
+        }
+
+        var before = this.cuts;
+        foreach (var source in this.sources.ZeroSources(declaration))
+        {
+            this.Collect(source, needed);
+        }
+
+        this.visiting.Remove(declaration);
+        // Cutting a cycle short makes every answer on that path specific to its starting point.
+        if (before == this.cuts)
+        {
+            this.complete.Add(declaration, needed);
+        }
+
+        return needed;
+    }
+
+    private void Collect(IMistType held, HashSet<ITypeParameter> needed)
+    {
+        if (held is ITypeParameter parameter)
+        {
+            needed.Add(parameter);
+        }
+        else if (held is IRefinedType refined)
+        {
+            this.Collect(refined.BaseType, needed);
+        }
+        else if (this.sources.SpreadOperand(held) is IMistType operand)
+        {
+            this.Collect(operand, needed);
+        }
+        else if (this.PartsOf(held) is IReadOnlyList<IMistType> parts)
+        {
+            foreach (var part in parts)
+            {
+                this.Collect(part, needed);
+            }
+        }
+        else if (DeclarationOf(held) is IConcreteType declaration)
+        {
+            if (held is IConstructedType construction)
+            {
+                var closing = this.sources.Closing(construction);
+                foreach (var zero in this.Needed(declaration))
+                {
+                    this.Collect(closing.ArgumentFor(zero), needed);
+                }
+            }
+            else if (declaration.DeclaringType is not void)
+            {
+                needed.UnionWith(this.Needed(declaration));
+            }
+        }
+    }
+
+    private DefaultPath From(IConcreteType declaration, IConcreteType target, HashSet<IConcreteType> visited)
+    {
+        var answer = this.ThroughAll(this.sources.ZeroSources(declaration), target, visited);
+        if (answer == DefaultPath.Acyclic)
+        {
+            this.acyclic.Add(declaration);
+        }
+
+        return answer;
+    }
+
+    private DefaultPath ThroughAll(Standard.IEnumerable<IMistType> types, IConcreteType target, HashSet<IConcreteType> visited)
+    {
+        var answer = DefaultPath.Acyclic;
+        foreach (var held in types)
+        {
+            answer = Worst(answer, this.Through(held, target, visited));
+            if (answer == DefaultPath.Returns)
+            {
+                return answer;
+            }
+        }
+
+        return answer;
+    }
+
+    private DefaultPath Through(IMistType held, IConcreteType target, HashSet<IConcreteType> visited)
+    {
+        if (held is IRefinedType refined)
+        {
+            return this.Through(refined.BaseType, target, visited);
+        }
+
+        if (this.PartsOf(held) is IReadOnlyList<IMistType> parts)
+        {
+            return this.ThroughAll(parts, target, visited);
+        }
+
+        if (DeclarationOf(held) is IConcreteType declaration)
+        {
+            var answer = this.Enter(declaration, target, visited);
+            if (answer != DefaultPath.Returns && held is IConstructedType construction)
+            {
+                return Worst(answer, this.ThroughArguments(declaration, construction, target, visited));
+            }
+
+            return answer;
+        }
+
+        return DefaultPath.Acyclic;
+    }
+
+    private DefaultPath ThroughArguments(
+        IConcreteType declaration, IConstructedType construction, IConcreteType target, HashSet<IConcreteType> visited)
+    {
+        var answer = DefaultPath.Acyclic;
+        var closing = this.sources.Closing(construction);
+        foreach (var zero in this.ZeroNeeded(declaration))
+        {
+            answer = Worst(answer, this.Through(closing.ArgumentFor(zero), target, visited));
+            if (answer == DefaultPath.Returns)
+            {
+                return answer;
+            }
+        }
+
+        return answer;
+    }
+
+    private DefaultPath Enter(IConcreteType declaration, IConcreteType target, HashSet<IConcreteType> visited)
+    {
+        if (Object.ReferenceEquals(declaration, target))
+        {
+            return DefaultPath.Returns;
+        }
+
+        if (this.acyclic.Contains(declaration))
+        {
+            return DefaultPath.Acyclic;
+        }
+
+        if (!visited.Add(declaration))
+        {
+            return DefaultPath.Unsettled;
+        }
+
+        return this.From(declaration, target, visited);
+    }
+
+    private IReadOnlyList<IMistType>? PartsOf(IMistType held)
+    {
+        if (held is ITupleType tuple)
+        {
+            return tuple.ElementTypes;
+        }
+
+        if (this.sources.NewtypeShape(held) is ITupleType shape)
+        {
+            return shape.ElementTypes;
+        }
+
+        return this.sources.PackElements(held);
+    }
+
+    private static IConcreteType? DeclarationOf(IMistType held)
+    {
+        var definition = held;
+        if (held is IConstructedType constructed)
+        {
+            definition = constructed.Definition;
+        }
+
+        if (definition is IConcreteType declared && !declared.Modifiers.IsIntrinsic)
+        {
+            return declared;
+        }
+
+        return void;
+    }
+
+    private static DefaultPath Worst(DefaultPath known, DefaultPath next)
+    {
+        if (next == DefaultPath.Acyclic)
+        {
+            return known;
+        }
+
+        return next;
+    }
+}

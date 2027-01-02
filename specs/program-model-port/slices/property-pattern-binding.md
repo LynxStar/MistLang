@@ -42,7 +42,7 @@ None of these decides what a subpattern is matched against.
 | `IPropertySubpatternSteps.ThroughReceiver(slot, receiver)` | `InstanceSlotRead.ThroughReceiver` |
 | `IPropertySubpatternSteps.AnswersMembers(receiver)` | `MemberResolution.AnswersMembers` |
 | `IPropertySubpatternSteps.IsMethodGroup`, `IsEnumMember` | The two results that are still C# classes |
-| `IPropertySubpatternSteps.Refuse(index, receiver, refusal)` | MIST0349 or its static form, at the subpattern |
+| `IPropertySubpatternSteps.Refuse(index, receiver, refusal)` | MIST0350 for static storage and MIST0349 for the rest, at the subpattern |
 | `IPropertySubpatternSteps.BindMember(...)` | The recursive `Bind` with the original permission, and the finished `PropertySubpattern` under its storage name. Absent for no pattern, else whether it failed |
 | `IPropertySubpatternSteps.Declare(receiver, isFailed)` | `PatternBinder.Declare` where a name is written |
 
@@ -52,3 +52,29 @@ None of these decides what a subpattern is matched against.
 |---|---|---|
 | `PropertyReceiver.ProgramModelSeed.cs`, `PropertySubpatterns.ProgramModelSeed.cs` | Seed twins for the default build | The default build starts from a Mist compiler (MIST-1061 and the bootstrap) |
 | `Expressions/PatternBinder.Properties.cs` | Implements the two contracts and constructs the final nodes | The binder, the resolver and the model entities are Mist's |
+
+## Cost
+
+Measured on an Apple arm64 machine with .NET 10, Release harness over the Debug compiler assemblies, best of seven runs
+of 50,000 after warm-up. Each run is a whole `PatternBinder.Bind`, lookup and final nodes included. The machine was
+shared, so the times are rough and the byte counts exact.
+
+| Pattern | C# before | Seed twin | This contract, in Mist |
+|---|---|---|---|
+| `{ }` | 112 ns, 168 B | 118 ns, 248 B | 116 ns, 248 B |
+| `{ Name: _ }` | 889 ns, 1,488 B | 866 ns, 1,528 B | 877 ns, 1,528 B |
+| `Dog { Breed: _, Name: _ }` | 2,772 ns, 3,616 B | 2,588 ns, 3,680 B | 2,608 ns, 3,680 B |
+
+The adapter and the result are two more objects for each pattern. The closure over the pattern's locals and the
+enumerators are gone.
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| The order of the steps, each source of failure in the leading type, early exits, which refusals cost the narrowed type, silent misses, unknown and error receivers, and the kinds of refusal | `PropertyPatternDecisionTests`, Tier 1 |
+| The selected assembly holds the decisions, and `Mist.Core` holds no twin beside it | The same class |
+| A dependent slot gives its domain, a pack does not, and only an alias is expanded | `PropertySubpatternDependentValueTests`, Tier 1, on the new contract |
+| A refused member leaves later and repeated members and the whole-value name usable; a pack or failed alias in front; the clone substitution | `PropertyPatternResolutionTests`, Tier 2 |
+| Static, method, variant and missing members; slots through a receiver; recovery from a failed scrutinee | `ContextualExpressionStorageContractTests`, `SlotReadFragmentBindingTests` and `PatternFailureRecoveryTests`, Tier 2, unchanged |
+| Everything else is unchanged | The full suite on both builds |

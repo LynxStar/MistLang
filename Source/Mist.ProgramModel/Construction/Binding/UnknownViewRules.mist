@@ -1,0 +1,317 @@
+using System;
+using Standard;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public readonly struct HiddenMember
+{
+    public string Name { get; }
+    public string Operation { get; }
+    public ITypeParameter Parameter { get; }
+
+    public HiddenMember(string name, string operation, ITypeParameter parameter)
+    {
+        this.Name = name;
+        this.Operation = operation;
+        this.Parameter = parameter;
+    }
+}
+
+public readonly struct HiddenAssignment
+{
+    public HiddenMember Member { get; }
+    public IMistType Receiver { get; }
+
+    public HiddenAssignment(HiddenMember member, IMistType receiver)
+    {
+        this.Member = member;
+        this.Receiver = receiver;
+    }
+}
+
+public abstract IUnknownViewMember
+{
+    IEnumerable<ITypeParameter>? Writes(bool isStore);
+    IMistType Close(ITypeParameter written);
+}
+
+public abstract IUnknownViewMethod : IUnknownViewMember
+{
+    string Name { get; }
+    bool IsDefault { get; }
+    IEnumerable<IUnknownViewMethod>? Answers();
+    IEnumerable<ITypeParameter> SignatureWrites();
+}
+
+public abstract IUnknownViewGroup
+{
+    int Count { get; }
+    int LessSpecificCount { get; }
+    IUnknownViewMethod Method(int index);
+    IUnknownViewMethod LessSpecific(int index);
+}
+
+public abstract IUnknownViewTarget
+{
+    LookupResult? Member { get; }
+    bool IsElement { get; }
+    IMistType? ReferencedType { get; }
+    IMistType? ReceiverType { get; }
+    IUnknownViewMember? Reach(IConstructedType owner);
+}
+
+public sealed class UnknownViewSelection
+{
+    public IReadOnlyList<int> Kept { get; }
+    public IReadOnlyList<int> LessSpecific { get; }
+    public HiddenMember? Hidden { get; }
+    public bool IsUnchanged { get; }
+
+    public UnknownViewSelection(IReadOnlyList<int> kept, IReadOnlyList<int> lessSpecific, HiddenMember? hidden, bool isUnchanged)
+    {
+        this.Kept = kept;
+        this.LessSpecific = lessSpecific;
+        this.Hidden = hidden;
+        this.IsUnchanged = isUnchanged;
+    }
+}
+
+/// <summary>
+/// What a receiver closed with <c>unknown</c> may still reach (unknown-type Requirement 10). A member
+/// is hidden when the storage it writes is typed by a parameter the receiver binds to <c>unknown</c>:
+/// the value stored would be the top type, where the runtime object holds the concrete argument it was
+/// built with. A receiver inside the declaring body is open, binds nothing to <c>unknown</c>, and hides nothing.
+/// </summary>
+public sealed class UnknownViewRules
+{
+    private readonly ITypeWalkAdapter walk;
+    private readonly Func<IMistType, IMistType> unwrap;
+
+    public UnknownViewRules(ITypeWalkAdapter walk, Func<IMistType, IMistType> unwrap)
+    {
+        this.walk = walk;
+        this.unwrap = unwrap;
+    }
+
+    public bool IsClosedWithUnknown(IMistType receiver)
+    {
+        return this.View(receiver) is IConstructedType;
+    }
+
+    private IConstructedType? View(IMistType receiver)
+    {
+        if (this.unwrap(receiver) is IConstructedType constructed && this.BearsUnknown(constructed))
+        {
+            return constructed;
+        }
+
+        return void;
+    }
+
+    private bool BearsUnknown(IMistType entity)
+    {
+        return ParameterOccurrenceQuery.BearsUnknown(entity, this.walk);
+    }
+
+    public ITypeParameter? HiddenBy(IEnumerable<ITypeParameter> writes, IUnknownViewMember member)
+    {
+        foreach (var written in writes)
+        {
+            if (this.BearsUnknown(member.Close(written)))
+            {
+                return written;
+            }
+        }
+
+        return void;
+    }
+
+    public UnknownViewSelection Declared(IUnknownViewGroup group)
+    {
+        return this.Select(group, this.Called);
+    }
+
+    public UnknownViewSelection Extensions(IUnknownViewGroup group)
+    {
+        var selection = this.Select(group, this.Writing);
+        if (selection.Kept.Count == 0)
+        {
+            return selection;
+        }
+
+        var rest = new System.Collections.Generic.List<int>();
+        for (var i = 0; i < group.LessSpecificCount; i = i + 1)
+        {
+            if (this.Writing(group.LessSpecific(i)) is void)
+            {
+                rest.Add(i);
+            }
+        }
+
+        return new UnknownViewSelection(selection.Kept, rest, selection.Hidden, false);
+    }
+
+    private UnknownViewSelection Select(IUnknownViewGroup group, Func<IUnknownViewMethod, HiddenMember?> judge)
+    {
+        HiddenMember? hidden = void;
+        var kept = new System.Collections.Generic.List<int>(group.Count);
+        for (var i = 0; i < group.Count; i = i + 1)
+        {
+            if (judge(group.Method(i)) is HiddenMember found)
+            {
+                hidden = hidden ?? found;
+            }
+            else
+            {
+                kept.Add(i);
+            }
+        }
+
+        return new UnknownViewSelection(kept, new System.Collections.Generic.List<int>(), hidden, kept.Count == group.Count);
+    }
+
+    private HiddenMember? Writing(IUnknownViewMethod method)
+    {
+        if (method.Writes(false) is IEnumerable<ITypeParameter> writes)
+        {
+            return this.Written(method, writes);
+        }
+
+        return void;
+    }
+
+    private HiddenMember? Written(IUnknownViewMethod method, IEnumerable<ITypeParameter> writes)
+    {
+        if (this.HiddenBy(writes, method) is ITypeParameter parameter)
+        {
+            return new HiddenMember(method.Name, "called", parameter);
+        }
+
+        return void;
+    }
+
+    private HiddenMember? Called(IUnknownViewMethod method)
+    {
+        if (method.Writes(false) is IEnumerable<ITypeParameter> writes)
+        {
+            if (this.Written(method, writes) is HiddenMember direct)
+            {
+                return direct;
+            }
+
+            if (method.IsDefault)
+            {
+                return this.Answered(method);
+            }
+        }
+
+        return void;
+    }
+
+    private HiddenMember? Answered(IUnknownViewMethod method)
+    {
+        if (method.Answers() is IEnumerable<IUnknownViewMethod> answers)
+        {
+            foreach (var answer in answers)
+            {
+                if (this.Writing(answer) is HiddenMember found)
+                {
+                    return found;
+                }
+            }
+
+            return void;
+        }
+
+        return this.Written(method, method.SignatureWrites());
+    }
+
+    public HiddenMember? Accessed(LookupResult found, bool reads, bool stores, Func<IUnknownViewMember> reach)
+    {
+        if (found is FieldResult stored)
+        {
+            if (stores)
+            {
+                return this.Judge(stored.Declared.Name, reach(), false, true);
+            }
+        }
+        else if (found is PropertyResult property)
+        {
+            return this.Judge(property.Declared.Name, reach(), reads, stores);
+        }
+
+        return void;
+    }
+
+    public HiddenMember? Element(IUnknownViewMember indexer, bool reads, bool stores)
+    {
+        return this.Judge("this[]", indexer, reads, stores);
+    }
+
+    private HiddenMember? Judge(string name, IUnknownViewMember member, bool reads, bool stores)
+    {
+        if (stores && member.Writes(true) is IEnumerable<ITypeParameter> written
+            && this.HiddenBy(written, member) is ITypeParameter assigned)
+        {
+            return new HiddenMember(name, "assigned", assigned);
+        }
+
+        if (reads && member.Writes(false) is IEnumerable<ITypeParameter> reading
+            && this.HiddenBy(reading, member) is ITypeParameter read)
+        {
+            return new HiddenMember(name, "read", read);
+        }
+
+        return void;
+    }
+
+    public HiddenMember? IntrinsicElement(IMistType receiver)
+    {
+        if (this.unwrap(receiver) is IConstructedType constructed)
+        {
+            foreach (var declared in this.walk.Parameters(constructed.Definition))
+            {
+                if (declared is ITypeParameter parameter
+                    && !this.walk.IsDependentArgument(constructed, parameter.Ordinal)
+                    && parameter.Ordinal < constructed.TypeArguments.Count
+                    && this.BearsUnknown(constructed.TypeArguments[parameter.Ordinal]))
+                {
+                    return new HiddenMember("this[]", "assigned", parameter);
+                }
+            }
+        }
+
+        return void;
+    }
+
+    public HiddenAssignment? Assigned(IUnknownViewTarget target)
+    {
+        if (!target.IsElement && !(target.Member is FieldResult) && !(target.Member is PropertyResult))
+        {
+            return void;
+        }
+
+        if ((target.ReferencedType ?? target.ReceiverType) is IMistType written
+            && this.View(written) is IConstructedType owner
+            && target.Reach(owner) is IUnknownViewMember member
+            && this.Stored(target.Member, member) is HiddenMember hidden)
+        {
+            return new HiddenAssignment(hidden, owner);
+        }
+
+        return void;
+    }
+
+    private HiddenMember? Stored(LookupResult? found, IUnknownViewMember member)
+    {
+        if (found is LookupResult storage)
+        {
+            return this.Accessed(storage, false, true, () => member);
+        }
+
+        return this.Element(member, false, true);
+    }
+}

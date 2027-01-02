@@ -41,10 +41,36 @@ callers. No consumer, interner, comparison, analyzer, emitter or shared fixture 
 
 ## Verification and costs
 
-Dedicated direct Tier 1 tests cover accepted/refused forms, identity fast paths, ordered removal,
-short-circuit facts and malformed input. Tier 2 tests exercise normalization through the unchanged
-interner. A focused assembly probe in the dedicated tests checks the build-selected helper assembly.
+`OptionalUnionDecisionTests` (Tier 1) covers accepted/refused forms, identity fast paths, ordered
+removal, short-circuit facts and malformed input. `OptionalLiftingTests` (Tier 2) exercises normalization
+through the unchanged interner. The former also checks the build-selected helper assembly.
 Existing conditional receiver/call, operator and multi-constituent tests exercise real consumers.
 Both builds run the same focused tests and full suite in separate checkouts with external fresh
-Storm and ProgramModel output directories. Measurements and actual results are recorded below
-once executed; this mapping does not claim a passing run.
+Storm and ProgramModel output directories. The allocation measurements below compare the original path with both selected implementations.
+
+
+### Measured allocation
+
+Measured on Apple arm64, .NET 10.0.13 / SDK 10.0.113, using Debug compiler assemblies. An external
+scratch harness binds compiled expression delegates to the existing internal APIs, warms each
+case 20,000 times, then measures 100,000 calls with `GC.GetAllocatedBytesForCurrentThread`.
+Reflection and delegate construction happen before measurement. Figures are rounded bytes per
+call; Boolean results include the harness's 24-byte boxing cost. Union inputs are array-backed;
+the interner is warm. These are bounded comparison probes, not cold compilation measurements.
+
+| Operation | Original at `4c51e1986` | Seed at `b349842d9` | Mist-backed at `b349842d9` |
+|---|---:|---:|---:|
+| Contains Void in a wider union | 56 | 56 | 56 |
+| Conditional access on an external declaration | 24 | 24 | 72 |
+| Conditional access on an optional | 56 | 56 | 56 |
+| Inner extraction | 32 | 64 | 64 |
+| Lift an existing optional | 32 | 32 | 80 |
+| Lift a present type | 136 | 144 | 192 |
+| Remove Void from a bare present type | 0 | 0 | 0 |
+| Remove Void from a wider union | 224 | 224 | 224 |
+
+The extra inner-extraction enumeration costs 32 bytes on these inputs. The bounded pair list
+costs eight bytes more than the original collection expression. Mist emits enum comparison as
+`object.Equals`, boxing both operands: the additional 48 bytes appear only on paths that compare
+a receiver form. No emitter or comparison changes belong to this slice. All identity fast paths
+retain the original entity despite those allocation differences.

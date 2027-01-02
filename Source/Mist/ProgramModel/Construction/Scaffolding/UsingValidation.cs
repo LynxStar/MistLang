@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 
 namespace Mist.ProgramModel.Construction.Scaffolding;
@@ -14,51 +15,37 @@ namespace Mist.ProgramModel.Construction.Scaffolding;
 /// before any name is resolved, so that no file binds through a using its output will not carry.
 /// </para>
 /// </summary>
-internal static class UsingValidation
+internal sealed class UsingValidation(BuilderContext context) : INamespaceImportSink
 {
     public static void Run(BuilderContext context)
     {
-        var programModel = context.ProgramModel;
-
-        foreach(var pending in context.PendingUsings)
-        {
-            if(!programModel.IsKnownNamespace(pending.NamespaceName))
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UndefinedNamespace, pending.Directive, null, new NameValue(pending.NamespaceName));
-            }
-        }
-
-        foreach(var assembly in programModel.Assemblies)
-        {
-            WithdrawUndefinedGlobalUsings(assembly, context);
-        }
+        NamespaceImports.Run(context.PendingUsings, context.ProgramModel.Assemblies, new UsingValidation(context));
     }
 
-    private static void WithdrawUndefinedGlobalUsings(MistAssembly assembly, BuilderContext context)
+    public bool IsKnown(string name)
     {
-        var undefined = assembly.GlobalUsings
-            .Where(name => !context.ProgramModel.IsKnownNamespace(name))
-            .Distinct(StringComparer.Ordinal)
-            .ToImmutableArray();
+        return context.ProgramModel.IsKnownNamespace(name);
+    }
 
-        if(undefined.IsEmpty)
-        {
-            return;
-        }
+    public void Reject(PendingUsing entry)
+    {
+        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UndefinedNamespace, entry.Directive, null, new NameValue(entry.NamespaceName));
+    }
 
-        var scope = context.ScopeFor(assembly);
+    public void Withdraw(IAssembly assembly, string name)
+    {
+        var scope = context.ScopeFor((MistAssembly)assembly);
+        var location = assembly.ProjectPath is { } path ? (Location)new ProjectLocation(path, null)
+            : new ExternalLocation(assembly.Name, "global using");
+        context.Diagnostics.ReportTyped(
+            ProgramModelDiagnostics.GlobalUsingUndefinedNamespace, location,
+            new NameValue(name), new NameValue(assembly.Name));
 
-        foreach(var name in undefined)
-        {
-            var location = assembly.ProjectPath is { } path ? (Location)new ProjectLocation(path, null)
-                : new ExternalLocation(assembly.Name, "global using");
-            context.Diagnostics.ReportTyped(
-                ProgramModelDiagnostics.GlobalUsingUndefinedNamespace, location,
-                new NameValue(name), new NameValue(assembly.Name));
+        scope.WithdrawImport(name);
+    }
 
-            scope.WithdrawImport(name);
-        }
-
-        assembly.GlobalUsings = [.. assembly.GlobalUsings.Where(name => !undefined.Contains(name))];
+    public void Replace(IAssembly assembly, ImmutableArray<string> names)
+    {
+        ((MistAssembly)assembly).GlobalUsings = names;
     }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.StorageWrites;
@@ -16,8 +17,7 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
 {
     public List<PackedRegion> PackedRegions { get; } = [];
 
-    private MemberSupply? supply;
-    private MemberParts owed;
+    private PendingMembers? pending;
 
     protected MemberType(
         string name,
@@ -130,17 +130,19 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
         }
     } = [];
 
-    internal bool OwesDeclarations => (owed & MemberParts.Declarations) != 0;
+    internal bool OwesDeclarations => Owes(MemberParts.Declarations);
 
     internal void Owe(MemberSupply source, MemberParts parts)
     {
-        supply = source;
+        pending ??= new PendingMembers(this);
+        pending.Source = source;
         Owe(parts);
     }
 
     internal void Owe(MemberParts parts)
     {
-        owed |= parts;
+        pending ??= new PendingMembers(this);
+        pending.Pending = MemberSettlement.Add(pending.Pending, (int)parts);
     }
 
     /// <summary>
@@ -149,12 +151,16 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
     /// </summary>
     internal void Settle(MemberParts parts)
     {
-        while((owed & parts) is var due and not MemberParts.None)
+        if(Owes(parts))
         {
-            var next = (MemberParts)((int)due & -(int)due);
-            owed &= ~next;
-            supply!.Supply(this, next);
+            MemberSettlement.Settle(pending, (int)parts);
         }
+    }
+
+    [MemberNotNullWhen(true, nameof(pending))]
+    private bool Owes(MemberParts parts)
+    {
+        return pending is not null && MemberSettlement.Owes(pending.Pending, (int)parts);
     }
 
     /// <summary>
@@ -162,16 +168,47 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
     /// separate lists because type kinds admit different subsets of them; this walk restores the single
     /// view the grammar's <c>Delegate</c> trait describes. Includes bodiless delegates.
     /// </summary>
-    internal virtual IEnumerable<Method> EnumerateDelegates()
+    internal IEnumerable<Method> EnumerateDelegates()
     {
-        foreach(var method in MethodsList)
+        for(var group = DelegateTraversal.First(); group != DelegateGroup.None; group = DelegateTraversal.After(group, this))
         {
-            yield return method;
-        }
+            switch(group)
+            {
+                case DelegateGroup.Methods:
+                    foreach(var method in MethodsList)
+                    {
+                        yield return method;
+                    }
 
-        foreach(var op in OperatorsList)
-        {
-            yield return op;
+                    break;
+
+                case DelegateGroup.Operators:
+                    foreach(var op in OperatorsList)
+                    {
+                        yield return op;
+                    }
+
+                    break;
+
+                case DelegateGroup.Constructors:
+                    foreach(var constructor in ((ConcreteType)this).ConstructorsList)
+                    {
+                        yield return constructor;
+                    }
+
+                    break;
+
+                case DelegateGroup.CastOperators:
+                    foreach(var castOperator in CastOperatorsList)
+                    {
+                        yield return castOperator;
+                    }
+
+                    break;
+
+                default:
+                    throw new InvalidOperationException($"ICE: no delegates are kept as '{group}'.");
+            }
         }
     }
 
@@ -194,4 +231,17 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
     bool IMethodHost.IsAbstract => this is AbstractType;
 
     bool IMethodHost.IsIntrinsic => this is ConcreteType concrete && concrete.IsIntrinsic;
+
+    // Held by the type rather than implemented on it, so a reader of the finished model cannot cast its way to this state.
+    private sealed class PendingMembers(MemberType owner) : IPendingMembers
+    {
+        public MemberSupply? Source { get; set; }
+
+        public int Pending { get; set; }
+
+        public void Supply(int part)
+        {
+            Source!.Supply(owner, (MemberParts)part);
+        }
+    }
 }

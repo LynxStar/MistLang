@@ -6,7 +6,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -24,109 +23,137 @@ internal static partial class PatternBinder
         BindingContext ctx,
         BuilderContext context, bool scrutineeFailed)
     {
-        var matched = OptionalLifting.NonVoidPortion(scrutineeType, context.ProgramModel.TypeInterner);
-        TypeTestPattern? typeTest = null;
+        var subpatterns = Subpatterns(node.Subpatterns);
+        var steps = new PropertySteps(node, subpatterns, scrutineeType, bindingsPermitted, ctx, context);
+        var receiver = PropertyReceiver.Of(scrutineeType, scrutineeFailed, ErrorType.Instance, steps);
 
-        if(node.TypeName is { } typeName)
+        if(PropertySubpatterns.Bind(receiver, subpatterns.Count, ErrorType.Instance, steps, TypeReading.Instance) is not { } bound)
         {
-            var resolution = context.Resolver.ResolveNamedTypeWithFailure(QualifiedNameHelper.Build(typeName), ctx.Scope, typeName);
-            var tested = PackPosition.AsSingleType(
-                resolution.Type, ctx.Scope, typeName, context.Diagnostics, () => scrutineeFailed = true);
-            scrutineeFailed |= resolution.IsFailed;
-
-            if(tested is TypeAlias alias)
-            {
-                tested = context.Resolver.ExpandAlias(alias, typeArgs: null);
-                scrutineeFailed |= alias.IsFailed;
-            }
-
-            tested = CloneConversionBody.Tested(tested, scrutineeType, ctx.Scope);
-            tested = OptionalLifting.NonVoidPortion(tested, context.ProgramModel.TypeInterner);
-            typeTest = BindTypeTest(node, tested, binding: null, scrutineeType, ctx, context, scrutineeFailed);
-            matched = typeTest.NarrowedType;
-
-            scrutineeFailed |= typeTest.IsFailed;
+            return null;
         }
 
-        var subpatterns = new List<PropertySubpattern>();
-        var narrowed = matched;
-        var reported = false;
-
-        foreach(var subpattern in Subpatterns(node.Subpatterns))
-        {
-            var memberName = subpattern.Name.Lexeme;
-            var lookup = MemberResolution.ResolveStorage(matched, memberName, subpattern, ctx.Scope, context);
-            var (resolved, found) = lookup;
-            found = found is TypeResult slot
-                ? InstanceSlotRead.ThroughReceiver(slot, MemberResolution.Answering(matched) as ConstructedType, context.ProgramModel.TypeInterner)
-                : found;
-            var memberFailed = lookup.Reported;
-
-            var memberType = resolved ?? DependentValue(found, alias => context.Resolver.ExpandAlias(alias, typeArgs: null)) ?? (matched is UnknownType ? UnknownType.Instance : matched is ErrorType ? ErrorType.Instance : null);
-
-            if(memberType is null)
-            {
-                if(!MemberResolution.AnswersMembers(matched))
-                {
-                    return null;
-                }
-
-                memberFailed |= ReportSubpatternNotStorage(found, matched, memberName, subpattern, context);
-                reported |= memberFailed;
-                narrowed = ErrorType.Instance;
-                memberType = ErrorType.Instance;
-            }
-
-            if(Bind(subpattern.Pattern, memberType, bindingsPermitted, ctx, context, scrutineeFailed || memberFailed) is not { } bound)
-            {
-                return null;
-            }
-
-            subpatterns.Add(new PropertySubpattern(subpattern, MemberResolution.StorageName(found, memberName), bound, memberType, found) { IsMemberFailed = memberFailed });
-        }
-
-        var binding = node.Name is { } name
-            ? Declare(node, name, matched, bindingsPermitted, ctx, context, scrutineeFailed)
-            : null
-            ;
-
-        return new PropertyPattern(node, narrowed, subpatterns, binding, typeTest) { IsFailed = scrutineeFailed || reported || typeTest?.IsFailed is true || subpatterns.Any(subpattern => subpattern.Pattern.IsFailed) };
-    }
-
-    internal static IMistType? DependentValue(LookupResult found, Func<TypeAlias, IMistType> expand)
-    {
-        return found switch
-        {
-            TypeResult { Type: TypeParameter { IsDependent: true, IsPack: false, Domain: TypeAlias alias } } => expand(alias),
-            TypeResult { Type: TypeParameter { IsDependent: true, IsPack: false, Domain: { } domain } } => domain,
-            _ => null,
-        };
-    }
-
-    private static bool ReportSubpatternNotStorage(
-        LookupResult found,
-        IMistType matched,
-        string memberName,
-        SyntaxNode node,
-        BuilderContext context)
-    {
-        if(MemberResolution.IsStaticStorage(found))
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternSubpatternNotInstance, node, null, DiagnosticSnapshot.Type(matched), new NameValue(memberName));
-            return true;
-        }
-
-        if(found is MethodGroupResult or TypeResult or EnumMemberResult)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternSubpatternNotStorage, node, null, DiagnosticSnapshot.Type(matched), new NameValue(memberName));
-            return true;
-        }
-
-        return false;
+        return new PropertyPattern(node, bound.NarrowedType, steps.Bound, steps.Binding, steps.TypeTest) { IsFailed = bound.IsFailed };
     }
 
     private static IReadOnlyList<PropertySubpatternNode> Subpatterns(PropertySubpatternListNode? list)
     {
         return list is null ? [] : GrammarRepetition.LeadAndRepeated(list.PropertySubpattern, list.PropertySubpatterns);
+    }
+
+    private sealed class PropertySteps(
+        PropertyPatternPrimaryPatternNode node,
+        IReadOnlyList<PropertySubpatternNode> subpatterns,
+        IMistType scrutineeType,
+        bool bindingsPermitted,
+        BindingContext ctx,
+        BuilderContext context) : IPropertyReceiverSteps, IPropertySubpatternSteps
+    {
+        public List<PropertySubpattern> Bound { get; } = [];
+
+        public LocalVariable? Binding { get; private set; }
+
+        public TypeTestPattern? TypeTest { get; private set; }
+
+        public IMistType Present(IMistType subject)
+        {
+            return OptionalLifting.NonVoidPortion(subject, context.ProgramModel.TypeInterner);
+        }
+
+        public TypeResolution? NamedType()
+        {
+            return node.TypeName is { } name
+                ? context.Resolver.ResolveNamedTypeWithFailure(QualifiedNameHelper.Build(name), ctx.Scope, name)
+                : null
+                ;
+        }
+
+        public IMistType? SingleType(IMistType named)
+        {
+            var refused = false;
+            var single = PackPosition.AsSingleType(named, ctx.Scope, node.TypeName!, context.Diagnostics, () => refused = true);
+            return refused ? null : single;
+        }
+
+        public IMistType Expand(ITypeAlias alias)
+        {
+            return context.Resolver.ExpandAlias((TypeAlias)alias, typeArgs: null);
+        }
+
+        public bool IsFailed(ITypeAlias alias)
+        {
+            return ((TypeAlias)alias).IsFailed;
+        }
+
+        public IMistType Tested(IMistType named)
+        {
+            return CloneConversionBody.Tested(named, scrutineeType, ctx.Scope);
+        }
+
+        public TypeResolution Test(IMistType tested, bool isFailed)
+        {
+            TypeTest = BindTypeTest(node, tested, binding: null, scrutineeType, ctx, context, isFailed);
+            return new TypeResolution(TypeTest.NarrowedType, TypeTest.IsFailed);
+        }
+
+        public SubpatternStorage Storage(int index, IMistType receiver)
+        {
+            var subpattern = subpatterns[index];
+            var lookup = MemberResolution.ResolveStorage(receiver, subpattern.Name.Lexeme, subpattern, ctx.Scope, context);
+            return new SubpatternStorage(lookup.Type, lookup.Found, lookup.Reported);
+        }
+
+        public TypeResult ThroughReceiver(TypeResult slot, IMistType receiver)
+        {
+            return InstanceSlotRead.ThroughReceiver(slot, MemberResolution.Answering(receiver) as ConstructedType, context.ProgramModel.TypeInterner);
+        }
+
+        public bool AnswersMembers(IMistType receiver)
+        {
+            return MemberResolution.AnswersMembers(receiver);
+        }
+
+        public bool IsMethodGroup(LookupResult found)
+        {
+            return found is MethodGroupResult;
+        }
+
+        public bool IsEnumMember(LookupResult found)
+        {
+            return found is EnumMemberResult;
+        }
+
+        public void Refuse(int index, IMistType receiver, SubpatternRefusal refusal)
+        {
+            var subpattern = subpatterns[index];
+            var descriptor = refusal == SubpatternRefusal.Static
+                ? ProgramModelDiagnostics.PatternSubpatternNotInstance
+                : ProgramModelDiagnostics.PatternSubpatternNotStorage
+                ;
+            context.Diagnostics.ReportAtNodeTyped(
+                descriptor, subpattern, null, DiagnosticSnapshot.Type(receiver), new NameValue(subpattern.Name.Lexeme));
+        }
+
+        public bool? BindMember(int index, LookupResult found, IMistType stored, bool isMemberFailed, bool isFailed)
+        {
+            var subpattern = subpatterns[index];
+            if(Bind(subpattern.Pattern, stored, bindingsPermitted, ctx, context, isFailed) is not { } pattern)
+            {
+                return null;
+            }
+
+            Bound.Add(new PropertySubpattern(subpattern, MemberResolution.StorageName(found, subpattern.Name.Lexeme), pattern, stored, found)
+            {
+                IsMemberFailed = isMemberFailed,
+            });
+            return pattern.IsFailed;
+        }
+
+        public void Declare(IMistType receiver, bool isFailed)
+        {
+            if(node.Name is { } name)
+            {
+                Binding = PatternBinder.Declare(node, name, receiver, bindingsPermitted, ctx, context, isFailed);
+            }
+        }
     }
 }

@@ -1,0 +1,41 @@
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model.Types;
+
+public enum DelegateGroup
+{
+    None,
+    Methods,
+    Operators,
+    Constructors,
+    CastOperators
+}
+
+public static class DelegateTraversal
+{
+    public static DelegateGroup First()
+    {
+        return DelegateGroup.Methods;
+    }
+
+    public static DelegateGroup After(DelegateGroup group, IMemberType owner)
+    {
+        var position = (int)group;
+        if (position == (int)DelegateGroup.Methods)
+        {
+            return DelegateGroup.Operators;
+        }
+
+        if (position == (int)DelegateGroup.Operators && owner is IConcreteType)
+        {
+            return DelegateGroup.Constructors;
+        }
+
+        if (position == (int)DelegateGroup.Constructors)
+        {
+            return DelegateGroup.CastOperators;
+        }
+
+        return DelegateGroup.None;
+    }
+}

@@ -1,0 +1,42 @@
+using System.Collections.Immutable;
+
+namespace Mist.Common.Diagnostics;
+
+public class TemplateSegment
+{
+    protected TemplateSegment()
+    {
+    }
+}
+
+public sealed class TemplateLiteral : TemplateSegment
+{
+    public string Text { get; }
+
+    public TemplateLiteral(string text) : base()
+    {
+        this.Text = text;
+    }
+}
+
+public sealed class TemplatePlaceholder : TemplateSegment
+{
+    public string Name { get; }
+
+    public TemplatePlaceholder(string name) : base()
+    {
+        this.Name = name;
+    }
+}
+
+public sealed class TemplateConditional : TemplateSegment
+{
+    public string Name { get; }
+    public ImmutableArray<TemplateSegment> Body { get; }
+
+    public TemplateConditional(string name, ImmutableArray<TemplateSegment> body) : base()
+    {
+        this.Name = name;
+        this.Body = body;
+    }
+}

@@ -11,7 +11,7 @@ public abstract IMemberClosing
     IMistType ArgumentOf(ITypeParameter slot);
 }
 
-public abstract IClosingFacts : ISlotFacts
+public abstract IClosingFacts : IValueSlots
 {
     IMistType Unwrapped(IMistType subject);
     bool IsSpan(IMistType definition);

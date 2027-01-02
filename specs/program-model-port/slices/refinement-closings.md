@@ -30,7 +30,7 @@ The slice asks for what it cannot read:
 
 | Contract | Asks |
 |---|---|
-| `ISlotFacts` | Whether a slot is dependent, a pack or a method's own. Predicates, since comparing a CLR enum in Mist boxes (MIST-4901) |
+| `IValueSlots` | Whether a slot is dependent, a pack or a method's own. Predicates, since comparing a CLR enum in Mist boxes (MIST-4901) |
 | `IRefinementProofs` | The refinement a type names, the type under it, forwarding, implication, a readonly stampable domain, known values |
 | `IAdmittedValues` | Whether one set of values is inside another |
 | `IRefinementArgumentSteps` | Completing a domain and interning the argument |

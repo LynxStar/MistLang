@@ -35,7 +35,7 @@ public sealed class RefinementClosingDecisionTests
 
         foreach(var type in new[]
         {
-            typeof(RefinementDomains), typeof(ClosingValues), typeof(ValueGap), typeof(UnfilledSlot), typeof(ClosingRefusal), typeof(ISlotFacts),
+            typeof(RefinementDomains), typeof(ClosingValues), typeof(ValueGap), typeof(UnfilledSlot), typeof(ClosingRefusal), typeof(IValueSlots),
             typeof(IAdmittedValues), typeof(IRefinementProofs), typeof(IRefinementArgumentSteps), typeof(IClosingFacts), typeof(IMemberClosing),
         })
         {

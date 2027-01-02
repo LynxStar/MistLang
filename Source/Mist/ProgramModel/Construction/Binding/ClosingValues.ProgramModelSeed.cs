@@ -10,7 +10,7 @@ internal interface IMemberClosing
     IMistType ArgumentOf(ITypeParameter slot);
 }
 
-internal interface IClosingFacts : ISlotFacts
+internal interface IClosingFacts : IValueSlots
 {
     IMistType Unwrapped(IMistType subject);
     bool IsSpan(IMistType definition);

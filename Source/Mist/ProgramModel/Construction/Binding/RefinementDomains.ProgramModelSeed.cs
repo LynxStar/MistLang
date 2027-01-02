@@ -2,7 +2,7 @@ using Mist.ProgramModel.Contracts.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-internal interface ISlotFacts
+internal interface IValueSlots
 {
     bool IsDependent(ITypeParameter slot);
     bool IsPack(ITypeParameter slot);
@@ -14,7 +14,7 @@ internal interface IAdmittedValues
     bool IsSubsetOf(IAdmittedValues other);
 }
 
-internal interface IRefinementProofs : ISlotFacts
+internal interface IRefinementProofs : IValueSlots
 {
     IRefinedType? RefinementOf(IMistType subject);
     IMistType Underlying(IMistType subject);
@@ -90,7 +90,7 @@ internal static class RefinementDomains
         return true;
     }
 
-    internal static bool HoldsOneValue(ITypeParameter slot, ISlotFacts facts)
+    internal static bool HoldsOneValue(ITypeParameter slot, IValueSlots facts)
     {
         return facts.IsDependent(slot) && !facts.IsPack(slot);
     }

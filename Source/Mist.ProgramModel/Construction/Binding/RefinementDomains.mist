@@ -3,7 +3,7 @@ using System;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-public abstract ISlotFacts
+public abstract IValueSlots
 {
     bool IsDependent(ITypeParameter slot);
     bool IsPack(ITypeParameter slot);
@@ -15,7 +15,7 @@ public abstract IAdmittedValues
     bool IsSubsetOf(IAdmittedValues other);
 }
 
-public abstract IRefinementProofs : ISlotFacts
+public abstract IRefinementProofs : IValueSlots
 {
     IRefinedType? RefinementOf(IMistType subject);
     IMistType Underlying(IMistType subject);
@@ -91,7 +91,7 @@ public static class RefinementDomains
         return true;
     }
 
-    internal static bool HoldsOneValue(ITypeParameter slot, ISlotFacts facts)
+    internal static bool HoldsOneValue(ITypeParameter slot, IValueSlots facts)
     {
         return facts.IsDependent(slot) && !facts.IsPack(slot);
     }

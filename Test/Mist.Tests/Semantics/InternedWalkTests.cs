@@ -1,4 +1,6 @@
+using System.Reflection;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Semantics;
 
@@ -62,5 +64,19 @@ public sealed class InternedWalkTests
         Assert.True(walk.MoveNext());
         Assert.Equal(4, walk.Current);
         Assert.False(walk.MoveNext());
+    }
+
+    [Theory]
+    [InlineData(typeof(InternedWalk))]
+    [InlineData(typeof(CaptureVisibility))]
+    [InlineData(typeof(TrialCaptures))]
+    [InlineData(typeof(UnionCanonicalization))]
+    public void EachDecisionComesFromTheSelectedAssemblyAlone(Type helper)
+    {
+        var expected = typeof(InternedWalkTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "ProgramModelTarget").Value;
+
+        Assert.Equal(expected, helper.Assembly.GetName().Name);
+        Assert.Same(helper, typeof(TypeInterner).Assembly.GetType(helper.FullName!) ?? helper);
     }
 }

@@ -1,0 +1,326 @@
+using System.Collections.Generic;
+using System.Text;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public sealed class ConstructorWitness
+{
+    public IMistType TypeArgument { get; }
+    public IReadOnlyList<IMistType> Signature { get; }
+    public IReadOnlyList<IMistType> Closed { get; }
+    public IReadOnlyList<IMistType> Bounds { get; }
+    public SyntaxNode Node { get; }
+    public IReadOnlyList<ITypeParameter> Parameters { get; }
+
+    public ConstructorWitness(
+        IMistType typeArgument, IReadOnlyList<IMistType> signature, IReadOnlyList<IMistType> closed, IReadOnlyList<IMistType> bounds,
+        SyntaxNode node, IReadOnlyList<ITypeParameter> parameters)
+    {
+        this.TypeArgument = typeArgument;
+        this.Signature = signature;
+        this.Closed = closed;
+        this.Bounds = bounds;
+        this.Node = node;
+        this.Parameters = parameters;
+    }
+
+    public string SignatureKey()
+    {
+        var text = new StringBuilder();
+        Append(text, this.Signature);
+        _ = text.Append("|");
+        Append(text, this.Closed);
+        return text.ToString() ?? "";
+    }
+
+    private static void Append(StringBuilder text, IReadOnlyList<IMistType> types)
+    {
+        for (var i = 0; i < types.Count; i = i + 1)
+        {
+            if (i > 0)
+            {
+                _ = text.Append(",");
+            }
+
+            _ = text.Append(types[i].FullyQualifiedName);
+        }
+    }
+}
+
+public sealed class ApplicationWitnesses
+{
+    private readonly IReadOnlyList<ITypeParameter> parameters;
+    private readonly IReadOnlyList<IMistType> arguments;
+    private readonly IClosingSubstitution closing;
+    private readonly SyntaxNode node;
+    private readonly ISlotFilling? filling;
+    private readonly IApplicationReading reading;
+    private IReadOnlyList<IReadOnlyList<IMistType>>? signatures;
+    private int position;
+    private int signature;
+
+    public ApplicationWitnesses(
+        IReadOnlyList<ITypeParameter> parameters, IReadOnlyList<IMistType> arguments, IClosingSubstitution closing, SyntaxNode node,
+        ISlotFilling? filling, IApplicationReading reading)
+    {
+        this.parameters = parameters;
+        this.arguments = arguments;
+        this.closing = closing;
+        this.node = node;
+        this.filling = filling;
+        this.reading = reading;
+        this.position = -1;
+    }
+
+    public ConstructorWitness? Next()
+    {
+        while (true)
+        {
+            if (this.signatures is IReadOnlyList<IReadOnlyList<IMistType>> available && this.signature < available.Count)
+            {
+                var written = available[this.signature];
+                this.signature = this.signature + 1;
+                return this.Witness(written);
+            }
+
+            this.signatures = void;
+            this.position = this.position + 1;
+            if (this.position >= this.parameters.Count || this.position >= this.arguments.Count)
+            {
+                this.position = this.parameters.Count;
+                return void;
+            }
+
+            var argument = this.arguments[this.position];
+            if (argument is not ITypeParameter && !this.reading.IsError(argument))
+            {
+                this.signatures = Parameterized(this.parameters[this.position]);
+                this.signature = 0;
+            }
+        }
+    }
+
+    public static IReadOnlyList<IReadOnlyList<IMistType>> Parameterized(ITypeParameter parameter)
+    {
+        var signatures = new List<IReadOnlyList<IMistType>>();
+        foreach (var constraint in parameter.Constraints)
+        {
+            if (constraint is IConstructorConstraint constructor && constructor.ParameterTypes.Count > 0)
+            {
+                signatures.Add(constructor.ParameterTypes);
+            }
+        }
+
+        return signatures;
+    }
+
+    private ConstructorWitness Witness(IReadOnlyList<IMistType> written)
+    {
+        var closed = new List<IMistType>();
+        foreach (var part in written)
+        {
+            closed.Add(this.Close(part));
+        }
+
+        var bounds = new List<IMistType>();
+        foreach (var part in written)
+        {
+            bounds.Add(this.reading.Apply(this.closing, SlotResolution.Bound(part, this.reading.Slots) ?? part));
+        }
+
+        var parameters = new List<ITypeParameter>();
+        parameters.Add(this.parameters[this.position]);
+        return new ConstructorWitness(this.arguments[this.position], written, closed, bounds, this.node, parameters);
+    }
+
+    private IMistType Close(IMistType part)
+    {
+        var closed = this.reading.Apply(this.closing, part);
+        if (this.filling is ISlotFilling slots && SlotResolution.IsApplied(part))
+        {
+            return this.reading.Applied(closed, slots.Closing, slots.Conformer);
+        }
+
+        return closed;
+    }
+}
+
+public sealed class WitnessWalk
+{
+    private readonly SyntaxNode node;
+    private readonly IApplicationReading reading;
+    private readonly Stack<IMistType> pending;
+    private ApplicationWitnesses? current;
+
+    public WitnessWalk(IMistType subject, SyntaxNode node, IApplicationReading reading)
+    {
+        this.node = node;
+        this.reading = reading;
+        this.pending = new Stack<IMistType>();
+        this.pending.Push(subject);
+    }
+
+    public ConstructorWitness? Next()
+    {
+        while (true)
+        {
+            if (this.current is ApplicationWitnesses open)
+            {
+                if (open.Next() is ConstructorWitness witness)
+                {
+                    return witness;
+                }
+
+                this.current = void;
+            }
+
+            if (this.pending.Count == 0)
+            {
+                return void;
+            }
+
+            this.Visit(this.pending.Pop());
+        }
+    }
+
+    private void Visit(IMistType subject)
+    {
+        if (subject is IConstructedType constructed)
+        {
+            if (this.reading.ParametersOf(constructed.Definition) is IReadOnlyList<ITypeParameter> parameters)
+            {
+                if (constructed.Enclosing is IConstructedType enclosing)
+                {
+                    this.pending.Push(enclosing);
+                }
+
+                this.Await(constructed.TypeArguments);
+                this.current = new ApplicationWitnesses(
+                    parameters, constructed.TypeArguments, this.reading.ForReceiver(constructed), this.node, void, this.reading);
+            }
+        }
+        else if (subject is ITupleType tuple)
+        {
+            this.Await(tuple.ElementTypes);
+        }
+        else if (subject is IUnionType union)
+        {
+            this.Await(union.Constituents);
+        }
+        else if (subject is IFunctionType function)
+        {
+            this.pending.Push(function.ReturnType);
+            this.Await(function.ParameterTypes);
+        }
+        else if (subject is IRefinedType refined)
+        {
+            this.pending.Push(refined.BaseType);
+        }
+    }
+
+    private void Await(IReadOnlyList<IMistType> parts)
+    {
+        for (var i = parts.Count - 1; i >= 0; i = i - 1)
+        {
+            this.pending.Push(parts[i]);
+        }
+    }
+}
+
+internal sealed class WitnessGroup
+{
+    private readonly ConstructorWitness first;
+    private readonly List<ITypeParameter> parameters;
+
+    public string SignatureKey { get; }
+    public ConstructorWitness First => this.first;
+    public IReadOnlyList<ITypeParameter> Parameters => this.parameters;
+
+    public WitnessGroup(ConstructorWitness first, string signatureKey)
+    {
+        this.first = first;
+        this.SignatureKey = signatureKey;
+        this.parameters = new List<ITypeParameter>();
+    }
+
+    public void Join(IReadOnlyList<ITypeParameter> joined)
+    {
+        this.parameters.AddRange(joined);
+    }
+
+    public void Merge(IReadOnlyList<ITypeParameter> merged)
+    {
+        foreach (var parameter in merged)
+        {
+            if (!this.parameters.Contains(parameter))
+            {
+                this.parameters.Add(parameter);
+            }
+        }
+    }
+
+    public ConstructorWitness Witness()
+    {
+        return new ConstructorWitness(
+            this.first.TypeArgument, this.first.Signature, this.first.Closed, this.first.Bounds, this.first.Node, this.parameters);
+    }
+}
+
+public sealed class WitnessTable
+{
+    private readonly Dictionary<(IMistType, string), WitnessGroup> byKey;
+    private readonly List<WitnessGroup> groups;
+
+    public WitnessTable()
+    {
+        this.byKey = new Dictionary<(IMistType, string), WitnessGroup>();
+        this.groups = new List<WitnessGroup>();
+    }
+
+    public void Record(ConstructorWitness witness)
+    {
+        this.GroupOf(witness, witness.SignatureKey()).Merge(witness.Parameters);
+    }
+
+    public void Join(ConstructorWitness witness)
+    {
+        this.GroupOf(witness, witness.SignatureKey()).Join(witness.Parameters);
+    }
+
+    public void Absorb(WitnessTable attempted)
+    {
+        foreach (var group in attempted.groups)
+        {
+            this.GroupOf(group.First, group.SignatureKey).Merge(group.Parameters);
+        }
+    }
+
+    public IReadOnlyList<ConstructorWitness> Witnesses()
+    {
+        var witnesses = new List<ConstructorWitness>();
+        foreach (var group in this.groups)
+        {
+            witnesses.Add(group.Witness());
+        }
+
+        return witnesses;
+    }
+
+    private WitnessGroup GroupOf(ConstructorWitness witness, string signatureKey)
+    {
+        var key = (witness.TypeArgument, signatureKey);
+        if (this.byKey.ContainsKey(key))
+        {
+            return this.byKey[key];
+        }
+
+        var group = new WitnessGroup(witness, signatureKey);
+        this.byKey.Add(key, group);
+        this.groups.Add(group);
+        return group;
+    }
+}

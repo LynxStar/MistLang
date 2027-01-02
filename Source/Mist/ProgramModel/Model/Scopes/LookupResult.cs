@@ -1,4 +1,6 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -74,11 +76,15 @@ internal sealed class StaticReceiverResult() : LookupResult(null, false);
 /// invocation of the carrier's generated getter, so the site is reclassified rather than emitted as
 /// written, and the block comes along because only it knows the carrier's name.
 /// </summary>
-internal sealed class ExtensionPropertyResult(Property property, ExtensionBlock block, TypeSubstitution? blockClosing = null) : LookupResult(null, false)
+internal sealed class ExtensionPropertyResult(Property property, ExtensionBlock block, TypeSubstitution? blockClosing = null) : LookupResult(null, false), IBlockStorage
 {
     public Property Property { get; } = property;
 
     public ExtensionBlock Block { get; } = block;
 
     public TypeSubstitution? BlockClosing { get; } = blockClosing;
+
+    IProperty IBlockStorage.StoredProperty => Property;
+
+    IClosingSubstitution? IBlockStorage.StorageClosing => BlockClosing;
 }

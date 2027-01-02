@@ -22,27 +22,18 @@ internal static partial class PatternBinder
         BindingContext ctx,
         BuilderContext context, bool scrutineeFailed)
     {
-        var elementTypes = new List<IMistType>(elementNodes.Count);
-        var elements = new List<Pattern>(elementNodes.Count);
-
-        for(var i = 0; i < elementNodes.Count; i++)
+        var steps = new TupleSteps(elementNodes, bindingsPermitted, ctx, context, scrutineeFailed);
+        if(TuplePatternPlan.OpenPack(elementNodes.Count, pack.ElementAt, steps) is not { } elementTypes)
         {
-            elementTypes.Add(pack.ElementAt(i));
-
-            if(Bind(elementNodes[i], elementTypes[i], bindingsPermitted, ctx, context, scrutineeFailed) is not { } bound)
-            {
-                return null;
-            }
-
-            elements.Add(bound);
+            return null;
         }
 
         var tested = context.ProgramModel.TypeInterner.GetOrCreateTupleType(elementTypes);
 
-        return new TuplePattern(node, elements, tested, tested, binding: null)
+        return new TuplePattern(node, steps.Elements, tested, tested, binding: null)
         {
             OpenPack = pack,
-            IsFailed = scrutineeFailed || elements.Any(element => element.IsFailed),
+            IsFailed = steps.IsFailed,
         };
     }
 

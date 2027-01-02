@@ -23,7 +23,7 @@ internal static class TypeArgumentInference
         ISlotInference? reads = null,
         bool admitsRefusedEnum = false)
     {
-        var bounds = NewBounds(method.TypeParametersList.Count);
+        var bounds = new InferenceBounds(method.TypeParametersList.Count, new InferenceConversions(interner));
 
         if(ValuePack.FlattenedSlot(method.ParametersList) is { } flattened)
         {
@@ -31,9 +31,7 @@ internal static class TypeArgumentInference
             var pending = Enumerable.Range(0, Math.Min(flattened, arguments.Count))
                 .Where(i => arguments[i] is UnboundLambdaExpression or MethodGroupExpression).ToList();
             var blockedPack = InferFromCallables(method, arguments, pending, receiver, interner, lambdas, constructTask, bounds, reads, admitsRefusedEnum);
-            var packTypes = Fix(method.TypeParametersList, bounds, interner, out conflict);
-            conflict = blockedPack ?? conflict;
-            return packTypes;
+            return Fix(method.TypeParametersList, bounds, blockedPack, out conflict);
         }
 
         // OverloadResolution.Select has already matched the counts exactly, so a mismatch here is
@@ -56,10 +54,7 @@ internal static class TypeArgumentInference
         }
 
         var blocked = InferFromCallables(method, arguments, callables, receiver, interner, lambdas, constructTask, bounds, reads, admitsRefusedEnum);
-        var fixedTypes = Fix(method.TypeParametersList, bounds, interner, out conflict);
-        conflict = blocked ?? conflict;
-
-        return fixedTypes;
+        return Fix(method.TypeParametersList, bounds, blocked, out conflict);
     }
 
     /// <summary>
@@ -76,12 +71,12 @@ internal static class TypeArgumentInference
         TypeInterner interner,
         ILambdaTrials? lambdas,
         Func<IMistType, IMistType>? constructTask,
-        List<IMistType>[] bounds,
+        InferenceBounds bounds,
         ISlotInference? reads,
         bool admitsRefusedEnum)
     {
         var parameters = method.TypeParametersList;
-        var frozen = new IMistType?[bounds.Length];
+        var frozen = new IMistType?[bounds.Count];
 
         for(var progressed = true; progressed;)
         {
@@ -105,9 +100,10 @@ internal static class TypeArgumentInference
                     : [];
                 var inputs = shape.ParameterTypes.Where((_, k) => k >= stated.Count || stated[k] is null).ToList();
 
-                if(Freeze(inputs, parameters, bounds, frozen, interner, out var conflict) is not true)
+                var freeze = bounds.Freeze(NeededSlots(inputs, parameters, frozen), parameters, frozen);
+                if(!freeze.Ready)
                 {
-                    if(conflict is not null)
+                    if(freeze.Conflict is { } conflict)
                     {
                         return conflict;
                     }
@@ -149,69 +145,46 @@ internal static class TypeArgumentInference
         return null;
     }
 
-    private static bool? Freeze(
-        List<IMistType> inputs,
-        IReadOnlyList<TypeParameter> parameters,
-        List<IMistType>[] bounds,
-        IMistType?[] frozen,
-        TypeInterner interner,
-        out TypeArgumentConflict? conflict)
+    private static List<int> NeededSlots(
+        List<IMistType> inputs, IReadOnlyList<TypeParameter> parameters, IMistType?[] frozen)
     {
-        conflict = null;
-        var needed = parameters
-            .Where(parameter => IsOpen(parameter, parameters, frozen) && inputs.Exists(input => Mentions(input, parameter)))
-            .ToList();
-
-        if(needed.Exists(parameter => bounds[Slot(parameter, parameters)].Count == 0))
+        var needed = new List<int>();
+        foreach(var parameter in parameters)
         {
-            return null;
-        }
-
-        foreach(var parameter in needed)
-        {
-            if(Dominant(bounds[Slot(parameter, parameters)], interner) is not { } fixedType)
+            var slot = InferenceBounds.IndexOf(parameters, parameter);
+            if(frozen[slot] is null && MentionsAny(inputs, parameter))
             {
-                conflict = new TypeArgumentConflict(parameter, bounds[Slot(parameter, parameters)]);
-                return false;
+                needed.Add(slot);
             }
-
-            frozen[Slot(parameter, parameters)] = fixedType;
         }
 
-        return true;
+        return needed;
+    }
+
+    private static bool MentionsAny(List<IMistType> inputs, TypeParameter parameter)
+    {
+        foreach(var input in inputs)
+        {
+            if(Mentions(input, parameter))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsOpen(TypeParameter parameter, IReadOnlyList<TypeParameter> parameters, IMistType?[] frozen)
     {
-        return Slot(parameter, parameters) is var slot && slot >= 0 && frozen[slot] is null;
-    }
-
-    private static int Slot(TypeParameter parameter, IReadOnlyList<TypeParameter> parameters)
-    {
-        for(var i = 0; i < parameters.Count; i++)
-        {
-            if(ReferenceEquals(parameters[i], parameter))
-            {
-                return i;
-            }
-        }
-
-        return -1;
+        return InferenceBounds.IndexOf(parameters, parameter) is var slot && slot >= 0 && frozen[slot] is null;
     }
 
     private static void Learn(
-        IMistType declared, IMistType output, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds, IMistType?[] frozen, SlotReading? reading)
+        IMistType declared, IMistType output, IReadOnlyList<TypeParameter> parameters, InferenceBounds bounds, IMistType?[] frozen, SlotReading? reading)
     {
-        var learned = NewBounds(bounds.Length);
+        var learned = bounds.NewTrial();
         _ = Match(declared, output, parameters, learned, reading);
-
-        for(var j = 0; j < bounds.Length; j++)
-        {
-            if(frozen[j] is null)
-            {
-                learned[j].ForEach(bound => Add(bounds[j], bound));
-            }
-        }
+        bounds.LearnFrom(learned, frozen);
     }
 
     private static void MatchStated(
@@ -220,7 +193,7 @@ internal static class TypeArgumentInference
         ILambdaTrials? lambdas,
         TypeInterner interner,
         IReadOnlyList<TypeParameter> parameters,
-        List<IMistType>[] bounds)
+        InferenceBounds bounds)
     {
         if(argument is not UnboundLambdaExpression lambda || lambdas is null || ContextualLambdaTarget.Of(declared, interner) is not { } shape)
         {
@@ -259,7 +232,7 @@ internal static class TypeArgumentInference
     public static IReadOnlyList<IMistType>? Unify(
         IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters, IEmittedConversions conversions)
     {
-        var bounds = NewBounds(parameters.Count);
+        var bounds = new InferenceBounds(parameters.Count, InferenceConversions.WithoutInterner);
         var canReadTuple = Match(declared, actual, parameters, bounds);
         var closed = Closed(bounds);
         if(closed is not null || !canReadTuple)
@@ -267,7 +240,7 @@ internal static class TypeArgumentInference
             return closed;
         }
 
-        bounds = NewBounds(parameters.Count);
+        bounds = bounds.NewTrial();
         _ = Match(declared, actual, parameters, bounds, tupleConversions: conversions);
 
         return Closed(bounds);
@@ -291,7 +264,7 @@ internal static class TypeArgumentInference
             return null;
         }
 
-        var bounds = NewBounds(method.TypeParametersList.Count);
+        var bounds = new InferenceBounds(method.TypeParametersList.Count, InferenceConversions.WithoutInterner);
 
         for(var i = 0; i < method.ParametersList.Count; i++)
         {
@@ -316,21 +289,10 @@ internal static class TypeArgumentInference
         return Closed(bounds);
     }
 
-    private static IMistType[]? Closed(List<IMistType>[] bounds)
+    private static IMistType[]? Closed(InferenceBounds bounds)
     {
-        var closed = new IMistType[bounds.Length];
-
-        for(var i = 0; i < bounds.Length; i++)
-        {
-            if(bounds[i] is not [var slot])
-            {
-                return null;
-            }
-
-            closed[i] = slot;
-        }
-
-        return closed;
+        var closed = new IMistType[bounds.Count];
+        return bounds.CloseInto(closed) ? closed : null;
     }
 
     /// <summary>
@@ -343,7 +305,7 @@ internal static class TypeArgumentInference
         IReadOnlyList<Expression> arguments,
         TypeSubstitution receiver,
         TypeInterner interner,
-        List<IMistType>[] bounds,
+        InferenceBounds bounds,
         int flattened,
         ISlotInference? slots)
     {
@@ -389,7 +351,7 @@ internal static class TypeArgumentInference
         IReadOnlyList<Parameter> parameters,
         int flattened,
         IReadOnlyList<TypeParameter> typeParameters,
-        List<IMistType>[] bounds)
+        InferenceBounds bounds)
     {
         if(ParamsCollection.ElementOf(collection) is not { } element)
         {
@@ -419,7 +381,7 @@ internal static class TypeArgumentInference
     // the optional is peeled; reading a general union's constituents is a wider question the caller
     // settles by stating the argument (type-argument-inference Requirement 3).
     private static void MatchArgument(
-        IMistType declared, Expression argument, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds, SlotReading? reading = null)
+        IMistType declared, Expression argument, IReadOnlyList<TypeParameter> parameters, InferenceBounds bounds, SlotReading? reading = null)
     {
         if(argument is VoidLiteralExpression || TupleArgumentConversion.HasDeferredType(argument.Type))
         {
@@ -442,7 +404,7 @@ internal static class TypeArgumentInference
     private sealed record SlotReading(ISlotInference Slots, IOverload Method, Expression Argument, ConstructedType? Closing, int Ordinal, bool Nested = false, IMistType? Shown = null);
 
     private static bool Match(
-        IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds, SlotReading? reading = null, IEmittedConversions? tupleConversions = null)
+        IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters, InferenceBounds bounds, SlotReading? reading = null, IEmittedConversions? tupleConversions = null)
     {
         if(declared is TypeParameter parameter)
         {
@@ -455,8 +417,8 @@ internal static class TypeArgumentInference
             if(parameter is { IsDependent: true, IsPack: false } && reading is { Closing: { } closing }
                 && (actual is UnknownType or UnknownValueType || (actual is CapturedValue && closing.Definition is ClassType or StructType or AbstractType)))
             {
-                var slot = Slot(parameter, parameters);
-                if(slot < 0 || bounds[slot].Count > 0 || reading.Slots.Unknown(reading.Method, parameter, reading.Argument, closing, reading.Ordinal) is not { } read)
+                var slot = InferenceBounds.IndexOf(parameters, parameter);
+                if(!bounds.CanRecord(slot, firstOnly: true) || reading.Slots.Unknown(reading.Method, parameter, reading.Argument, closing, reading.Ordinal) is not { } read)
                 {
                     return false;
                 }
@@ -588,18 +550,6 @@ internal static class TypeArgumentInference
             : string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal);
     }
 
-    private static List<IMistType>[] NewBounds(int count)
-    {
-        var bounds = new List<IMistType>[count];
-
-        for(var i = 0; i < count; i++)
-        {
-            bounds[i] = [];
-        }
-
-        return bounds;
-    }
-
     /// <summary>
     /// A parameter the method does not declare is the receiver's to close, not this call's, so it is
     /// passed over rather than refused -- including where the receiver was not constructed and so left
@@ -608,69 +558,19 @@ internal static class TypeArgumentInference
     /// (runtime-dependent-values Requirement 8.4).
     /// </summary>
     private static void Record(
-        TypeParameter parameter, IMistType actual, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds)
+        TypeParameter parameter, IMistType actual, IReadOnlyList<TypeParameter> parameters, InferenceBounds bounds)
     {
-        var slot = Slot(parameter, parameters);
-        if(slot < 0 || (parameter is { IsDependent: true, IsPack: false } && bounds[slot].Count > 0))
-        {
-            return;
-        }
-
-        Add(bounds[slot], actual);
-    }
-
-    private static void Add(List<IMistType> slot, IMistType actual)
-    {
-        if(!slot.Exists(bound => ReferenceEquals(bound, actual) || ConversionRelation.IsIdentity(bound, actual)))
-        {
-            slot.Add(actual);
-        }
+        bounds.Record(InferenceBounds.IndexOf(parameters, parameter), actual, parameter is { IsDependent: true, IsPack: false });
     }
 
     private static IMistType?[] Fix(
         IReadOnlyList<TypeParameter> parameters,
-        List<IMistType>[] bounds,
-        TypeInterner interner,
+        InferenceBounds bounds,
+        TypeArgumentConflict? blocked,
         out TypeArgumentConflict? conflict)
     {
-        var fixedTypes = new IMistType?[bounds.Length];
-        conflict = null;
-
-        for(var i = 0; i < bounds.Length; i++)
-        {
-            if(bounds[i].Count == 0)
-            {
-                continue;
-            }
-
-            fixedTypes[i] = Dominant(bounds[i], interner);
-
-            if(fixedTypes[i] is null)
-            {
-                conflict ??= new TypeArgumentConflict(parameters[i], bounds[i]);
-            }
-        }
-
-        if(Array.Exists(bounds, slot => slot.Count == 0))
-        {
-            conflict = null;
-        }
-
+        var fixedTypes = new IMistType?[bounds.Count];
+        conflict = bounds.FixInto(parameters, fixedTypes, blocked);
         return fixedTypes;
-    }
-
-    /// <summary>
-    /// Judged by <see cref="ConversionClassifier"/>, not the relation selection ranks on: no answer here is a
-    /// refusal, so it must rest on the classification Stage 5 refuses an argument on. A refined bound the rest
-    /// reach only through its base is taken when no bound is reached freely, the predicate being the prover's
-    /// to discharge. A common base or a union of the bounds is never invented; the caller states one
-    /// (type-argument-inference Requirement 3).
-    /// </summary>
-    private static IMistType? Dominant(List<IMistType> bounds, TypeInterner interner)
-    {
-        return bounds.Find(candidate => bounds.TrueForAll(bound => ConversionClassifier.IsImplicit(bound, candidate, interner)))
-            ?? bounds.Find(candidate => bounds.TrueForAll(
-                bound => ConversionClassifier.IsImplicit(bound, ConversionRelation.Unrefined(candidate), interner)))
-            ;
     }
 }

@@ -1,0 +1,166 @@
+using Mist.Generated;
+using Mist.ProgramModel.Model.Members;
+
+namespace Mist.ProgramModel.Construction.Members;
+
+public enum PropertyForm
+{
+    Unknown,
+    Expression,
+    Block
+}
+
+public enum AccessorSlot
+{
+    Unknown,
+    Getter,
+    Setter,
+    Init
+}
+
+public readonly struct PropertyPlan
+{
+    public bool RefuseAsync { get; }
+    public bool ValidateIntrinsic { get; }
+    public bool ValidContainer { get; }
+    public bool RefuseBody { get; }
+
+    public PropertyPlan(MemberModifiers owner, bool intrinsicHost, bool admitsBody)
+    {
+        this.RefuseAsync = owner.IsAsync;
+        this.ValidateIntrinsic = owner.IsIntrinsic;
+        this.ValidContainer = intrinsicHost || admitsBody;
+        this.RefuseBody = owner.IsIntrinsic && !admitsBody;
+    }
+
+    public static PropertyForm Form(PropertyDeclarationNode node)
+    {
+        if (node is ExpressionBodiedPropertyPropertyDeclarationNode)
+        {
+            return PropertyForm.Expression;
+        }
+
+        if (node is BlockPropertyPropertyDeclarationNode)
+        {
+            return PropertyForm.Block;
+        }
+
+        return PropertyForm.Unknown;
+    }
+
+    public static bool AdmitsBody(BlockPropertyPropertyDeclarationNode node, bool hostAllows)
+    {
+        if (!hostAllows)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < node.Accessors.Length; i = i + 1)
+        {
+            var accessor = node.Accessors[i];
+            if (accessor is AutoGetAccessorAccessorDeclarationNode || accessor is AutoSetAccessorAccessorDeclarationNode
+                || accessor is AutoInitAccessorAccessorDeclarationNode)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static ExpressionNode? Initializer(BlockPropertyPropertyDeclarationNode node, bool isAbstract)
+    {
+        if (isAbstract)
+        {
+            return void;
+        }
+
+        return node.Initializer;
+    }
+
+    public static bool Empty(bool hasGetter, bool hasSetter)
+    {
+        return !hasGetter && !hasSetter;
+    }
+
+    public static bool RefuseExtensionAuto(bool isExtension, bool isAuto)
+    {
+        return isExtension && isAuto;
+    }
+
+    public bool RefuseAccessorBody(bool isAuto)
+    {
+        return this.RefuseBody && !isAuto;
+    }
+}
+
+public readonly struct AccessorShape
+{
+    public AccessorSlot Slot { get; }
+    public bool IsAuto { get; }
+    public AccessorPromiseNode? Promise { get; }
+    public ModifierNode? Modifier { get; }
+    public BlockNode? Body { get; }
+    public ExpressionNode? Expression { get; }
+
+    private AccessorShape(AccessorSlot slot, bool isAuto, AccessorPromiseNode? promise, ModifierNode? modifier,
+        BlockNode? body, ExpressionNode? expression)
+    {
+        this.Slot = slot;
+        this.IsAuto = isAuto;
+        this.Promise = promise;
+        this.Modifier = modifier;
+        this.Body = body;
+        this.Expression = expression;
+    }
+
+    public static AccessorShape Read(AccessorDeclarationNode node)
+    {
+        if (node is AutoGetAccessorAccessorDeclarationNode autoGet)
+        {
+            return new AccessorShape(AccessorSlot.Getter, true, autoGet.Promise, autoGet.AccessorModifier, void, void);
+        }
+
+        if (node is BlockGetAccessorAccessorDeclarationNode blockGet)
+        {
+            return new AccessorShape(AccessorSlot.Getter, false, blockGet.Promise, blockGet.AccessorModifier, blockGet.Body, void);
+        }
+
+        if (node is ExpressionGetAccessorAccessorDeclarationNode expressionGet)
+        {
+            return new AccessorShape(AccessorSlot.Getter, false, expressionGet.Promise, expressionGet.AccessorModifier, void, expressionGet.Expression);
+        }
+
+        if (node is AutoSetAccessorAccessorDeclarationNode autoSet)
+        {
+            return new AccessorShape(AccessorSlot.Setter, true, autoSet.Promise, autoSet.AccessorModifier, void, void);
+        }
+
+        if (node is BlockSetAccessorAccessorDeclarationNode blockSet)
+        {
+            return new AccessorShape(AccessorSlot.Setter, false, blockSet.Promise, blockSet.AccessorModifier, blockSet.Body, void);
+        }
+
+        if (node is ExpressionSetAccessorAccessorDeclarationNode expressionSet)
+        {
+            return new AccessorShape(AccessorSlot.Setter, false, expressionSet.Promise, expressionSet.AccessorModifier, void, expressionSet.Expression);
+        }
+
+        if (node is AutoInitAccessorAccessorDeclarationNode autoInit)
+        {
+            return new AccessorShape(AccessorSlot.Init, true, autoInit.Promise, autoInit.AccessorModifier, void, void);
+        }
+
+        if (node is BlockInitAccessorAccessorDeclarationNode blockInit)
+        {
+            return new AccessorShape(AccessorSlot.Init, false, blockInit.Promise, blockInit.AccessorModifier, blockInit.Body, void);
+        }
+
+        if (node is ExpressionInitAccessorAccessorDeclarationNode expressionInit)
+        {
+            return new AccessorShape(AccessorSlot.Init, false, expressionInit.Promise, expressionInit.AccessorModifier, void, expressionInit.Expression);
+        }
+
+        return new AccessorShape(AccessorSlot.Unknown, false, void, void, void, void);
+    }
+}

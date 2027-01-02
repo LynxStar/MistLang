@@ -1,0 +1,80 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using Mist.Generated;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Members;
+
+/// Refuses only placements a spec rules out: async on a type (structured-concurrency Requirement 2.3), the operator
+/// modifiers of standard-library Requirement 4.2, and ref on a field (ref-parameters Requirement 6.5). static on a
+/// type, owned or a discipline on an enum, alias or newtype, and readonly on an alias are absent because no spec
+/// decides them.
+public static class DeclarationPlacement
+{
+    public static IReadOnlyList<ModifierRefusal> Refusals(SyntaxNode declaration, ImmutableArray<ModifierNode> modifiers)
+    {
+        var refusals = new List<ModifierRefusal>();
+        if (modifiers.IsDefaultOrEmpty)
+        {
+            return refusals;
+        }
+
+        var writesRef = false;
+        foreach (var modifier in modifiers)
+        {
+            if (modifier is RefModifierModifierNode)
+            {
+                writesRef = true;
+            }
+        }
+
+        foreach (var modifier in modifiers)
+        {
+            if (RefusalOf(declaration, modifier, writesRef) is ModifierRefusal refusal && !refusals.Contains(refusal))
+            {
+                refusals.Add(refusal);
+            }
+        }
+
+        return refusals;
+    }
+
+    private static ModifierRefusal? RefusalOf(SyntaxNode declaration, ModifierNode modifier, bool writesRef)
+    {
+        if (declaration is OperatorDeclarationNode)
+        {
+            return OnOperator(modifier, writesRef);
+        }
+
+        if (declaration is FieldDeclarationNode)
+        {
+            if (modifier is RefModifierModifierNode) { return ModifierRefusal.RefOnField; }
+            return void;
+        }
+
+        if (modifier is AsyncModifierModifierNode && DeclaresType(declaration))
+        {
+            return ModifierRefusal.AsyncOnType;
+        }
+
+        return void;
+    }
+
+    private static ModifierRefusal? OnOperator(ModifierNode modifier, bool writesRef)
+    {
+        if (modifier is RefModifierModifierNode) { return ModifierRefusal.RefOnOperator; }
+        if (modifier is SealedModifierModifierNode) { return ModifierRefusal.SealedOnOperator; }
+        if (modifier is ReadonlyModifierModifierNode && !writesRef) { return ModifierRefusal.ReadonlyOnOperator; }
+        if (modifier is OwnedModifierModifierNode) { return ModifierRefusal.OwnedOnOperator; }
+        if (modifier is AffineModifierModifierNode) { return ModifierRefusal.AffineOnOperator; }
+        return void;
+    }
+
+    private static bool DeclaresType(SyntaxNode declaration)
+    {
+        return declaration is EnumDeclarationNode
+            || declaration is TypeAliasDeclarationNode
+            || declaration is NewtypeDeclarationNode
+            || declaration is TypeBodyDeclarationNode;
+    }
+}

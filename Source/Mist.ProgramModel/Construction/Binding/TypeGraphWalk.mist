@@ -1,4 +1,5 @@
 using System;
+using Standard;
 using System.Collections.Generic;
 using Mist.ProgramModel.Contracts.Types;
 
@@ -6,21 +7,21 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 public static class TypeGraphWalk
 {
-    public static bool Any(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, bool> matches)
+    public static bool Any(IMistType node, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, bool> matches)
     {
         var state = new TypeWalkState(parts, adapter, matches, void);
-        _ = state.Visit(type);
+        _ = state.Visit(node);
         return state.Found;
     }
 
-    public static void Visit(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Action<IMistType> visit)
+    public static void Visit(IMistType node, TypeWalkRole parts, ITypeWalkAdapter adapter, Action<IMistType> visit)
     {
-        _ = Any(type, parts, adapter, part => { visit(part); return false; });
+        _ = Any(node, parts, adapter, part => { visit(part); return false; });
     }
 
-    public static IMistType Rewrite(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, IMistType> replace)
+    public static IMistType Rewrite(IMistType node, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, IMistType> replace)
     {
-        return new TypeWalkState(parts, adapter, void, replace).Visit(type);
+        return new TypeWalkState(parts, adapter, void, replace).Visit(node);
     }
 }
 
@@ -39,35 +40,35 @@ internal sealed class TypeWalkState
         this.adapter = adapter;
         this.matches = matches;
         this.replace = replace;
-        this.path = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        this.path = new HashSet<IMistType>(adapter.IdentityComparer);
         this.Found = false;
     }
 
-    public IMistType Visit(IMistType type)
+    public IMistType Visit(IMistType node)
     {
-        if (this.Found || !this.path.Add(type))
+        if (this.Found || !this.path.Add(node))
         {
-            return type;
+            return node;
         }
 
         if (this.matches is Func<IMistType, bool> match)
         {
-            this.Found = match(type);
+            this.Found = match(node);
         }
 
-        var replacement = type;
+        var replacement = node;
         if (this.replace is Func<IMistType, IMistType> change)
         {
-            replacement = change(type) ?? type;
+            replacement = change(node) ?? node;
         }
 
         var result = replacement;
-        if (!this.Found && object.ReferenceEquals(type, replacement))
+        if (!this.Found && System.Object.ReferenceEquals(node, replacement))
         {
-            result = this.Descend(type);
+            result = this.Descend(node);
         }
 
-        _ = this.path.Remove(type);
+        _ = this.path.Remove(node);
         return result;
     }
 
@@ -94,9 +95,10 @@ internal sealed class TypeWalkState
             return children;
         }
 
-        List<IMistType>? changed = void;
+        System.Collections.Generic.List<IMistType>? changed = void;
         for (var i = 0; !this.Found && i < children.Count; i = i + 1)
         {
+            var selected = true;
             if (shape.Role == TypeWalkRole.Arguments && (this.parts & shape.Role) != shape.Role)
             {
                 var role = TypeWalkRole.TypeArgument;
@@ -105,25 +107,28 @@ internal sealed class TypeWalkState
                     role = TypeWalkRole.DependentArgument;
                 }
 
-                if ((this.parts & role) == 0)
-                {
-                    continue;
-                }
+                selected = (this.parts & role) != 0;
             }
 
-            var child = this.Visit(children[i]);
-            if (!object.ReferenceEquals(child, children[i]))
+            if (selected)
             {
-                if (changed is void)
+                var child = this.Visit(children[i]);
+                if (!System.Object.ReferenceEquals(child, children[i]))
                 {
-                    changed = new List<IMistType>(children);
-                }
+                    if (changed is void)
+                    {
+                        changed = new System.Collections.Generic.List<IMistType>(children);
+                    }
 
-                changed[i] = child;
+                    if (changed is System.Collections.Generic.List<IMistType> writable)
+                    {
+                        writable[i] = child;
+                    }
+                }
             }
         }
 
-        if (changed is List<IMistType> result)
+        if (changed is System.Collections.Generic.List<IMistType> result)
         {
             return result;
         }
@@ -131,13 +136,13 @@ internal sealed class TypeWalkState
         return children;
     }
 
-    private IMistType Descend(IMistType type)
+    private IMistType Descend(IMistType node)
     {
-        if (this.adapter.Describe(type) is TypeWalkShape shape)
+        if (this.adapter.Describe(node) is TypeWalkShape shape)
         {
             if (shape.IsAlias && this.replace is not void)
             {
-                return type;
+                return node;
             }
 
             var child = shape.Child;
@@ -146,19 +151,19 @@ internal sealed class TypeWalkState
                 child = this.One(shape.ChildRole, child);
             }
 
-            var items = this.Many(type, shape);
+            var items = this.Many(node, shape);
             if (!shape.ChildFirst)
             {
                 child = this.One(shape.ChildRole, child);
             }
 
             if (this.replace is not void && !shape.IsAlias
-                && (!object.ReferenceEquals(items, shape.Items) || !object.ReferenceEquals(child, shape.Child)))
+                && (!System.Object.ReferenceEquals(items, shape.Items) || !System.Object.ReferenceEquals(child, shape.Child)))
             {
-                return this.adapter.Rebuild(type, shape, items, child);
+                return this.adapter.Rebuild(node, shape, items, child ?? node);
             }
         }
 
-        return type;
+        return node;
     }
 }

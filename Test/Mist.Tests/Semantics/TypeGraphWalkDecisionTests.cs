@@ -188,6 +188,8 @@ public sealed class TypeGraphWalkDecisionTests
         public IMistType? ParameterType { get; init; }
         public IMistType? Pack { get; init; }
 
+        public IEqualityComparer<IMistType> IdentityComparer => ReferenceEqualityComparer.Instance;
+
         public TypeWalkShape? Describe(IMistType type)
         {
             Described.Add(type);
@@ -200,7 +202,7 @@ public sealed class TypeGraphWalkDecisionTests
             return ordinal == DependentOrdinal;
         }
 
-        public IMistType Rebuild(IMistType original, TypeWalkShape shape, IReadOnlyList<IMistType> items, IMistType? child)
+        public IMistType Rebuild(IMistType original, TypeWalkShape shape, IReadOnlyList<IMistType> items, IMistType child)
         {
             Rebuilt.Add(items);
             return original;

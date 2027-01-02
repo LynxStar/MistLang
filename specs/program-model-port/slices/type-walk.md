@@ -20,6 +20,12 @@ There are no source `out` parameters or iterator methods on this path. No iterat
 so no materialized-iteration benchmark applies. Existing immutable pack arrays are boxed
 as lists at the projection boundary just as the original `Sequence` boxes them. No whole graph is copied.
 
+The adapter supplies `IEqualityComparer<IMistType>` so Mist need not convert the CLR comparer
+through generic variance. It is the CLR reference comparer, not model equality. `Rebuild` receives
+a nonoptional child: when the original shape has none, the walk supplies the original node and the
+adapter ignores that argument. A constructed shape without an enclosing type still rebuilds without
+one. This keeps optional CLR argument conversion outside the Mist decisions.
+
 `TypeWalkShape` is an explicit class, not a record; it is never compared for value equality. Its lists
 and child are borrowed for one recursive frame. Argument dependence is read from the declaration by
 ordinal. Role selection, cycle detection, traversal order, copy-on-change and occurrence decisions
@@ -28,14 +34,14 @@ belong to Mist. The adapter exposes facts, never recursively walks a graph or ch
 ## Mist entry points
 
 ```mist
-public static bool Any(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, bool> matches)
-public static void Visit(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Action<IMistType> visit)
-public static IMistType Rewrite(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, IMistType> replace)
-public static HashSet<IMistType> In(IMistType type, ITypeWalkAdapter adapter)
-public static void Collect(IMistType type, Action<IMistType> into, ITypeWalkAdapter adapter)
-public static bool Mentions(IMistType type, IMistType parameter, ITypeWalkAdapter adapter)
-public static bool BearsUnknown(IMistType type, ITypeWalkAdapter adapter)
-public static bool BearsCapture(IMistType type, ITypeWalkAdapter adapter, Func<object, bool> sought)
+public static bool Any(IMistType node, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, bool> matches)
+public static void Visit(IMistType node, TypeWalkRole parts, ITypeWalkAdapter adapter, Action<IMistType> visit)
+public static IMistType Rewrite(IMistType node, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, IMistType> replace)
+public static HashSet<IMistType> In(IMistType node, ITypeWalkAdapter adapter)
+public static void Collect(IMistType node, Action<IMistType> into, ITypeWalkAdapter adapter)
+public static bool Mentions(IMistType node, IMistType parameter, ITypeWalkAdapter adapter)
+public static bool BearsUnknown(IMistType node, ITypeWalkAdapter adapter)
+public static bool BearsCapture(IMistType node, ITypeWalkAdapter adapter, Func<object, bool> sought)
 ```
 
 `Collect` passes each occurrence to an insertion action; the compatible C# facade inserts directly

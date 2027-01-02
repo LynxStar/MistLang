@@ -65,6 +65,23 @@ public sealed class TypeWalkProjectionTests
         Assert.Same(original, Assert.Single(value.Elements));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReconstructingAnArgumentKeepsTheOptionalEnclosingType(bool hasEnclosing)
+    {
+        var original = HandBuiltModel.Class("Original");
+        var replacement = HandBuiltModel.Class("Replacement");
+        var enclosing = hasEnclosing ? new ConstructedType(HandBuiltModel.Class("Outer"), []) : null;
+        var root = new ConstructedType(HandBuiltModel.Class("Box<>"), [original], enclosing);
+
+        var result = Assert.IsType<ConstructedType>(TypeParts.Rewrite(root, TypePart.Arguments, new TypeInterner(),
+            part => ReferenceEquals(part, original) ? replacement : part));
+
+        Assert.Same(enclosing, result.Enclosing);
+        Assert.Same(replacement, Assert.Single(result.TypeArguments));
+    }
+
     [Fact]
     public void RebuildingARefinementAndUnionKeepsTheDeclarationAndPredicateAnchor()
     {

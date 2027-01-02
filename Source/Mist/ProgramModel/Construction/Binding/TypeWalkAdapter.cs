@@ -9,6 +9,8 @@ internal sealed class TypeWalkAdapter(TypeInterner? interner = null) : ITypeWalk
 {
     public static TypeWalkAdapter Search { get; } = new();
 
+    public IEqualityComparer<IMistType> IdentityComparer => ReferenceEqualityComparer.Instance;
+
     public TypeWalkShape? Describe(IMistType type)
     {
         return type switch
@@ -32,20 +34,20 @@ internal sealed class TypeWalkAdapter(TypeInterner? interner = null) : ITypeWalk
             && generic.TypeParametersList.Find(parameter => parameter.Ordinal == ordinal) is { IsDependent: true };
     }
 
-    public IMistType Rebuild(IMistType original, TypeWalkShape shape, IReadOnlyList<IMistType> items, IMistType? child)
+    public IMistType Rebuild(IMistType original, TypeWalkShape shape, IReadOnlyList<IMistType> items, IMistType child)
     {
         return original switch
         {
-            ConstructedType constructed => interner!.GetOrCreateConstructedType(constructed.Definition, items, (ConstructedType?)child, constructed.ClrNonVectorArrayRank),
+            ConstructedType constructed => interner!.GetOrCreateConstructedType(constructed.Definition, items, shape.Child is null ? null : (ConstructedType)child, constructed.ClrNonVectorArrayRank),
             UnionType => interner!.GetOrCreateUnionType(items),
             NamedTupleType named => new NamedTupleType(interner!.GetOrCreateTupleType(items), named.ElementNames),
             TupleType => interner!.GetOrCreateTupleType(items),
-            FunctionType function => interner!.GetOrCreateFunctionType(items, child!, function.IsPure, function.ClrDelegateType),
-            IQualifiedType qualified => interner!.GetOrCreateQualifiedType(child!, qualified.Ownership),
-            RefinedType refined => new RefinedType(refined, child!),
-            SpreadType => new SpreadType(child!),
-            LiftedType lifted when lifted.Value is TypePackValue && !ReferenceEquals(items, shape.Items) => interner!.LiftPack(child!, new TypePackValue(items)),
-            LiftedType lifted => interner!.Relift(lifted, child!),
+            FunctionType function => interner!.GetOrCreateFunctionType(items, child, function.IsPure, function.ClrDelegateType),
+            IQualifiedType qualified => interner!.GetOrCreateQualifiedType(child, qualified.Ownership),
+            RefinedType refined => new RefinedType(refined, child),
+            SpreadType => new SpreadType(child),
+            LiftedType lifted when lifted.Value is TypePackValue && !ReferenceEquals(items, shape.Items) => interner!.LiftPack(child, new TypePackValue(items)),
+            LiftedType lifted => interner!.Relift(lifted, child),
             _ => original
         };
     }

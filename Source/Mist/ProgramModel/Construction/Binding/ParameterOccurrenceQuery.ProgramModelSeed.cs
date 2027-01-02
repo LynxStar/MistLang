@@ -10,16 +10,16 @@ public static class ParameterOccurrenceQuery
             | TypeWalkRole.LiftedDomain | TypeWalkRole.PackElement | TypeWalkRole.SpreadOperand;
     }
 
-    public static HashSet<IMistType> In(IMistType type, ITypeWalkAdapter adapter)
+    public static HashSet<IMistType> In(IMistType node, ITypeWalkAdapter adapter)
     {
-        var found = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
-        Collect(type, parameter => _ = found.Add(parameter), adapter);
+        var found = new HashSet<IMistType>(adapter.IdentityComparer);
+        Collect(node, parameter => _ = found.Add(parameter), adapter);
         return found;
     }
 
-    public static void Collect(IMistType type, Action<IMistType> into, ITypeWalkAdapter adapter)
+    public static void Collect(IMistType node, Action<IMistType> into, ITypeWalkAdapter adapter)
     {
-        TypeGraphWalk.Visit(type, OccurrenceParts(), adapter, part =>
+        TypeGraphWalk.Visit(node, OccurrenceParts(), adapter, part =>
         {
             if(adapter.Parameter(part) is IMistType parameter)
             {
@@ -41,9 +41,9 @@ public static class ParameterOccurrenceQuery
         });
     }
 
-    public static bool Mentions(IMistType type, IMistType parameter, ITypeWalkAdapter adapter)
+    public static bool Mentions(IMistType node, IMistType parameter, ITypeWalkAdapter adapter)
     {
-        return TypeGraphWalk.Any(type, OccurrenceParts(), adapter, part =>
+        return TypeGraphWalk.Any(node, OccurrenceParts(), adapter, part =>
         {
             if(adapter.Parameter(part) is IMistType reached)
             {
@@ -71,15 +71,19 @@ public static class ParameterOccurrenceQuery
         });
     }
 
-    public static bool BearsUnknown(IMistType type, ITypeWalkAdapter adapter)
+    public static bool BearsUnknown(IMistType node, ITypeWalkAdapter adapter)
     {
         var parts = (TypeWalkRole.Structure & ~TypeWalkRole.DependentArgument) | TypeWalkRole.RefinedBase | TypeWalkRole.AliasTarget;
-        return TypeGraphWalk.Any(type, parts, adapter, adapter.IsUnknown);
+        return TypeGraphWalk.Any(node, parts, adapter, adapter.IsUnknown);
     }
 
-    public static bool BearsCapture(IMistType type, ITypeWalkAdapter adapter, Func<object, bool> sought)
+    public static bool BearsCapture(IMistType node, ITypeWalkAdapter adapter, Func<object, bool> sought)
     {
         var parts = TypeWalkRole.Structure | TypeWalkRole.RefinedBase | TypeWalkRole.AliasTarget | TypeWalkRole.PackElement;
-        return TypeGraphWalk.Any(type, parts, adapter, part => adapter.Capture(part) is object capture && sought(capture));
+        return TypeGraphWalk.Any(node, parts, adapter, part =>
+        {
+            var capture = adapter.Capture(part);
+            return capture is not null && sought(capture);
+        });
     }
 }

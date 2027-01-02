@@ -4,21 +4,21 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 public static class TypeGraphWalk
 {
-    public static bool Any(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, bool> matches)
+    public static bool Any(IMistType node, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, bool> matches)
     {
         var state = new TypeWalkState(parts, adapter, matches, null);
-        _ = state.Visit(type);
+        _ = state.Visit(node);
         return state.Found;
     }
 
-    public static void Visit(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Action<IMistType> visit)
+    public static void Visit(IMistType node, TypeWalkRole parts, ITypeWalkAdapter adapter, Action<IMistType> visit)
     {
-        _ = Any(type, parts, adapter, part => { visit(part); return false; });
+        _ = Any(node, parts, adapter, part => { visit(part); return false; });
     }
 
-    public static IMistType Rewrite(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, IMistType> replace)
+    public static IMistType Rewrite(IMistType node, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, IMistType> replace)
     {
-        return new TypeWalkState(parts, adapter, null, replace).Visit(type);
+        return new TypeWalkState(parts, adapter, null, replace).Visit(node);
     }
 }
 
@@ -37,35 +37,35 @@ internal sealed class TypeWalkState
         this.adapter = adapter;
         this.matches = matches;
         this.replace = replace;
-        path = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        path = new HashSet<IMistType>(adapter.IdentityComparer);
         Found = false;
     }
 
-    public IMistType Visit(IMistType type)
+    public IMistType Visit(IMistType node)
     {
-        if(Found || !path.Add(type))
+        if(Found || !path.Add(node))
         {
-            return type;
+            return node;
         }
 
         if(matches is Func<IMistType, bool> match)
         {
-            Found = match(type);
+            Found = match(node);
         }
 
-        var replacement = type;
+        var replacement = node;
         if(replace is Func<IMistType, IMistType> change)
         {
-            replacement = change(type) ?? type;
+            replacement = change(node) ?? node;
         }
 
         var result = replacement;
-        if(!Found && ReferenceEquals(type, replacement))
+        if(!Found && ReferenceEquals(node, replacement))
         {
-            result = Descend(type);
+            result = Descend(node);
         }
 
-        _ = path.Remove(type);
+        _ = path.Remove(node);
         return result;
     }
 
@@ -95,6 +95,7 @@ internal sealed class TypeWalkState
         List<IMistType>? changed = null;
         for(var i = 0; !Found && i < children.Count; i++)
         {
+            var selected = true;
             if(shape.Role == TypeWalkRole.Arguments && (parts & shape.Role) != shape.Role)
             {
                 var role = TypeWalkRole.TypeArgument;
@@ -103,18 +104,21 @@ internal sealed class TypeWalkState
                     role = TypeWalkRole.DependentArgument;
                 }
 
-                if((parts & role) == 0)
-                {
-                    continue;
-                }
+                selected = (parts & role) != 0;
             }
 
-            var child = Visit(children[i]);
-            if(!ReferenceEquals(child, children[i]))
+            if(selected)
             {
-                changed ??= new List<IMistType>(children);
+                var child = Visit(children[i]);
+                if(!ReferenceEquals(child, children[i]))
+                {
+                    changed ??= new List<IMistType>(children);
 
-                changed[i] = child;
+                    if(changed is List<IMistType> writable)
+                    {
+                        writable[i] = child;
+                    }
+                }
             }
         }
 
@@ -126,13 +130,13 @@ internal sealed class TypeWalkState
         return children;
     }
 
-    private IMistType Descend(IMistType type)
+    private IMistType Descend(IMistType node)
     {
-        if(adapter.Describe(type) is TypeWalkShape shape)
+        if(adapter.Describe(node) is TypeWalkShape shape)
         {
             if(shape.IsAlias && replace is not null)
             {
-                return type;
+                return node;
             }
 
             var child = shape.Child;
@@ -141,7 +145,7 @@ internal sealed class TypeWalkState
                 child = One(shape.ChildRole, child);
             }
 
-            var items = Many(type, shape);
+            var items = Many(node, shape);
             if(!shape.ChildFirst)
             {
                 child = One(shape.ChildRole, child);
@@ -150,10 +154,10 @@ internal sealed class TypeWalkState
             if(replace is not null && !shape.IsAlias
                 && (!ReferenceEquals(items, shape.Items) || !ReferenceEquals(child, shape.Child)))
             {
-                return adapter.Rebuild(type, shape, items, child);
+                return adapter.Rebuild(node, shape, items, child ?? node);
             }
         }
 
-        return type;
+        return node;
     }
 }

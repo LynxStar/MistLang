@@ -33,9 +33,10 @@ public sealed class TypeWalkShape(TypeWalkRole role, IReadOnlyList<IMistType> it
 
 public interface ITypeWalkAdapter
 {
+    IEqualityComparer<IMistType> IdentityComparer { get; }
     TypeWalkShape? Describe(IMistType type);
     bool IsDependentArgument(IMistType owner, int ordinal);
-    IMistType Rebuild(IMistType original, TypeWalkShape shape, IReadOnlyList<IMistType> items, IMistType? child);
+    IMistType Rebuild(IMistType original, TypeWalkShape shape, IReadOnlyList<IMistType> items, IMistType child);
     bool IsUnknown(IMistType type);
     IMistType? Parameter(IMistType type);
     IMistType? PackRoot(IMistType type);

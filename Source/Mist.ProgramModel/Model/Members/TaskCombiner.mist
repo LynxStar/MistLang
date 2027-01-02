@@ -1,0 +1,8 @@
+namespace Mist.ProgramModel.Model.Members;
+
+public enum TaskCombiner
+{
+    None,
+    All,
+    Any
+}

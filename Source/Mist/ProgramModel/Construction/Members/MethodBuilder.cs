@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -31,54 +32,11 @@ internal sealed class MethodBuilder
         this.constraintResolver = constraintResolver;
     }
 
-    internal static TaskCombiner Combiner(IMethodHost host, string name, MemberModifiers modifiers, IReadOnlyList<Parameter> parameters, IMistType result)
-    {
-        if(host is not ClassType { Assembly.Kind: MistAssemblyKind.Standard, TypeParametersList: [var element] } owner
-            || owner.FullyQualifiedName != WellKnownTypes.TaskGeneric.FullyQualifiedName
-            || modifiers is not { IsStatic: true, IsIntrinsic: true, IsRef: false }
-            || parameters is not [{ Modifier.IsRef: false } input]
-            || Indexability.ArrayElement(input.Type) is not ConstructedType { Definition: var source, TypeArguments: [var item] }
-            || !ReferenceEquals(source, owner) || !ReferenceEquals(item, element)
-            || result is not ConstructedType { Definition: var target, TypeArguments: [var output] } || !ReferenceEquals(target, owner))
-        {
-            return TaskCombiner.None;
-        }
-
-        return name switch
-        {
-            "WhenAll" when ReferenceEquals(Indexability.ArrayElement(output), element) => TaskCombiner.All,
-            "WhenAny" when ReferenceEquals(output, element) => TaskCombiner.Any,
-            _ => TaskCombiner.None,
-        };
-    }
-
-    internal static TypeParameter? FactorySlot(IMethodHost host, IMistType result)
-    {
-        return host is ClassType { DisciplineSlot: { } slot } holder
-            && result is ConstructedType { Definition: ClassType definition }
-            && ReferenceEquals(holder.ProjectionSource ?? holder, definition.ProjectionSource ?? definition)
-            && ReferenceEquals(ClassType.DisciplineArgument(result), slot) && OwnedDeclarations.IsOwned(result)
-            ? slot : null;
-    }
-
-    internal static int? FactoryLender(TypeParameter slot, List<Parameter> parameters)
-    {
-        if(slot.ProjectedOwnership is not (OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef))
-        {
-            return null;
-        }
-
-        var input = parameters.FindIndex(parameter => ReferenceEquals(parameter.Type, slot));
-        return input >= 0 && input == parameters.FindLastIndex(parameter => ReferenceEquals(parameter.Type, slot))
-            && parameters[input].Modifier == ParameterModifier.ForQualification(slot.ProjectedOwnership.Value)
-            ? input : null;
-    }
-
     public void Resolve(MethodDeclarationNode methodDecl, IMethodHost host)
     {
         var name = methodDecl.Name.Lexeme;
         var access = CopyingMembers.Access(host, methodDecl, scopeResolver);
-        if(access == CopyAccess.Never)
+        if(MethodShape.IsOmitted(access))
         {
             return;
         }
@@ -98,66 +56,16 @@ internal sealed class MethodBuilder
                 context.Domains);
         }
 
-        methodScope.IsStatic = methodDecl.Closing is null && !methodDecl.Modifiers.IsDefaultOrEmpty && methodDecl.Modifiers.Any(modifier => modifier is StaticModifierModifierNode);
-        var constraints = methodDecl.Constraints;
-        var conditions = new List<TypeParameter>();
-        if(access == CopyAccess.WhereCopied && host is ClassType copying)
+        methodScope.IsStatic = MethodShape.IsStatic(methodDecl);
+        var owner = host as MemberType;
+        var conditions = MethodConditions.Select(access, methodDecl.Constraints, owner, method.TypeParametersList,
+            MethodReturnFacts.Instance, new ConditionSite(constraintResolver, methodScope, owner));
+        if(conditions.IsOmitted)
         {
-            var copied = CopyingMembers.CopiedSlot(copying);
-            methodScope.DeclareType(copied.Name, copied);
-            methodScope.Conditions.Add(copied);
-            conditions.Add(copied);
+            return;
         }
 
-        if(!constraints.IsDefaultOrEmpty && host is ClassType { DisciplineSlot: { } projected }
-            && !method.TypeParametersList.Exists(parameter => parameter.Name == projected.Name))
-        {
-            foreach(var clause in constraints.OfType<GenericConstraintClauseWhereClauseNode>().Where(clause => clause.Name.Lexeme == projected.Name))
-            {
-                if(clause.Constraints.Constraint is OwnedConstraintConstraintNode && clause.Constraints.Constraints.IsDefaultOrEmpty)
-                {
-                    if(projected.ProjectedOwnership != OwnershipKind.Owned)
-                    {
-                        return;
-                    }
-
-                    var proven = new TypeParameter(projected.Name, projected.Ordinal, methodScope, host as MistType)
-                    {
-                        EnclosingParameter = projected,
-                        ProjectedOwnership = OwnershipKind.Owned,
-                    };
-                    constraintResolver.Resolve([clause], [proven], methodScope);
-                    conditions.Add(proven);
-                    constraints = constraints.Remove(clause);
-                }
-            }
-        }
-
-        if(!constraints.IsDefaultOrEmpty && host is MemberType container)
-        {
-            foreach(var group in constraints.OfType<GenericConstraintClauseWhereClauseNode>().GroupBy(clause => clause.Name.Lexeme))
-            {
-                if(container.TypeParametersList.Find(parameter => parameter.Name == group.Key) is not { } enclosing
-                    || method.TypeParametersList.Exists(parameter => parameter.Name == group.Key))
-                {
-                    continue;
-                }
-
-                var assumption = new TypeParameter(enclosing.Name, enclosing.Ordinal, methodScope, container)
-                {
-                    EnclosingParameter = enclosing,
-                    ProjectedOwnership = enclosing.ProjectedOwnership,
-                };
-                assumption.ConstraintsList.AddRange(enclosing.ConstraintsList);
-                methodScope.DeclareType(group.Key, assumption);
-                constraintResolver.Resolve([.. group], [assumption], methodScope);
-                conditions.Add(assumption);
-                methodScope.Conditions.Add(assumption);
-                constraints = constraints.RemoveRange(group);
-            }
-        }
-
-        constraintResolver.ResolveGeneric(constraints, method.TypeParametersList, methodScope);
+        constraintResolver.ResolveGeneric(conditions.Remaining, method.TypeParametersList, methodScope);
 
         var common = delegateResolver.ResolveFullDelegate(methodDecl, methodScope, host, name);
         var closing = QualifiedMembers.Closing(methodDecl.Closing, host.Scope, scopeResolver);
@@ -170,87 +78,106 @@ internal sealed class MethodBuilder
         // method producing Task<int>, and every caller sees that type. The body still returns the
         // int -- see BodyBinder.BindDelegate, which unwraps this again for the body's own target.
         var declaredReturn = scopeResolver.ResolveReturnTypeWithFailure(methodDecl.ReturnType, methodScope, common.Parameters);
-        var returnType = modifiers.IsAsync
+        var returnType = MethodShape.ReturnsTask(modifiers)
             ? scopeResolver.ConstructTask(declaredReturn.Type)
             : declaredReturn.Type
             ;
-        int? projectedLoan = null;
-        var returnOwnership = MemberTypeBuilder.ResolveOwnership(methodDecl.ReturnOwnership);
-
-        if(methodDecl.Loan is not null && methodDecl.ReturnOwnership is null)
-        {
-            var source = common.Parameters.Find(parameter => parameter.Name == methodDecl.Loan.Source.Lexeme);
-            returnOwnership = source is not null && (TypeIdentity.Same(returnType, source.Type) || BorrowedElements.IsRelocation(host as MemberType, name, modifiers)) ? OwnershipKind.Borrowed : OwnershipKind.Owned;
-        }
-        else if(methodDecl.ReturnOwnership is null && modifiers.IsStatic && FactorySlot(host, returnType) is { } slot)
-        {
-            returnOwnership = OwnershipKind.Owned;
-            projectedLoan = FactoryLender(slot, common.Parameters);
-        }
-        else if(methodDecl.ReturnOwnership is null && (OptionalUnion.InnerType(declaredReturn.Type) ?? declaredReturn.Type) is TypeParameter { ProjectedOwnership: OwnershipKind.Owned })
-        {
-            returnOwnership = OwnershipKind.Owned;
-        }
+        var returned = MethodReturns.Plan(methodDecl, MemberTypeBuilder.ResolveOwnership(methodDecl.ReturnOwnership), owner, modifiers,
+            declaredReturn.Type, returnType, common.Parameters, common.Body is not null, MethodReturnFacts.Instance);
 
         var resolvedMethod = new Method(name, returnType, common.Parameters, modifiers)
         {
-            TaskCombiner = method.TypeParametersList.Count == 0 ? Combiner(host, name, modifiers, common.Parameters, returnType) : TaskCombiner.None,
+            TaskCombiner = TaskCombiners.Classify(owner, name, modifiers, method.TypeParametersList.Count, common.Parameters, returnType, MethodReturnFacts.Instance),
             ImplementedClosing = closing,
-            DeclaringType = host as MemberType,
+            DeclaringType = owner,
             DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = methodDecl,
             Body = common.Body,
-            ReturnOwnership = returnOwnership,
-            ReturnedLoanParameter = projectedLoan,
+            ReturnOwnership = returned.Ownership,
+            ReturnedLoanParameter = returned.Lender,
             ReturnTypeIsFailed = declaredReturn.IsFailed,
             Scope = methodScope,
         };
 
-        if(methodDecl.Loan is { } loan)
+        if(returned.RefusesLoan)
         {
-            var source = resolvedMethod.ParametersList.FindIndex(parameter => parameter.Name == loan.Source.Lexeme);
-            if(source == 0 && BorrowedElements.IsRelocation(resolvedMethod))
-            {
-                resolvedMethod.ReturnedLoanParameter = source;
-            }
-            else if(source >= 0 && resolvedMethod.ParametersList[source].Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
-                && !common.Modifiers.IsAsync && common.Body is not null
-                && (returnOwnership == OwnershipKind.Owned || (returnOwnership == OwnershipKind.Borrowed && TypeIdentity.Same(returnType, resolvedMethod.ParametersList[source].Type)))
-                && (OwnedDeclarations.IsOwned(returnType) || returnType is ConstructedType { Definition: ClassType { ProjectionSource: not null, ProjectionMode: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } }))
-            {
-                resolvedMethod.ReturnedLoanParameter = source;
-            }
-            else
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidReceiverCapture, loan, null, new NameValue(loan.Source.Lexeme));
-            }
+            var loan = methodDecl.Loan!;
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidReceiverCapture, loan, null, new NameValue(loan.Source.Lexeme));
         }
 
-        resolvedMethod.EnclosingConditions.AddRange(conditions);
+        resolvedMethod.EnclosingConditions.AddRange(conditions.Conditions.Cast<TypeParameter>());
         resolvedMethod.TypeParametersList.AddRange(method.TypeParametersList);
         foreach(var typeParameter in resolvedMethod.TypeParametersList)
         {
             typeParameter.DeclaringMethod = resolvedMethod;
         }
 
-        constraintResolver.ResolveRefinements(constraints, resolvedMethod.TypeParametersList, resolvedMethod.ParametersList, allowsStorage: host is ConcreteType);
+        constraintResolver.ResolveRefinements(conditions.Remaining, resolvedMethod.TypeParametersList, resolvedMethod.ParametersList, allowsStorage: host is ConcreteType);
 
         resolvedMethod.ContextBindingsList.AddRange(common.ContextBindings);
         resolvedMethod.DeclaredThisTier = common.DeclaredThisTier;
 
         context.Attributes.Build(methodDecl.Attributes, resolvedMethod.DeclaredAttributesList, host.Scope);
         host.MethodsList.Add(resolvedMethod);
-        if(resolvedMethod.TypeParametersList.Count > 0 || host is MemberType { TypeParametersList.Count: > 0 })
+        OverloadNames.Assign(resolvedMethod, host.MethodsList, owner, NameSite.Instance);
+    }
+
+    private sealed class ConditionSite(ConstraintResolver resolver, MethodScope scope, MemberType? owner) : IMethodConditionSite
+    {
+        public ITypeParameter CopiedSlot(IMemberType holder)
         {
-            var signature = OverloadSignature.Of(resolvedMethod, TypeSubstitution.Empty, null);
-            var family = host.MethodsList.Where(candidate => candidate.Name == name && OverloadSignature.Of(candidate, TypeSubstitution.Empty, null) == signature).ToList();
-            if(family.Count > 1 && family.Any(other => !OverloadSignature.Conditions(other).SequenceEqual(OverloadSignature.Conditions(resolvedMethod))))
+            return CopyingMembers.CopiedSlot((ClassType)holder);
+        }
+
+        public ITypeParameter Condition(ITypeParameter enclosing, OwnershipKind? mode, bool keepsBounds)
+        {
+            var source = (TypeParameter)enclosing;
+            var condition = new TypeParameter(source.Name, source.Ordinal, scope, owner)
             {
-                for(var i = 0; i < family.Count; i++)
-                {
-                    family[i].ConstraintOverloadName = $"{name}ʹ{i}";
-                }
+                EnclosingParameter = source,
+                ProjectedOwnership = mode,
+            };
+            if(keepsBounds)
+            {
+                condition.ConstraintsList.AddRange(source.ConstraintsList);
             }
+
+            return condition;
+        }
+
+        public void Declare(ITypeParameter condition)
+        {
+            scope.DeclareType(condition.Name, (TypeParameter)condition);
+        }
+
+        public void Resolve(IReadOnlyList<GenericConstraintClauseWhereClauseNode> clauses, ITypeParameter condition)
+        {
+            resolver.Resolve([.. clauses], [(TypeParameter)condition], scope);
+        }
+
+        public void Assume(ITypeParameter condition)
+        {
+            scope.Conditions.Add((TypeParameter)condition);
+        }
+    }
+
+    private sealed class NameSite : IOverloadNameSite
+    {
+        public static NameSite Instance { get; } = new();
+
+        public string? Signature(IMethod method)
+        {
+            return OverloadSignature.Of((Method)method, TypeSubstitution.Empty, null);
+        }
+
+        public IReadOnlyList<string> Conditions(IMethod method)
+        {
+            return [.. OverloadSignature.Conditions((Method)method)];
+        }
+
+        public void Name(IMethod method, string spelling)
+        {
+            ((Method)method).ConstraintOverloadName = spelling;
         }
     }
 }

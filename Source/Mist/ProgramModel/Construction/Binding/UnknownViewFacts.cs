@@ -1,5 +1,4 @@
 using Mist.ProgramModel.Construction.Binding.StorageWrites;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;

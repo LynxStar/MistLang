@@ -19,6 +19,27 @@ namespace Mist.Tests.Semantics;
 public sealed class ContextualExpressionTrialsDecisionTests
 {
     [Theory]
+    [InlineData("1", true, true)]
+    [InlineData("bad", false, true)]
+    [InlineData("missing", false, false)]
+    public void RetryingADeferredConstructionAdmitsOnlyEarlierFailures(string argument, bool strict, bool admitted)
+    {
+        var f = new BindingFragments();
+        _ = f.Local("bad", f.Built.Type("Int32"), failed: true);
+        var target = Taking(f, "Thing", "Int32");
+        var expression = New($"new({argument})");
+        var trials = Trials(f);
+        var retry = trials.AdmittingPriorFailures;
+
+        Assert.Equal(strict, trials.Fits(expression, target));
+        Assert.Same(retry, retry.AdmittingPriorFailures);
+        Assert.Equal(admitted, retry.Fits(expression, target));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Null(f.Binding.TargetType);
+        Assert.False(f.Binding.TargetTypeIsFailed);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ANestedConstructionThatCannotTakeItsArgumentRejectsTheOuterTrial(bool innerTakesTheArgument)

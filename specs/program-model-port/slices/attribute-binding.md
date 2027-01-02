@@ -67,8 +67,9 @@ A trial binding makes one deferral with its builder, as large as the field it re
 
 | Claim | Where |
 |---|---|
-| Spelling, arity and fallback; the steps of a closing; nested batches; what reaches a slot; when constructors are ranked; array priority | `AttributeDecisionTests`, Tier 1 |
-| The Mist path ran | The same class compares the assembly of each type with the one the build selected |
+| Spelling, arity and fallback; the steps of a closing; what reaches a slot; when constructors are ranked; array priority | `AttributeDecisionTests`, Tier 1 |
+| Nested batches keep their order and the enclosing one resumes | `AttributeDeferralTests`, Tier 2 |
+| The Mist path ran | `AttributeDecisionTests` compares the assembly of each type with the one the build selected |
 | A failed pass restores binding at once | `AttributeClassResolutionTests`, Tier 2 |
 | Real names, values, aliases, params forms, constants and access answer as before | `AttributeClassResolutionTests`, `AttributeBindingTests`, `AttributeFlagsBindingTests`, `OperatorAttributeTests`, Tier 2, unchanged |
 | Everything else is unchanged | The full suite on both builds |

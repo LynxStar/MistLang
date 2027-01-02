@@ -54,9 +54,10 @@ public sealed class AttributeDecisionTests
     {
         names.Declared["Mark"] = Shape(written);
         names.Declared["MarkAttribute"] = Shape(suffixed);
+        var node = ParsedSyntax.Parse("[Mark]", MistParser.WithPositions.ParseAttributeList).Attribute;
 
-        Assert.Same(expected(verified), AttributeLookup.Find(Written("[Mark]"), allowFallback: false, names, TypeReading.Instance));
-        Assert.Same(expected(final), AttributeLookup.Find(Written("[Mark]"), allowFallback: true, names, TypeReading.Instance));
+        Assert.Same(expected(verified), AttributeLookup.Find(node, allowFallback: false, names, TypeReading.Instance));
+        Assert.Same(expected(final), AttributeLookup.Find(node, allowFallback: true, names, TypeReading.Instance));
 
         IMistType? expected(string? spelling)
         {
@@ -71,7 +72,9 @@ public sealed class AttributeDecisionTests
     [InlineData("[Mark<Int32, String, Int32>]", "Mark<,,>, MarkAttribute<,,>")]
     public void BothSpellingsAreAskedOnceWrittenFirstAtTheWrittenArity(string text, string asked)
     {
-        Assert.Null(AttributeLookup.Find(Written(text), allowFallback: true, names, TypeReading.Instance));
+        var node = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseAttributeList).Attribute;
+
+        Assert.Null(AttributeLookup.Find(node, allowFallback: true, names, TypeReading.Instance));
         Assert.Equal(asked, string.Join(", ", names.Asked));
     }
 
@@ -84,42 +87,16 @@ public sealed class AttributeDecisionTests
     {
         var verified = Shape(definition)?.Type;
         var types = new Types(names);
+        var node = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseAttributeList).Attribute;
 
-        var found = AttributeLookup.Resolve(Written(text), verified, types, TypeReading.Instance);
+        var found = AttributeLookup.Resolve(node, verified, types, TypeReading.Instance);
 
         Assert.Equal(steps, string.Join(", ", types.Steps));
         Assert.Equal(verified is null ? 2 : 0, names.Asked.Count);
         Assert.NotSame(ErrorType.Instance, found);
 
         types.Open = true;
-        Assert.Same(ErrorType.Instance, AttributeLookup.Resolve(Written(text), verified, types, TypeReading.Instance));
-    }
-
-    [Fact]
-    public void NestedBatchesKeepTheirOwnOrderAndTheEnclosingOneResumes()
-    {
-        var deferral = new AttributeDeferral();
-        var target = new Target(names);
-
-        var outer = deferral.Open();
-        take("[A, B][C]");
-        var inner = deferral.Open();
-        take("[D]");
-        deferral.Close(inner);
-        take("[E]");
-        deferral.Close(outer);
-        Assert.Empty(target.Added);
-
-        take("[F]");
-        inner.Resolve();
-        outer.Resolve();
-
-        Assert.Equal(["F", "D", "A", "B", "C", "E"], target.Added);
-
-        void take(string text)
-        {
-            deferral.Take([.. text.Split(']', StringSplitOptions.RemoveEmptyEntries).Select(list => List(list + "]"))], target, TypeReading.Instance);
-        }
+        Assert.Same(ErrorType.Instance, AttributeLookup.Resolve(node, verified, types, TypeReading.Instance));
     }
 
     [Theory]
@@ -185,8 +162,9 @@ public sealed class AttributeDecisionTests
         {
             slot switch { "flags" => flags, "other" => other, "array" => facts.Array, _ => facts.Number },
         })]);
+        var node = ParsedSyntax.Parse("[Mark([1])]", MistParser.WithPositions.ParseAttributeList).Attribute;
         var literal = Assert.IsType<RegularExpressionAttributeExpressionNode>(
-            Assert.IsType<PositionalAttributeArgumentAttributeArgumentNode>(Written("[Mark([1])]").Arguments!.ArgList!.AttributeArgument).Value).Expr;
+            Assert.IsType<PositionalAttributeArgumentAttributeArgumentNode>(node.Arguments!.ArgList!.AttributeArgument).Value).Expr;
 
         var targets = Targeting(facts).Positional([new AttributeArgument(literal, null)]);
 
@@ -217,16 +195,6 @@ public sealed class AttributeDecisionTests
             default:
                 return null;
         }
-    }
-
-    private static AttributeListNode List(string text)
-    {
-        return ParsedSyntax.Parse(text, MistParser.WithPositions.ParseAttributeList);
-    }
-
-    private static AttributeNode Written(string text)
-    {
-        return List(text).Attribute;
     }
 
     private sealed class Names : IAttributeNames
@@ -287,21 +255,6 @@ public sealed class AttributeDecisionTests
         {
             Steps.Add(step);
             return closed;
-        }
-    }
-
-    private sealed class Target(Names names) : IAttributeTarget
-    {
-        public List<string> Added { get; } = [];
-
-        public TypeResult? Probe(string name)
-        {
-            return names.Probe(name);
-        }
-
-        public void Add(AttributeNode node, IMistType? verified)
-        {
-            Added.Add(node.Name.IDENTIFIER.Lexeme);
         }
     }
 

@@ -67,6 +67,21 @@ def _(folder):
         refuses(problem, seed.check, root)
 
 
+@case("a symbolic link is refused by name, whatever it points to and whether or not it is listed")
+def _(folder):
+    (folder / "elsewhere").mkdir()
+    for name, target in (("linked", folder / "elsewhere"), ("dangling", folder / "absent"), ("inner.dll", Path("mist.dll"))):
+        root = package(folder / name)
+        (root / name).symlink_to(target)
+        refuses(f"symbolic link {name}", seed.check, root)
+    root = package(folder / "dependency")
+    (root / "Dep.dll").rename(folder / "elsewhere/Dep.dll")
+    (root / "Dep.dll").symlink_to(folder / "elsewhere/Dep.dll")
+    refuses("symbolic link Dep.dll", seed.check, root)
+    relist(root)
+    refuses("symbolic link Dep.dll", seed.check, root)
+
+
 @case("a package whose files and manifest were both rewritten is refused by its identity")
 def _(folder):
     root = package(folder)

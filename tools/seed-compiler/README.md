@@ -66,9 +66,10 @@ the path replaced, under `located_configuration`, and `provenance.json` has thei
 
 ## What `prove` does
 
-It checks the package against the expected hash, copies it, and uses only the copy. The sandbox denies every process
-reads of this checkout, the main checkout, `~/.mist`, `~/.nuget`, the original package and each `--deny` path. The .NET
-root must match the manifest.
+It checks the package as `check` does, against the expected hash. A package that holds a symbolic link, or any file
+other than those its manifest lists, is refused. Then it copies the package and uses only the copy. The sandbox denies
+every process reads of this checkout, the main checkout, `~/.mist`, `~/.nuget`, the original package and each `--deny`
+path. The .NET root must match the manifest.
 
 1. Runs the unchanged `StandardSurface` sample from scratch and compares its output with the sample suite's expectation.
 2. Runs `mist steering` in an empty folder and compares the installed files with the package.

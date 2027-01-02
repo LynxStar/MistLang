@@ -56,11 +56,11 @@ AMBIENT = ["Directory.Build.props", "Directory.Build.targets", "Directory.Build.
 
 
 class Refusal(Exception):
-    """An input or destination the recipe does not accept."""
+    pass
 
 
 class Failure(Exception):
-    """A step ran and did not do what it must."""
+    pass
 
 
 def sha256(path):
@@ -84,7 +84,6 @@ def tree_digest(root):
 
 
 def neutral_sha256(path, source):
-    """The hash of a file the SDK writes the checkout's location into, as if the checkout were at /_."""
     return hashlib.sha256(Path(path).read_bytes().replace(str(source).encode(), b"/_")).hexdigest()
 
 
@@ -93,7 +92,6 @@ def write_json(path, value):
 
 
 def new_folder(path):
-    """Claims an absent or empty folder outside every Git checkout. Nothing here ever removes a folder."""
     folder = Path(path).expanduser().resolve()
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
         raise Refusal(f"{folder}: not a new or empty folder")
@@ -136,8 +134,6 @@ class Sdk:
 
 
 class Scratch:
-    """A private home, temp folder, package folder and environment under one owned folder."""
-
     def __init__(self, folder, sdk, deny=()):
         self.folder = folder
         self.sdk = sdk
@@ -214,7 +210,6 @@ def pins(revision):
 
 
 def pinned_checkout(target, commit, storm):
-    """Copies exactly the two pinned commits into repositories that share nothing with this one."""
     for origin, folder, pin in ((REPO, target, commit), (REPO / STORM, target / STORM, storm)):
         folder.mkdir(parents=True, exist_ok=True)
         git(folder, "init", "--quiet")
@@ -228,8 +223,6 @@ def pinned_checkout(target, commit, storm):
 
 
 class Roots:
-    """Names each absolute path by the declared root that holds it, and refuses one no root holds."""
-
     def __init__(self, **roots):
         self.roots = sorted(((name, str(path)) for name, path in roots.items()), key=lambda root: -len(root[1]))
 
@@ -242,7 +235,6 @@ class Roots:
 
 
 def compilations(log, source, roots):
-    """Reads what each C# compilation was given from the command line MSBuild ran."""
     found = {}
     for line in log.splitlines():
         if not re.match(r"\s*\S+/csc /noconfig ", line):
@@ -298,7 +290,6 @@ def restored(source, packages):
 
 
 def check_content(package, source):
-    """The shipped sources and embedded resources are the pinned commit's bytes."""
     for folder, pattern, name in CONTENT:
         for file in (source / folder).glob(pattern):
             shipped = package / name / file.relative_to(source / folder)
@@ -315,7 +306,6 @@ def check_content(package, source):
 
 
 def check(package, expect=None):
-    """Refuses a package unless its files are exactly those its manifest lists."""
     package = Path(package).expanduser().resolve()
     manifest = package / MANIFEST
     if not manifest.is_file():
@@ -330,6 +320,9 @@ def check(package, expect=None):
         raise Refusal(f"{manifest}: not a seed manifest ({error!r})")
     if record.get("schema") != SCHEMA:
         raise Refusal(f"{manifest}: schema {record.get('schema')}, expected {SCHEMA}")
+    links = [path.relative_to(package).as_posix() for path in sorted(package.rglob("*")) if path.is_symlink()]
+    if links:
+        raise Refusal(f"{package}: " + "; ".join(f"symbolic link {name}" for name in links))
     actual = hashes(package, skip={MANIFEST})
     problems = [f"missing {name}" for name in sorted(listed.keys() - actual.keys())]
     problems += [f"unlisted {name}" for name in sorted(actual.keys() - listed.keys())]
@@ -390,7 +383,6 @@ def build(arguments):
 
 
 def applications(trace):
-    """The managed application each .NET host start launched, in order, from the host's own trace."""
     return re.findall(r"^Launch host: .*?, app: (.*?), argc: ", trace, re.M)
 
 

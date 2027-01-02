@@ -1,6 +1,8 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -76,5 +78,39 @@ public sealed class ExtensionPropertyClosingTests
         }
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    public void AnUnknownBlockSlotIsReadOnlyByAnInstancePropertyWhoseReceiverCarriesItDirectly(bool isStatic, bool nested, bool refused)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var interner = f.Built.Interner;
+        var box = HandBuiltSlots.Generic(HandBuiltModel.Class("Box<>"), "N", integer);
+        var bag = HandBuiltModel.Class("Bag<>");
+        _ = DeclarationFragments.Parameter(bag, bag.Scope, "T");
+        IMistType receiver(IMistType argument)
+        {
+            var closed = interner.GetOrCreateConstructedType(box, [argument]);
+            return nested ? interner.GetOrCreateConstructedType(bag, [closed]) : closed;
+        }
+
+        var block = new ExtensionBlock("self", "", new Scope(null), null);
+        var slot = DeclarationFragments.Parameter(block, block.Scope, "N");
+        slot.IsDependent = true;
+        slot.Domain = integer;
+        block.ResolvedReceiverType = receiver(slot);
+        var size = new Property("Size", integer, new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = isStatic });
+        block.PropertiesList.Add(size);
+        var found = new ExtensionPropertyResult(size, block, TypeSubstitution.ForParameters([slot], [new UnknownValueType(integer)]));
+        var use = new SlotUse(found, f.Local("held", receiver(new UnknownValueType(integer))), interner);
+
+        Assert.Equal(refused, SlotInference.RefuseUncarried(use, readsArguments: false, HandBuiltModel.Node(), f.Builder));
+        Assert.Equal(
+            refused ? [nested ? "'N' cannot be inferred from an argument of type 'Bag<Box<unknown>>'" : "'N' cannot be inferred from an argument of type 'Box<unknown>'"] : [],
+            f.Diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Message.Split('.')[0]));
     }
 }

@@ -1,0 +1,35 @@
+using Mist.Generated;
+using Mist.ProgramModel.Model.Members;
+
+namespace Mist.ProgramModel.Construction.Members;
+
+public static class MethodShape
+{
+    public static bool IsOmitted(CopyAccess access)
+    {
+        return (int)access == (int)CopyAccess.Never;
+    }
+
+    public static bool IsStatic(MethodDeclarationNode node)
+    {
+        if (node.Closing is not void || node.Modifiers.IsDefaultOrEmpty)
+        {
+            return false;
+        }
+
+        foreach (var modifier in node.Modifiers)
+        {
+            if (modifier is StaticModifierModifierNode)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool ReturnsTask(MemberModifiers modifiers)
+    {
+        return modifiers.IsAsync;
+    }
+}

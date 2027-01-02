@@ -82,12 +82,12 @@ public sealed class ProjectedStorageTests
         var type = Assert.IsType<ClassType>(Storage(mode).DeclaringType);
         var slot = type.DisciplineSlot!;
         var value = new Parameter("value", slot, ParameterModifier.ForQualification(mode));
-        Assert.Same(slot, MethodBuilder.FactorySlot(type, new ConstructedType(type, [slot])));
-        Assert.Null(MethodBuilder.FactorySlot(type, new ConstructedType(OwnedClass("Other<>"), [slot])));
-        Assert.Null(MethodBuilder.FactorySlot(type, new ConstructedType(type, [Class("Other")])));
-        Assert.Null(MethodBuilder.FactoryLender(slot, []));
-        Assert.Null(MethodBuilder.FactoryLender(slot, [value, value]));
-        Assert.Equal(mode == OwnershipKind.Owned ? null : 0, MethodBuilder.FactoryLender(slot, [value]));
+        Assert.Same(slot, MethodReturns.FactorySlot(type, new ConstructedType(type, [slot]), MethodReturnFacts.Instance));
+        Assert.Null(MethodReturns.FactorySlot(type, new ConstructedType(OwnedClass("Other<>"), [slot]), MethodReturnFacts.Instance));
+        Assert.Null(MethodReturns.FactorySlot(type, new ConstructedType(type, [Class("Other")]), MethodReturnFacts.Instance));
+        Assert.Null(MethodReturns.FactoryLender(slot, [], MethodReturnFacts.Instance));
+        Assert.Null(MethodReturns.FactoryLender(slot, [value, value], MethodReturnFacts.Instance));
+        Assert.Equal(mode == OwnershipKind.Owned ? null : 0, MethodReturns.FactoryLender(slot, [value], MethodReturnFacts.Instance));
     }
 
     [Theory]

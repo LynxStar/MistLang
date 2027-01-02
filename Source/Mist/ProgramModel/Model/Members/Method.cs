@@ -9,13 +9,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Members;
 
-internal enum TaskCombiner
-{
-    None,
-    All,
-    Any,
-}
-
 internal sealed record EmptyStorageCondition(Field Field, int IndexParameter);
 
 internal class Method(

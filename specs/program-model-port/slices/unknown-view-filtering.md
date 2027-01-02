@@ -42,3 +42,38 @@ before, a filtered declared group keeps its paths and drops the rest, and an ext
 | `UnknownViewRules.ProgramModelSeed.cs` | Seed twin for the default build | The default build starts from a Mist compiler |
 | `UnknownViewFacts.cs` | Shows a member and its closing, a method group and an assignment target as contracts. It reads summaries, applies `TypeSubstitution` and asks `DefaultAnswers` | Summaries are read directly, and substitutions, default answers and bound expressions are Mist's |
 | `UnknownViews.cs` | The callers' signatures, the copy of a filtered group, and the diagnostic | `MethodGroupResult`, `BuilderContext` and the binders are Mist's |
+
+Mist does not dispose an enumerator it leaves early. The only lazy sequence here is `DefaultAnswers.Qualified`, which
+walks a list and has nothing to release.
+
+## Cost
+
+Measured through `UnknownViews` on an Apple arm64 machine with .NET 10 and Debug assemblies: the best of seven runs
+after warm-up, with 200,000 iterations for the receiver rows and 100,000 for the rest. The members have no body. Bytes
+are exact; the machine was shared, so the times only show that no row changes by an order of magnitude.
+
+| Operation | C# before | Seed twin | This contract, in Mist |
+|---|---|---|---|
+| Judge a concrete receiver | 252 ns, 432 B | 281 ns, 432 B | 284 ns, 552 B |
+| Judge a receiver closed with `unknown` | 239 ns, 432 B | 164 ns, 432 B | 196 ns, 552 B |
+| Filter a group of one reader | 457 ns, 712 B | 329 ns, 896 B | 322 ns, 952 B |
+| Filter a writer and a reader | 1,172 ns, 2,968 B | 1,154 ns, 3,432 B | 1,165 ns, 3,512 B |
+| Filter two extensions and two less specific ones | 1,160 ns, 3,184 B | 1,393 ns, 3,928 B | 1,442 ns, 4,032 B |
+| Store to a property | 582 ns, 1,712 B | 619 ns, 1,904 B | 607 ns, 1,928 B |
+| Read a property | 291 ns, 744 B | 313 ns, 888 B | 306 ns, 888 B |
+| Store to an intrinsic element | 88 ns, 296 B | 130 ns, 424 B | 163 ns, 448 B |
+
+The added bytes are one adapter per candidate, the index lists and the selection. Only the first row is paid by a
+program that closes nothing with `unknown`, and its difference is the walk's own, in its earlier slice.
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| First written parameter, first refusal, survivor order, unchanged and empty groups, default answers, deferral, store before read, static receivers, and what is never asked | `UnknownViewRulesTests`, Tier 1 |
+| Nested and enclosing unknown arguments, dependent slots, intrinsic elements | `UnknownViewDecisionTests`, Tier 1 |
+| A default answered by a known class through real entities | `StorageEffectsDecisionTests`, Tier 1 |
+| Group identity, paths, encloser and less specific candidates through the adapters, and the diagnostic the binders report | `UnknownViewBindingTests` and `UnknownViewMemberBindingTests`, Tier 2 |
+| Whole-program summaries reach the filter in either declaration order | `UnknownViewFilteringTests`, Tier 3 |
+| The selected assembly holds the rules | `UnknownViewRulesTests`, Tier 1. The Mist build compiles no twin, so no C# decision remains on the path |
+| Everything else is unchanged | The full suite on both builds |

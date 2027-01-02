@@ -1,0 +1,172 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model.Scopes;
+
+public abstract IImportLevel
+{
+    IMistType ErrorType { get; }
+    IMistType? FindType(string namespaceName, string name);
+}
+
+public abstract INamespaceLookup
+{
+    IMistType? FindType(string namespaceName, string name);
+    bool IsKnownNamespace(string name);
+    LookupResult NamespaceNamed(string name);
+}
+
+public sealed class ImportConflict
+{
+    public string First { get; }
+    public string Last { get; }
+
+    public ImportConflict(string first, string last)
+    {
+        this.First = first;
+        this.Last = last;
+    }
+}
+
+public readonly struct ImportAnswer
+{
+    public LookupResult Result { get; }
+    public ImportConflict? Conflict { get; }
+
+    public ImportAnswer(LookupResult result, ImportConflict? conflict)
+    {
+        this.Result = result;
+        this.Conflict = conflict;
+    }
+}
+
+public sealed class ImportList
+{
+    private readonly List<string> names;
+
+    public ImportList()
+    {
+        this.names = new List<string>();
+    }
+
+    public IReadOnlyList<string> Names => this.names;
+
+    public void Declare(string namespaceName)
+    {
+        if (!this.names.Contains(namespaceName))
+        {
+            this.names.Add(namespaceName);
+        }
+    }
+
+    public void Withdraw(string namespaceName)
+    {
+        this.names.Remove(namespaceName);
+    }
+
+    public ImportAnswer Lookup(string name, IImportLevel level)
+    {
+        var declared = this.Tier(name, true, level);
+        if (declared.Result is NotFoundResult)
+        {
+            return this.Tier(name, false, level);
+        }
+
+        return declared;
+    }
+
+    private ImportAnswer Tier(string name, bool fromMistSource, IImportLevel level)
+    {
+        IMistType? match = void;
+        var first = "";
+        string? last = void;
+        foreach (var imported in this.names)
+        {
+            if (level.FindType(imported, name) is IMistType found && found.Assembly.HasMistSource == fromMistSource)
+            {
+                if (match is IMistType held)
+                {
+                    if (!Object.ReferenceEquals(held, found))
+                    {
+                        last = imported;
+                    }
+                }
+                else
+                {
+                    match = found;
+                    first = imported;
+                }
+            }
+        }
+
+        if (last is string conflicting)
+        {
+            return new ImportAnswer(new TypeResult(level.ErrorType), new ImportConflict(first, conflicting));
+        }
+
+        if (match is IMistType only)
+        {
+            return new ImportAnswer(new TypeResult(only), void);
+        }
+
+        return new ImportAnswer(new NotFoundResult(), void);
+    }
+}
+
+public sealed class TopLevelTypes
+{
+    private readonly Dictionary<string, IMistType> types;
+
+    public TopLevelTypes()
+    {
+        this.types = new Dictionary<string, IMistType>();
+    }
+
+    public void Declare(string name, IMistType declared)
+    {
+        this.types[name] = declared;
+    }
+
+    public void Replace(IMistType replaced, IMistType replacement)
+    {
+        if (this.types.ContainsKey(replaced.Name) && Object.ReferenceEquals(this.types[replaced.Name], replaced))
+        {
+            this.types[replaced.Name] = replacement;
+        }
+    }
+
+    public ImportAnswer Lookup(string name, ImportList imports, IImportLevel level)
+    {
+        if (this.types.ContainsKey(name))
+        {
+            return new ImportAnswer(new TypeResult(this.types[name]), void);
+        }
+
+        return imports.Lookup(name, level);
+    }
+}
+
+public static class NamespaceLookup
+{
+    public static LookupResult Resolve(string namespaceName, string name, INamespaceLookup level)
+    {
+        if (level.FindType(namespaceName, name) is IMistType found)
+        {
+            return new TypeResult(found);
+        }
+
+        var nested = name;
+        if (namespaceName != "")
+        {
+            nested = $"{namespaceName}.{name}";
+        }
+
+        if (level.IsKnownNamespace(nested))
+        {
+            return level.NamespaceNamed(nested);
+        }
+
+        return new NotFoundResult();
+    }
+}

@@ -1,0 +1,260 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
+
+public enum StorageNodeKind
+{
+    Other,
+    MemberAccess,
+    Invocation,
+    FieldReference,
+    BackingFieldReference,
+    PropertyReference,
+    ExtensionProperty,
+    Index,
+    TypeReference,
+    Assignment,
+    CompoundAssignment,
+    Spread,
+    Creation,
+    Default,
+    Binary,
+    Unary,
+    ImplicitConversion,
+    Cast,
+    ForEach
+}
+
+public abstract IStorageNodes
+{
+    IEqualityComparer<IFailureValue> ValueIdentity { get; }
+
+    StorageNodeKind Kind(object node);
+    IFailureValue Target(IFailureValue assignment);
+    IFailureValue Value(IFailureValue assignment);
+    bool IsCoalescing(IFailureValue assignment);
+    IMethod? Applied(IFailureValue operation);
+    IFailureValue Left(IFailureValue binary);
+    IFailureValue Right(IFailureValue binary);
+    IFailureValue Operand(IFailureValue operation);
+    IMistType TargetType(IFailureValue conversion);
+    IFailureValue Receiver(IFailureValue access);
+    LookupResult? Member(IFailureValue access);
+    bool IsConditional(IFailureValue access);
+    IMistType ReferencedType(IFailureValue reference);
+    IProperty Property(IFailureValue access);
+    IReadOnlyList<IConstructedType> Path(IFailureValue reference);
+    IIndexer? Indexer(IFailureValue access);
+    IReadOnlyList<IFailureValue> Arguments(IFailureValue access);
+}
+
+public abstract IStorageRoutines
+{
+    void Call(IFailureValue invocation);
+    void Construction(IFailureValue creation);
+    void DefaultOf(IMistType defaulted);
+    void Operator(IMethod applied, IReadOnlyList<IMistType> operands);
+    void Enumeration(object loop);
+}
+
+public sealed class StorageCollection
+{
+    private readonly StorageAccesses accesses;
+    private readonly IStorageNodes nodes;
+    private readonly IStorageRoutines routines;
+    private readonly IStorageEffect effect;
+    private readonly HashSet<IFailureValue> written;
+    private readonly HashSet<IFailureValue> alsoRead;
+
+    public StorageCollection(StorageAccesses accesses, IStorageNodes nodes, IStorageRoutines routines, IStorageEffect effect)
+    {
+        this.accesses = accesses;
+        this.nodes = nodes;
+        this.routines = routines;
+        this.effect = effect;
+        this.written = new HashSet<IFailureValue>(nodes.ValueIdentity);
+        this.alsoRead = new HashSet<IFailureValue>(nodes.ValueIdentity);
+    }
+
+    public void Visit(object node)
+    {
+        var kind = (int)this.nodes.Kind(node);
+        if (kind == (int)StorageNodeKind.Other)
+        {
+            return;
+        }
+
+        if (kind == (int)StorageNodeKind.ForEach)
+        {
+            this.routines.Enumeration(node);
+        }
+        else if (node is IFailureValue value)
+        {
+            if (IsAccess(kind))
+            {
+                if (this.Reads(value))
+                {
+                    this.Access(kind, value, false, this.accesses.NoTypes);
+                }
+            }
+            else
+            {
+                this.Operation(kind, value);
+            }
+        }
+    }
+
+    private static bool IsAccess(int kind)
+    {
+        return kind == (int)StorageNodeKind.MemberAccess || kind == (int)StorageNodeKind.PropertyReference
+            || kind == (int)StorageNodeKind.Index || kind == (int)StorageNodeKind.ExtensionProperty;
+    }
+
+    private bool Reads(IFailureValue access)
+    {
+        return !this.written.Contains(access) || this.alsoRead.Contains(access);
+    }
+
+    private void Operation(int kind, IFailureValue value)
+    {
+        if (kind == (int)StorageNodeKind.Invocation)
+        {
+            this.routines.Call(value);
+        }
+        else if (kind == (int)StorageNodeKind.Assignment)
+        {
+            this.Assign(value);
+        }
+        else if (kind == (int)StorageNodeKind.CompoundAssignment)
+        {
+            this.Update(value);
+        }
+        else if (kind == (int)StorageNodeKind.Creation)
+        {
+            this.routines.Construction(value);
+        }
+        else if (kind == (int)StorageNodeKind.Default)
+        {
+            this.routines.DefaultOf(value.Type);
+        }
+        else if (this.nodes.Applied(value) is IMethod applied)
+        {
+            this.routines.Operator(applied, this.Operands(kind, value));
+        }
+    }
+
+    private void Assign(IFailureValue assignment)
+    {
+        var target = this.nodes.Target(assignment);
+        this.written.Add(target);
+        if (this.nodes.IsCoalescing(assignment))
+        {
+            this.alsoRead.Add(target);
+        }
+
+        this.Write(target, this.nodes.Value(assignment).Type);
+    }
+
+    private void Update(IFailureValue compound)
+    {
+        var target = this.nodes.Target(compound);
+        this.written.Add(target);
+        this.alsoRead.Add(target);
+        this.Write(target, target.Type);
+        if (this.nodes.Applied(compound) is IMethod applied)
+        {
+            this.routines.Operator(applied, Types(target.Type, this.nodes.Value(compound).Type));
+        }
+    }
+
+    private IReadOnlyList<IMistType> Operands(int kind, IFailureValue operation)
+    {
+        if (kind == (int)StorageNodeKind.Binary)
+        {
+            return Types(this.nodes.Left(operation).Type, this.nodes.Right(operation).Type);
+        }
+
+        if (kind == (int)StorageNodeKind.Unary)
+        {
+            return Types(this.nodes.Operand(operation).Type, void);
+        }
+
+        return Types(this.nodes.Operand(operation).Type, this.nodes.TargetType(operation));
+    }
+
+    private static IReadOnlyList<IMistType> Types(IMistType first, IMistType? second)
+    {
+        var types = new List<IMistType>(2);
+        types.Add(first);
+        if (second is IMistType other)
+        {
+            types.Add(other);
+        }
+
+        return types;
+    }
+
+    private void Write(IFailureValue target, IMistType stored)
+    {
+        var kind = (int)this.nodes.Kind(target);
+        if (kind == (int)StorageNodeKind.Spread)
+        {
+            this.Write(this.nodes.Operand(target), stored);
+        }
+        else if (this.IsDirect(kind, target))
+        {
+            this.effect.Mention(target.Type);
+        }
+        else if (IsAccess(kind))
+        {
+            this.Access(kind, target, true, Types(stored, void));
+        }
+    }
+
+    private bool IsDirect(int kind, IFailureValue target)
+    {
+        return kind == (int)StorageNodeKind.FieldReference || kind == (int)StorageNodeKind.BackingFieldReference
+            || (kind == (int)StorageNodeKind.MemberAccess && this.nodes.Member(target) is FieldResult)
+            || (kind == (int)StorageNodeKind.Index && this.nodes.Indexer(target) is void);
+    }
+
+    private void Access(int kind, IFailureValue access, bool isStore, IReadOnlyList<IMistType> stored)
+    {
+        if (kind == (int)StorageNodeKind.MemberAccess)
+        {
+            if (this.nodes.Member(access) is PropertyResult found)
+            {
+                this.accesses.Accessor(found.Declared, isStore, this.accesses.ReceiverConstructed(access), found.Path, stored, this.effect);
+            }
+        }
+        else if (kind == (int)StorageNodeKind.PropertyReference)
+        {
+            this.accesses.Accessor(this.nodes.Property(access), isStore, void, this.nodes.Path(access), stored, this.effect);
+        }
+        else if (kind == (int)StorageNodeKind.ExtensionProperty)
+        {
+            this.accesses.ExtensionAccessor(this.nodes.Property(access), isStore, this.nodes.Receiver(access).Type, stored, this.effect);
+        }
+        else if (this.nodes.Indexer(access) is IIndexer indexer)
+        {
+            this.accesses.Member(indexer, isStore, this.nodes.Receiver(access).Type, this.Passed(access, stored), this.effect);
+        }
+    }
+
+    private List<IMistType> Passed(IFailureValue access, IReadOnlyList<IMistType> stored)
+    {
+        var arguments = this.nodes.Arguments(access);
+        var types = new List<IMistType>(arguments.Count + stored.Count);
+        for (var index = 0; index < arguments.Count; index = index + 1)
+        {
+            types.Add(arguments[index].Type);
+        }
+
+        types.AddRange(stored);
+        return types;
+    }
+}

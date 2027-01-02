@@ -86,7 +86,7 @@ public sealed class AsConversionClassificationTests
             "unknown-to-concrete" => (UnknownType.Instance, integer),
             "int-to-long" => (integer, model.Type("Int64")),
             "optional-to-its-value" => (model.Interner.GetOrCreateUnionType([integer, model.Type("Void")]), integer),
-            "union-to-the-constituent-that-holds-it" => (model.Interner.GetOrCreateUnionType([model.Type("Int64"), whole]), integer),
+            "union-to-the-constituent-that-holds-it" => (new UnionType([model.Type("Int64"), whole]), integer),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
         };
     }

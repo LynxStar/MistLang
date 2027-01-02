@@ -1,0 +1,173 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
+
+public abstract IStorageEffect
+{
+    void Mention(IMistType stored);
+    void ReachProperty(IProperty property, bool isStore, IClosingSubstitution closing);
+    void ReachIndexer(IIndexer indexer, bool isStore, IClosingSubstitution closing);
+}
+
+public abstract IStorageClosings
+{
+    IEqualityComparer<IProperty> PropertyIdentity { get; }
+    IClosingSubstitution Empty { get; }
+
+    IMistType Unwrap(IMistType written);
+    IMistType NonVoidPortion(IMistType written);
+    bool IsDeclaredByType(IProperty property);
+    IMemberType? DeclaringType(IIndexer indexer);
+    Standard.IEnumerable<IExtensionBlock> Blocks();
+    IMistType? ReceiverShape(IExtensionBlock block);
+    IReadOnlyList<IMistType>? Unify(IExtensionBlock block, IMistType declared, IMistType receiver);
+    IClosingSubstitution ForParameters(IExtensionBlock block, IReadOnlyList<IMistType> arguments);
+    IClosingSubstitution ForPath(IConstructedType? receiver, IReadOnlyList<IConstructedType> path);
+    IClosingSubstitution? Inherited(IMistType receiver, IMemberType declaring);
+}
+
+public sealed class StorageAccesses
+{
+    private readonly IStorageClosings closings;
+    private readonly IStorageNodes nodes;
+    private Dictionary<IProperty, IExtensionBlock>? blocks;
+
+    public IReadOnlyList<IMistType> NoTypes { get; }
+
+    public StorageAccesses(IStorageClosings closings, IStorageNodes nodes)
+    {
+        this.closings = closings;
+        this.nodes = nodes;
+        this.blocks = void;
+        this.NoTypes = new List<IMistType>();
+    }
+
+    public static void Foreign(IReadOnlyList<IMistType> arguments, IStorageEffect effect)
+    {
+        for (var index = 0; index < arguments.Count; index = index + 1)
+        {
+            effect.Mention(arguments[index]);
+        }
+    }
+
+    public void Accessor(
+        IProperty property, bool isStore, IConstructedType? receiver, IReadOnlyList<IConstructedType> path,
+        IReadOnlyList<IMistType> foreign, IStorageEffect effect)
+    {
+        if (this.closings.IsDeclaredByType(property))
+        {
+            effect.ReachProperty(property, isStore, this.closings.ForPath(receiver, path));
+            return;
+        }
+
+        Foreign(foreign, effect);
+    }
+
+    public void Member(IIndexer indexer, bool isStore, IMistType receiver, IReadOnlyList<IMistType> foreign, IStorageEffect effect)
+    {
+        if (this.closings.DeclaringType(indexer) is IMemberType declaring
+            && this.closings.Inherited(receiver, declaring) is IClosingSubstitution closing)
+        {
+            effect.ReachIndexer(indexer, isStore, closing);
+            return;
+        }
+
+        Foreign(foreign, effect);
+    }
+
+    public void ExtensionAccessor(
+        IProperty property, bool isStore, IMistType receiver, IReadOnlyList<IMistType> foreign, IStorageEffect effect)
+    {
+        if (this.BlockOf(property) is IExtensionBlock block && this.BlockClosing(block, receiver) is IClosingSubstitution closing)
+        {
+            effect.ReachProperty(property, isStore, closing);
+            return;
+        }
+
+        effect.Mention(receiver);
+        Foreign(foreign, effect);
+    }
+
+    public IMistType? ReceiverType(IFailureValue callee)
+    {
+        if ((int)this.nodes.Kind(callee) != (int)StorageNodeKind.MemberAccess)
+        {
+            return void;
+        }
+
+        var receiver = this.nodes.Receiver(callee);
+        var found = receiver.Type;
+        if ((int)this.nodes.Kind(receiver) == (int)StorageNodeKind.TypeReference)
+        {
+            found = this.nodes.ReferencedType(receiver);
+        }
+
+        if (this.nodes.IsConditional(callee))
+        {
+            return this.closings.NonVoidPortion(found);
+        }
+
+        return found;
+    }
+
+    public IConstructedType? ReceiverConstructed(IFailureValue access)
+    {
+        if (this.ReceiverType(access) is IMistType found && this.closings.Unwrap(found) is IConstructedType constructed)
+        {
+            return constructed;
+        }
+
+        return void;
+    }
+
+    private IExtensionBlock? BlockOf(IProperty property)
+    {
+        var known = this.KnownBlocks();
+        if (known.ContainsKey(property))
+        {
+            return known[property];
+        }
+
+        return void;
+    }
+
+    private Dictionary<IProperty, IExtensionBlock> KnownBlocks()
+    {
+        if (this.blocks is Dictionary<IProperty, IExtensionBlock> known)
+        {
+            return known;
+        }
+
+        var gathered = new Dictionary<IProperty, IExtensionBlock>(this.closings.PropertyIdentity);
+        foreach (var block in this.closings.Blocks())
+        {
+            foreach (var declared in block.Properties)
+            {
+                gathered[declared] = block;
+            }
+        }
+
+        this.blocks = gathered;
+        return gathered;
+    }
+
+    private IClosingSubstitution? BlockClosing(IExtensionBlock block, IMistType receiver)
+    {
+        if (block.TypeParameters.Count == 0)
+        {
+            return this.closings.Empty;
+        }
+
+        if (this.closings.ReceiverShape(block) is IMistType declared
+            && this.closings.Unify(block, declared, receiver) is IReadOnlyList<IMistType> arguments)
+        {
+            return this.closings.ForParameters(block, arguments);
+        }
+
+        return void;
+    }
+}

@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -21,7 +22,7 @@ internal class Method(
     string name,
     IMistType returnType,
     List<Parameter> parameters,
-    MemberModifiers modifiers) : IMethod, IHasTypeParameters, IHasAttributes, IOverload
+    MemberModifiers modifiers) : IMethod, IHasTypeParameters, IHasAttributes, IOverload, IStorageWriteMember
 {
     public string Name { get; } = name;
 

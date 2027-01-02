@@ -14,12 +14,12 @@ internal static class FlagsBinder
 {
     internal static EnumType? Expected(BindingContext ctx, BuilderContext context)
     {
-        if(ctx.IsOperand || ctx.TargetTypeIsFailed || Target(ctx.TargetType, context) is not { } flags)
+        if(!FlagTrials.CanTarget(ctx.IsOperand, ctx.TargetTypeIsFailed) || Target(ctx.TargetType, context) is not { } flags)
         {
             return null;
         }
 
-        if(ctx.Flags.IsWithheld)
+        if(FlagTrials.Request(ctx.Flags.IsWithheld) == FlagTrial.Notify)
         {
             ctx.Flags.WasWanted = true;
             return null;
@@ -50,7 +50,7 @@ internal static class FlagsBinder
 
     internal static EnumType? Indexed(Expression receiver, BuilderContext context)
     {
-        return receiver is TypeReferenceExpression { ReferencedType: not TypeParameter }
+        return !FlagTrials.CanIndex(receiver is TypeReferenceExpression, receiver is TypeReferenceExpression { ReferencedType: TypeParameter })
             ? null
             : FlagsTarget.Enum(receiver.Type, context.ProgramModel.TypeInterner);
     }
@@ -65,12 +65,13 @@ internal static class FlagsBinder
 
         flags = ImplicitConversions.At(flags, type, context.ProgramModel.TypeInterner, (ctx.Scope, context));
 
-        if(PriorFailure.Of(receiver) || PriorFailure.Of(flags))
+        var read = FlagTrials.Read(PriorFailure.Of(receiver) || PriorFailure.Of(flags), () => ctx.AccessAt(node) == StorageAccess.ReadWrite);
+        if(read == FlagRead.Failed)
         {
             return new ErrorExpression(node, [receiver, flags]);
         }
 
-        if(ctx.AccessAt(node) == StorageAccess.ReadWrite)
+        if(read == FlagRead.NotVariable)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FlagIsNotAVariable, node, null, new NameValue(FlagReadDecision.Spelled(receiver)));
             return new ErrorExpression(node, [receiver, flags]);
@@ -180,8 +181,7 @@ internal static class FlagsBinder
         }
 
         var (bound, failed) = AsArray(expression, ctx, context);
-
-        return failed && MayCombine(bound, context);
+        return FlagTrials.AwaitsOverload(failed, bound, new FlagElementFacts(context.ProgramModel.TypeInterner));
     }
 
     /// <summary>
@@ -197,29 +197,31 @@ internal static class FlagsBinder
     {
         var (first, wanted) = ctx.Flags.Withhold(() => select(arguments));
 
-        if(written is null || (Answers(first, arguments, context) && !(wanted && MisfitsLambda(first, arguments, ctx, context))) || !(wanted || arguments.Any(argument => MayCombine(argument, context))))
+        var call = new Call<T>(first, arguments, ctx, context);
+        var action = FlagTrials.Choose(call, written is not null, wanted, ctx.Flags.IsWithheld);
+        if(action == FlagTrial.Keep)
         {
             return (arguments, first);
         }
 
-        if(ctx.Flags.IsWithheld)
+        if(action == FlagTrial.Notify)
         {
             ctx.Flags.WasWanted = true;
         }
         else
         {
-            var expressions = written.GetAllExpressions();
+            var expressions = written!.GetAllExpressions();
             IReadOnlyList<Expression> open = [.. arguments.Select(argument =>
                 MayCombine(argument, context) ? new UnboundContextualExpression(expressions.First(expression => holds(expression, argument.Node))) : argument)];
             var second = ctx.Flags.ChooseAgain(() => select(open));
 
-            if(second.Selected is not null || second.Ambiguous.Count > 0)
+            if(FlagTrials.KeepSecond(second.Selected is not null, second.Ambiguous.Count > 0))
             {
                 return (open, second);
             }
         }
 
-        return first.Selected is null
+        return FlagTrials.RecoverArguments(call)
             ? ([.. arguments.Select(argument => argument is UnboundContextualExpression { Syntax: var syntax } deferred && !ArgumentBinder.NeedsTarget(syntax)
                 ? ContextualExpressionTrials.BindAgainst(deferred, null, ctx, context)
                 : argument)], first)
@@ -236,12 +238,13 @@ internal static class FlagsBinder
     {
         var (first, wanted) = ctx.Flags.Withhold(attempt);
 
-        if(first is not null || !wanted)
+        var action = FlagTrials.Retry(first is not null, wanted, ctx.Flags.IsWithheld);
+        if(action == FlagTrial.Keep)
         {
             return first;
         }
 
-        if(ctx.Flags.IsWithheld)
+        if(action == FlagTrial.Notify)
         {
             ctx.Flags.WasWanted = true;
             return null;
@@ -260,12 +263,14 @@ internal static class FlagsBinder
 
         var (natural, failed) = ctx.Attempt(context, (child, builder) => ExpressionBinder.BindExpression(written, child, builder), nestedScope: true);
 
-        if(!MayCombine(natural, context) || (!failed && select(natural) is { } first && Answers(first, [natural], context)))
+        var action = FlagTrials.Index(MayCombine(natural, context), failed,
+            () => select(natural) is { } first && FlagTrials.Answers(new Call<Indexer>(first, [natural], ctx, context)), ctx.Flags.IsWithheld);
+        if(action == FlagTrial.Keep)
         {
             return null;
         }
 
-        if(ctx.Flags.IsWithheld)
+        if(action == FlagTrial.Notify)
         {
             ctx.Flags.WasWanted = true;
             return null;
@@ -280,28 +285,14 @@ internal static class FlagsBinder
 
     internal static bool HoldsForeignElement(Expression bound, bool inSecondChoice, TypeInterner interner)
     {
-        return BodyWalker.DescendantsAndSelf(bound).Any(part => part switch
-        {
-            FlagsLiteralExpression flags => flags.Elements.Any(element => misfits(element, flags.Type)),
-            ArrayLiteralExpression array when inSecondChoice && LiteralBinder.ArrayElementType(array.Type) is { } type => array.Elements.Any(element => misfits(element, type)),
-            SwitchExpression selection when inSecondChoice => selection.Arms.Any(arm => misfits(arm.Result, selection.Type)),
-            _ => false,
-        });
-
-        bool misfits(Expression element, IMistType slot)
-        {
-            return !ConversionClassifier.IsImplicit(element.Type, slot, interner) && !ConstantConversion.Fits(element, slot)
-                && !TupleLiteralConversion.Fits(element, slot, interner);
-        }
+        var facts = new FlagElementFacts(interner);
+        return BodyWalker.DescendantsAndSelf(bound).Any(part => part is Expression value && FlagElements.Foreign(value, inSecondChoice, facts));
     }
 
     internal static bool MisfitsLambda<T>(OverloadChoice<T> choice, IReadOnlyList<Expression> arguments, BindingContext ctx, BuilderContext context)
         where T : class, IOverload
     {
-        return choice.Selected is not null && ctx.Flags.Withhold(() => arguments.Where((argument, i) => argument is UnboundLambdaExpression lambda
-            && HoldsForeignElement(
-                LambdaTrials.TryAgainst(lambda, choice.Form.Arguments[i].Target, ctx, context).Bound,
-                inSecondChoice: true, context.ProgramModel.TypeInterner)).Any()).Result;
+        return new Call<T>(choice, arguments, ctx, context).MisfitsLambda();
     }
 
     private static BindingAttempt<Expression> AsArray(ExpressionNode expression, BindingContext ctx, BuilderContext context)
@@ -309,59 +300,38 @@ internal static class FlagsBinder
         return ctx.Attempt(context, (child, builder) => ContextualExpressionTrials.BindAgainst(new(expression), null, child, builder), nestedScope: true);
     }
 
-    private static bool Answers<T>(OverloadChoice<T> choice, IReadOnlyList<Expression> arguments, BuilderContext context)
-        where T : class, IOverload
-    {
-        return choice.Ambiguous.Count > 0
-            || (choice.Selected is not null && !arguments.Where((argument, i) =>
-                MayCombine(argument, context) && Target(choice.Form.Arguments[i].Target, context) is not null).Any());
-    }
-
     private static bool MayCombine(Expression value, BuilderContext context)
     {
-        EnumType? shared = null;
-
-        return isLiteral(value) && combines(value);
-
-        static bool isLiteral(Expression part)
-        {
-            return part.Node is ArrayLiteralExpressionPrimaryNode || (Arms(part) is { Count: > 0 } arms && arms.All(isLiteral));
-        }
-
-        bool combines(Expression part)
-        {
-            if(Arms(part) is { } arms)
-            {
-                return arms.All(combines);
-            }
-
-            if(part.Node is ArrayLiteralExpressionPrimaryNode literal)
-            {
-                return literal.Elements is null || (Elements(part) is { Count: > 0 } elements && elements.All(combines));
-            }
-
-            return Compared(part, context) is { } flags && ReferenceEquals(shared ??= flags, flags);
-        }
+        return FlagElements.MayCombine(value, new FlagElementFacts(context.ProgramModel.TypeInterner));
     }
 
-    private static IReadOnlyList<Expression>? Arms(Expression value)
+    private sealed class Call<T>(OverloadChoice<T> choice, IReadOnlyList<Expression> arguments, BindingContext ctx, BuilderContext context) : IFlagCall
+        where T : class, IOverload
     {
-        return value switch
-        {
-            SwitchExpression selection => [.. selection.Arms.Select(arm => arm.Result)],
-            ErrorExpression { Children: [SwitchExpression selection] } => Arms(selection),
-            _ => null,
-        };
-    }
+        public bool Selected => choice.Selected is not null;
+        public bool Ambiguous => choice.Ambiguous.Count > 0;
+        public int Count => arguments.Count;
 
-    private static IReadOnlyList<Expression> Elements(Expression literal)
-    {
-        return literal switch
+        public bool MayCombine(int index)
         {
-            ArrayLiteralExpression array => array.Elements,
-            FlagsLiteralExpression flags => flags.Elements,
-            ErrorExpression failed => failed.Children,
-            _ => [],
-        };
+            return FlagsBinder.MayCombine(arguments[index], context);
+        }
+
+        public bool FlagsSlot(int index)
+        {
+            return Target(choice.Form.Arguments[index].Target, context) is not null;
+        }
+
+        public bool MisfitsLambda()
+        {
+            return Selected && ctx.Flags.Withhold(() => FlagTrials.MisfitsLambda(this)).Result;
+        }
+
+        public bool LambdaHasForeignElement(int index)
+        {
+            return arguments[index] is UnboundLambdaExpression lambda && HoldsForeignElement(
+                LambdaTrials.TryAgainst(lambda, choice.Form.Arguments[index].Target, ctx, context).Bound,
+                inSecondChoice: true, context.ProgramModel.TypeInterner);
+        }
     }
 }

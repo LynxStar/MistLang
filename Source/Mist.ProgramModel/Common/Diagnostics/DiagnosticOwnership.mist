@@ -1,0 +1,247 @@
+using Mist.ProgramModel.Contracts.Diagnostics;
+using System;
+using System.Runtime.CompilerServices;
+using System.Collections.Generic;
+
+namespace Mist.Common.Diagnostics;
+
+internal sealed class OwnerIdentity : IEqualityComparer<ReplayHandle>
+{
+    public static readonly OwnerIdentity Instance = new OwnerIdentity();
+
+    public bool Equals(ReplayHandle left, ReplayHandle right)
+    {
+        return Object.ReferenceEquals(left.Value, right.Value);
+    }
+
+    public int GetHashCode(ReplayHandle key)
+    {
+        return RuntimeHelpers.GetHashCode(key.Value);
+    }
+}
+
+public abstract IReplayFacts
+{
+    int Ordinal(object occurrence);
+    object Descriptor(object occurrence);
+    bool IsError(object occurrence);
+}
+
+public sealed class DiagnosticOwnership
+{
+    private readonly IReplayFacts facts;
+    private readonly Dictionary<ReplayHandle, Dictionary<ReplayHandle, List<ReplayHandle>>> sources;
+    private ReplayCursor? replay;
+
+    public DiagnosticOwnership(IReplayFacts facts)
+    {
+        this.facts = facts;
+        this.sources = new Dictionary<ReplayHandle, Dictionary<ReplayHandle, List<ReplayHandle>>>(OwnerIdentity.Instance);
+    }
+
+    private DiagnosticOwnership(DiagnosticOwnership parent, ReplayCursor cursor)
+    {
+        this.facts = parent.facts;
+        this.sources = parent.sources;
+        this.replay = cursor;
+    }
+
+    public DiagnosticOwnership Fork()
+    {
+        if (this.replay is ReplayCursor active)
+        {
+            return new DiagnosticOwnership(this, active.Fork());
+        }
+
+        return new DiagnosticOwnership(this.facts);
+    }
+
+    public void Absorb(DiagnosticOwnership child)
+    {
+        if (child.replay is ReplayCursor cursor)
+        {
+            if (this.replay is ReplayCursor active)
+            {
+                active.Advance(cursor);
+            }
+
+            return;
+        }
+
+        foreach (var entry in child.sources)
+        {
+            foreach (var bucket in entry.Value)
+            {
+                foreach (var occurrence in bucket.Value)
+                {
+                    this.Record(entry.Key.Value, occurrence.Value);
+                }
+            }
+        }
+    }
+
+    public ReplayCursor Begin(IReadOnlyList<object> reports)
+    {
+        var admitted = new HashSet<int>();
+        for (var i = 0; i < reports.Count; i = i + 1)
+        {
+            _ = admitted.Add(this.facts.Ordinal(reports[i]));
+        }
+
+        var cursor = new ReplayCursor(this.replay, admitted);
+        this.replay = cursor;
+        return cursor;
+    }
+
+    public void End(ReplayCursor cursor)
+    {
+        this.replay = cursor.Enclosing;
+    }
+
+    public object? Previous(object source, object key, bool clean)
+    {
+        var owner = new ReplayHandle(source);
+        var descriptor = new ReplayHandle(key);
+        if (clean && this.replay is ReplayCursor active && this.sources.ContainsKey(owner))
+        {
+            var findings = this.sources[owner];
+            if (findings.ContainsKey(descriptor))
+            {
+                return active.Next(owner, descriptor, findings[descriptor], this.facts);
+            }
+        }
+
+        return void;
+    }
+
+    public void Record(object source, object occurrence)
+    {
+        if (this.replay is ReplayCursor || !this.facts.IsError(occurrence))
+        {
+            return;
+        }
+
+        var owner = new ReplayHandle(source);
+        if (!this.sources.ContainsKey(owner))
+        {
+            this.sources.Add(owner, new Dictionary<ReplayHandle, List<ReplayHandle>>());
+        }
+
+        var findings = this.sources[owner];
+        var descriptor = new ReplayHandle(this.facts.Descriptor(occurrence));
+        if (!findings.ContainsKey(descriptor))
+        {
+            findings.Add(descriptor, new List<ReplayHandle>());
+        }
+
+        var occurrences = findings[descriptor];
+        var ordinal = this.facts.Ordinal(occurrence);
+        foreach (var existing in occurrences)
+        {
+            if (this.facts.Ordinal(existing.Value) == ordinal)
+            {
+                return;
+            }
+        }
+
+        occurrences.Add(new ReplayHandle(occurrence));
+    }
+}
+
+public sealed class ReplayCursor
+{
+    internal ReplayCursor? Enclosing { get; }
+    private readonly HashSet<int> admitted;
+    private readonly Dictionary<ReplayHandle, Dictionary<ReplayHandle, int>> positions;
+
+    internal ReplayCursor(ReplayCursor? enclosing, HashSet<int> admitted)
+    {
+        this.Enclosing = enclosing;
+        this.admitted = admitted;
+        this.positions = new Dictionary<ReplayHandle, Dictionary<ReplayHandle, int>>(OwnerIdentity.Instance);
+    }
+
+    internal ReplayCursor Fork()
+    {
+        var cursor = new ReplayCursor(void, this.admitted);
+        cursor.Advance(this);
+        return cursor;
+    }
+
+    internal void Advance(ReplayCursor child)
+    {
+        foreach (var entry in child.positions)
+        {
+            if (!this.positions.ContainsKey(entry.Key))
+            {
+                this.positions.Add(entry.Key, new Dictionary<ReplayHandle, int>(entry.Value));
+            }
+            else
+            {
+                var descriptors = this.positions[entry.Key];
+                foreach (var consumed in entry.Value)
+                {
+                    if (!descriptors.ContainsKey(consumed.Key) || descriptors[consumed.Key] < consumed.Value)
+                    {
+                        descriptors[consumed.Key] = consumed.Value;
+                    }
+                }
+            }
+        }
+    }
+
+    internal object? Next(ReplayHandle owner, ReplayHandle descriptor, List<ReplayHandle> occurrences, IReplayFacts facts)
+    {
+        if (!this.positions.ContainsKey(owner))
+        {
+            this.positions.Add(owner, new Dictionary<ReplayHandle, int>());
+        }
+
+        var descriptors = this.positions[owner];
+        var position = 0;
+        if (descriptors.ContainsKey(descriptor))
+        {
+            position = descriptors[descriptor];
+        }
+
+        while (position < occurrences.Count && !this.admitted.Contains(facts.Ordinal(occurrences[position].Value)))
+        {
+            position = position + 1;
+        }
+
+        descriptors[descriptor] = position + 1;
+        if (position < occurrences.Count)
+        {
+            return occurrences[position].Value;
+        }
+
+        return void;
+    }
+}
+
+public sealed class WithheldDecision
+{
+    public bool Decided { get; private set; }
+
+    public bool TryCommit(DiagnosticOwnership parent, DiagnosticOwnership? child, Standard.Action append)
+    {
+        if (this.Decided)
+        {
+            return false;
+        }
+
+        if (child is DiagnosticOwnership trial)
+        {
+            parent.Absorb(trial);
+        }
+
+        append();
+        this.Decided = true;
+        return true;
+    }
+
+    public void Discard()
+    {
+        this.Decided = true;
+    }
+}

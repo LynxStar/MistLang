@@ -1,7 +1,9 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel;
 
@@ -13,15 +15,12 @@ internal static class TaskResult
 {
     public static IMistType Yielded(IMistType returnType, bool isAsync)
     {
-        return isAsync ? Of(returnType) ?? returnType : returnType;
+        return TaskRecognition.Yielded(returnType, isAsync);
     }
 
     public static IMistType? Of(IMistType type)
     {
-        return type is ConstructedType { TypeArguments.Count: 1 } constructed && IsTaskDefinition(constructed)
-            ? constructed.TypeArguments[0]
-            : null
-            ;
+        return TaskRecognition.ResultOf(type);
     }
 
     /// <summary>
@@ -30,26 +29,22 @@ internal static class TaskResult
     /// </summary>
     public static IMistType Unaliased(IMistType type)
     {
-        return type is TypeAlias { AliasedType: ConstructedType aliased }
-            && (type.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName || type.FullyQualifiedName == WellKnownTypes.ValueTask.FullyQualifiedName)
-            ? aliased
-            : type;
+        return TaskRecognition.Unaliased(type);
     }
 
     public static bool IsTask(IMistType type)
     {
-        return Of(type) is not null;
+        return TaskRecognition.IsTask(type);
     }
 
     public static bool Awaits(IMistType type)
     {
-        return IsTask(type) || (UnionMembers.Of(type) is { } members && members.Any(Awaits));
+        return TaskRecognition.Awaits(type);
     }
 
     public static bool IsValueTask(IMistType type)
     {
-        return type is ConstructedType { TypeArguments.Count: 1 } constructed
-            && string.Equals(constructed.Definition.FullyQualifiedName, WellKnownTypes.ValueTaskGeneric.FullyQualifiedName, StringComparison.Ordinal);
+        return TaskRecognition.IsValueTask(type);
     }
 
     /// <summary>
@@ -59,24 +54,36 @@ internal static class TaskResult
     /// </summary>
     public static bool IsDrop(Method method)
     {
-        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsIntrinsic: true, DeclaringType: { } declaring }
-            && (string.Equals(declaring.FullyQualifiedName, WellKnownTypes.TaskGeneric.FullyQualifiedName, StringComparison.Ordinal)
-                || string.Equals(declaring.FullyQualifiedName, WellKnownTypes.ValueTaskGeneric.FullyQualifiedName, StringComparison.Ordinal));
+        return method is not null && TaskRecognition.IsDrop(method, method.DeclaringType);
     }
 
     public static Expression? Dropped(Expression expression)
     {
-        return expression is InvocationExpression { Method: { } method, Receiver: MemberAccessExpression access } && IsDrop(method)
-            ? access.Receiver
-            : null;
+        return (Expression?)TaskRecognition.Dropped(expression, BoundCalls.Instance);
     }
 
-    private static bool IsTaskDefinition(ConstructedType constructed)
+    private sealed class BoundCalls : ITaskDropFacts
     {
-        var name = constructed.Definition.FullyQualifiedName;
+        public static readonly BoundCalls Instance = new();
 
-        return string.Equals(name, WellKnownTypes.TaskGeneric.FullyQualifiedName, StringComparison.Ordinal)
-            || string.Equals(name, WellKnownTypes.ValueTaskGeneric.FullyQualifiedName, StringComparison.Ordinal)
-            ;
+        public IMethod? Called(IFailureValue expression)
+        {
+            return (expression as InvocationExpression)?.Method;
+        }
+
+        public IMistType? OwnerOf(IMethod method)
+        {
+            return ((Method)method).DeclaringType;
+        }
+
+        public IFailureValue? Callee(IFailureValue call)
+        {
+            return (call as InvocationExpression)?.Receiver;
+        }
+
+        public IFailureValue? AccessedOn(IFailureValue callee)
+        {
+            return (callee as MemberAccessExpression)?.Receiver;
+        }
     }
 }

@@ -90,6 +90,33 @@ public sealed class MemberSettlementTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void NoModelEntityExposesItsPendingMembers()
+    {
+        var exposed = typeof(MemberType).Assembly.GetTypes()
+            .Where(type => type.IsClass && type.IsAssignableTo(typeof(IPendingMembers)) && (type.IsVisible || type.IsAssignableTo(typeof(IMistType))));
+
+        Assert.Empty(exposed);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ASettledReadAllocatesNothing()
+    {
+        var type = HandBuiltModel.Class("Owner");
+        type.Owe(new Recording((_, _) => { }), MemberParts.Declarations);
+        _ = type.MethodsList;
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for(var read = 0; read < 100; read++)
+        {
+            _ = type.MethodsList;
+        }
+
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+    }
+
+    [Fact]
     [Trait("Tier", "2")]
     public void ANestedReadSeesTheListAsFarAsItIsFilledAndSettlesOnlyItsOwnPart()
     {

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.StorageWrites;
@@ -12,12 +13,11 @@ namespace Mist.ProgramModel.Model.Types;
 /// <summary>
 /// Base of the types that inherit and declare members: classes, structs and abstracts.
 /// </summary>
-internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParameters, IMethodHost, IHasAttributes, IStorageWriteMember, IPendingMembers
+internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParameters, IMethodHost, IHasAttributes, IStorageWriteMember
 {
     public List<PackedRegion> PackedRegions { get; } = [];
 
-    private MemberSupply? supply;
-    private int owed;
+    private PendingMembers? pending;
 
     protected MemberType(
         string name,
@@ -130,17 +130,19 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
         }
     } = [];
 
-    internal bool OwesDeclarations => MemberSettlement.Owes(owed, (int)MemberParts.Declarations);
+    internal bool OwesDeclarations => Owes(MemberParts.Declarations);
 
     internal void Owe(MemberSupply source, MemberParts parts)
     {
-        supply = source;
+        pending ??= new PendingMembers(this);
+        pending.Source = source;
         Owe(parts);
     }
 
     internal void Owe(MemberParts parts)
     {
-        owed = MemberSettlement.Add(owed, (int)parts);
+        pending ??= new PendingMembers(this);
+        pending.Pending = MemberSettlement.Add(pending.Pending, (int)parts);
     }
 
     /// <summary>
@@ -149,10 +151,16 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
     /// </summary>
     internal void Settle(MemberParts parts)
     {
-        if(MemberSettlement.Owes(owed, (int)parts))
+        if(Owes(parts))
         {
-            MemberSettlement.Settle(this, (int)parts);
+            MemberSettlement.Settle(pending, (int)parts);
         }
+    }
+
+    [MemberNotNullWhen(true, nameof(pending))]
+    private bool Owes(MemberParts parts)
+    {
+        return pending is not null && MemberSettlement.Owes(pending.Pending, (int)parts);
     }
 
     /// <summary>
@@ -204,17 +212,6 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
         }
     }
 
-    int IPendingMembers.Pending
-    {
-        get => owed;
-        set => owed = value;
-    }
-
-    void IPendingMembers.Supply(int part)
-    {
-        supply!.Supply(this, (MemberParts)part);
-    }
-
     IReadOnlyList<ITypeParameter> IGenericDeclaration.TypeParameters => TypeParametersList;
 
     IReadOnlyList<IMistType> IMemberType.BaseAbstractTypes => BaseAbstractTypes;
@@ -234,4 +231,17 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
     bool IMethodHost.IsAbstract => this is AbstractType;
 
     bool IMethodHost.IsIntrinsic => this is ConcreteType concrete && concrete.IsIntrinsic;
+
+    // Held by the type rather than implemented on it, so a reader of the finished model cannot cast its way to this state.
+    private sealed class PendingMembers(MemberType owner) : IPendingMembers
+    {
+        public MemberSupply? Source { get; set; }
+
+        public int Pending { get; set; }
+
+        public void Supply(int part)
+        {
+            Source!.Supply(owner, (MemberParts)part);
+        }
+    }
 }

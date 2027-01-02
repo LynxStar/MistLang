@@ -27,9 +27,6 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class MethodGroupConversion
 {
-    private sealed record Match(
-        Method Method, TypeSubstitution Substitution, IReadOnlyList<Parameter> Parameters, IMistType ReturnType, ClrCatchAdapter? Adapter);
-
     /// <summary>
     /// A group in a slot expecting a function type resolves to the one overload whose signature IS that
     /// type, selected by the TARGET rather than by arguments since there are none.
@@ -61,23 +58,15 @@ internal static class MethodGroupConversion
         MethodGroupExpression group, IMistType? targetType, TypeInterner interner, out bool ambiguous,
         Func<IMistType, IMistType>? constructTask, out Method? selected)
     {
-        selected = null;
-        ambiguous = false;
-
-        if(targetType is not IFunctionType target)
+        var choice = MethodGroupSelection.Select(targetType, new MethodGroupFacts(group, interner, constructTask));
+        selected = (Method?)choice.Winner?.Method;
+        ambiguous = choice.Ambiguous;
+        if(choice.Winner is not MethodGroupFacts.Closing match)
         {
-            return null;
+            return ambiguous ? DefaultOverloads.Refusal(group.Node, group, choice.Matches.Select(each => (Method)each.Method).ToList(), []) : null;
         }
 
-        var preferred = Preferred(group, target.ParameterTypes, target.ReturnType, interner, constructTask);
-
-        if(preferred is not [var match])
-        {
-            ambiguous = preferred.Count > 1;
-            return ambiguous ? DefaultOverloads.Refusal(group.Node, group, preferred.ConvertAll(each => each.Method), []) : null;
-        }
-
-        selected = match.Method;
+        var target = (IFunctionType)targetType!;
         List<IMistType> closedParameters = [.. match.Parameters.Select(parameter => parameter.Type)];
         var closedReturn = match.ReturnType;
         var (receiver, method) = Reached(group, match.Method.DefaultDeclaration ?? match.Method.ConstraintDeclaration ?? match.Method, interner);
@@ -118,83 +107,15 @@ internal static class MethodGroupConversion
         MethodGroupExpression group, IReadOnlyList<IMistType> parameterTypes, TypeInterner interner,
         Func<IMistType, IMistType>? constructTask = null, bool admitsRefusedEnum = false)
     {
-        return Preferred(group, parameterTypes, returnType: null, interner, constructTask) is [var match] ? match.ReturnType
-            : admitsRefusedEnum && RefusedByEnum(group, parameterTypes, returnType: null, interner, constructTask) is [var refused, ..] ? refused.Match.ReturnType
-            : null;
+        return MethodGroupSelection.ResultType(parameterTypes, new MethodGroupFacts(group, interner, constructTask), admitsRefusedEnum);
     }
 
     internal static EnumBoundRefusal? RefusedEnum(
         MethodGroupExpression group, IMistType? targetType, TypeInterner interner, Func<IMistType, IMistType>? constructTask = null)
     {
-        return targetType is IFunctionType target
-            && Convert(group, target, interner, out var ambiguous, constructTask) is null && !ambiguous
-            && RefusedByEnum(group, target.ParameterTypes, target.ReturnType, interner, constructTask) is [var refused, ..]
-                ? refused.Refusal with { Node = group.Node }
-                : null;
-    }
-
-    private static List<(Match Match, EnumBoundRefusal Refusal)> RefusedByEnum(
-        MethodGroupExpression group, IReadOnlyList<IMistType> parameterTypes, IMistType? returnType, TypeInterner interner,
-        Func<IMistType, IMistType>? constructTask)
-    {
-        return [.. from proof in new[] { false, true }
-                   from candidate in @group.Candidates.Concat(@group.LessSpecific)
-                   let match = Closing(candidate, @group.StatedArgumentsFor(candidate), parameterTypes, returnType, Receiver(@group, candidate, interner), interner, constructTask, proof)
-                   where match is not null
-                   let refusal = OverloadResolution.RefusedEnum(match.Method, match.Substitution, interner)
-                   where refusal is not null
-                   select (match, refusal)];
-    }
-
-    private static List<Match> Preferred(
-        MethodGroupExpression group, IReadOnlyList<IMistType> parameterTypes, IMistType? returnType, TypeInterner interner,
-        Func<IMistType, IMistType>? constructTask)
-    {
-        TypeSubstitution substitutionOf(Method candidate)
-        {
-            return Receiver(group, candidate, interner);
-        }
-
-        Dictionary<Method, Match> closedBy(IReadOnlyList<Method> candidates, bool proof, bool defers)
-        {
-            var closings = candidates
-                .Select(candidate => Closing(candidate, group.StatedArgumentsFor(candidate), parameterTypes, returnType, substitutionOf(candidate), interner, constructTask, proof))
-                .OfType<Match>()
-                .ToList();
-            return closings
-                .Where(match => !OverloadResolution.BreaksOverload(
-                    match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner, group.CallerConditions)
-                    && !(defers && OverloadResolution.DefersToOthers(
-                        match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner)))
-                .ToDictionary(match => match.Method);
-        }
-
-        var closed = new Dictionary<Method, Match>();
-
-        foreach(var defers in new[] { true, false })
-        {
-            foreach(var (candidates, proof) in new[] { (group.Candidates, false), (group.Candidates, true), (group.LessSpecific, false), (group.LessSpecific, true) })
-            {
-                closed = closed.Count == 0 ? closedBy(candidates, proof, defers) : closed;
-            }
-        }
-
-        var matches = ExtensionRanking.MostSpecific(
-                OverloadResolution.WithoutRefusedRivals(
-                    OverloadResolution.WithoutHidden([.. closed.Keys], substitutionOf, interner), candidate => closed[candidate].Substitution, interner),
-                candidate => candidate, interner)
-            .ConvertAll(candidate => closed[candidate]);
-
-        return matches.FindAll(candidate => !matches.Exists(other => !ReferenceEquals(other, candidate)
-            && BeatsOnSignature(other, candidate, group.StatedTypeArguments?.Count, returnType is not null)));
-    }
-
-    private static bool BeatsOnSignature(Match left, Match right, int? statedTypeArity, bool matchReturn)
-    {
-        return OverloadResolution.MoreSpecificSignature(left.Method, right.Method, left.Parameters.Count)
-            || (OverloadResolution.PrefersFixedTypeArity(left.Method, right.Method, statedTypeArity, left.Parameters.Count)
-                && (!matchReturn || IsTheSame(left.ReturnType, right.ReturnType))
-                && left.Parameters.Zip(right.Parameters).All(pair => IsTheSame(pair.First.Type, pair.Second.Type)));
+        return MethodGroupSelection.Refused(targetType, new MethodGroupFacts(group, interner, constructTask)) is { } refused
+            ? MethodGroupFacts.AnchoredRefusal(refused, group)
+            : null;
     }
 
     internal static Expression? Convert(
@@ -242,18 +163,8 @@ internal static class MethodGroupConversion
     internal static bool Accepts(MethodGroupExpression group, IMistType parameterType, TypeInterner interner,
         Func<IMistType, IMistType>? constructTask = null, Action<EnumBoundRefusal>? admitRefusal = null)
     {
-        if(Convert(group, parameterType, interner, out _, constructTask) is FunctionReferenceExpression)
-        {
-            return true;
-        }
-
-        if(admitRefusal is null || RefusedEnum(group, parameterType, interner, constructTask) is not { } refusal)
-        {
-            return false;
-        }
-
-        admitRefusal(refusal);
-        return true;
+        return MethodGroupSelection.Accepts(parameterType, new MethodGroupFacts(group, interner, constructTask),
+            admitRefusal is null ? null : refused => admitRefusal(MethodGroupFacts.AnchoredRefusal(refused, group)));
     }
 
     internal static IReadOnlyList<Expression> Settle(
@@ -313,70 +224,5 @@ internal static class MethodGroupConversion
         ProjectedWithholding.Report(context.Diagnostics,
             ambiguous ? ProgramModelDiagnostics.MethodGroupAmbiguous : ProgramModelDiagnostics.MethodGroupNotConverted,
             group.Node, frames, new NameValue(group.MemberName));
-    }
-
-    private static Match? Closing(
-        Method candidate,
-        IReadOnlyList<IMistType>? stated,
-        IReadOnlyList<IMistType> parameterTypes,
-        IMistType? returnType,
-        TypeSubstitution substitution,
-        TypeInterner interner,
-        Func<IMistType, IMistType>? constructTask,
-        bool proof)
-    {
-        if(stated is not null && stated.Count != candidate.TypeParametersList.Count)
-        {
-            return null;
-        }
-
-        if(candidate.TypeParametersList.Count > 0)
-        {
-            if((stated ?? TypeArgumentInference.FromSignature(candidate, parameterTypes, returnType)) is not { } closing)
-            {
-                return null;
-            }
-
-            substitution = substitution.Extend(TypeSubstitution.ForMethod(candidate, closing));
-        }
-
-        var parameters = ValuePack.Expand(candidate.ParametersList, substitution, interner);
-        if(candidate.Modifiers.IsRef || !ParametersMatch(parameters, parameterTypes, proof))
-        {
-            return null;
-        }
-
-        // A Catch group named as a value is held to the same task-adapted return the direct call produces
-        // (exceptions Requirement 5.13): its reference carries Task<Result<T, E>>, not the declared
-        // Result<Task<T>, E>, so completion is intercepted rather than left as a success payload.
-        var (effectiveReturn, adapter) = ClrCatch.Adapt(candidate, substitution.Apply(candidate.ReturnType, interner), constructTask, interner);
-
-        return returnType is null || IsTheSame(effectiveReturn, returnType) || (proof && ConversionClassifier.AgreesUpToProof(effectiveReturn, returnType))
-            ? new Match(candidate, substitution, parameters, effectiveReturn, adapter)
-            : null;
-    }
-
-    private static bool ParametersMatch(
-        IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType> parameterTypes, bool proof)
-    {
-        if(parameters.Count != parameterTypes.Count || parameters.Any(parameter => parameter.Modifier.IsRef))
-        {
-            return false;
-        }
-
-        for(var i = 0; i < parameters.Count; i++)
-        {
-            if(!IsTheSame(parameters[i].Type, parameterTypes[i]) && !(proof && ConversionClassifier.AgreesUpToProof(parameterTypes[i], parameters[i].Type)))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool IsTheSame(IMistType declared, IMistType expected)
-    {
-        return (declared is TypeParameter && ReferenceEquals(declared, expected)) || ConversionRelation.IsIdentity(declared, expected);
     }
 }

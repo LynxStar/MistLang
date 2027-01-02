@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public sealed class ConstraintBatch
+{
+    private readonly IConstraintSite site;
+    private readonly List<PendingBounds> groups;
+
+    public ConstraintBatch(IConstraintSite site)
+    {
+        this.site = site;
+        this.groups = new List<PendingBounds>();
+    }
+
+    public static ConstraintNode At(ConstraintListNode list, int index)
+    {
+        if (index == 0)
+        {
+            return list.Constraint;
+        }
+
+        return list.Constraints[index - 1];
+    }
+
+    public static void Direct(ConstraintListNode list, ITypeParameter target, IConstraintSite site)
+    {
+        for (var i = 0; i <= list.Constraints.Length; i = i + 1)
+        {
+            var node = At(list, i);
+            site.Append(target, site.Bind(node, target, ConstraintValidation.Kind(node)));
+        }
+
+        ConstraintValidation.Validate(target, list, 0, target.Constraints.Count, site);
+    }
+
+    internal PendingBounds? GroupFor(ITypeParameter target)
+    {
+        foreach (var group in this.groups)
+        {
+            if (Object.ReferenceEquals(group.Target, target))
+            {
+                return group;
+            }
+        }
+
+        return void;
+    }
+
+    internal PendingBounds Add(ITypeParameter target, GenericConstraintClauseWhereClauseNode clause)
+    {
+        var group = this.GetOrAdd(target, clause);
+        var list = clause.Constraints;
+        for (var i = 0; i <= list.Constraints.Length; i = i + 1)
+        {
+            group.Nodes.Add(At(list, i));
+        }
+
+        return group;
+    }
+
+    private PendingBounds GetOrAdd(ITypeParameter target, GenericConstraintClauseWhereClauseNode clause)
+    {
+        if (this.GroupFor(target) is PendingBounds existing)
+        {
+            return existing;
+        }
+
+        IConstraintBinder binder = this.site;
+        if (this.site.IsPack(target))
+        {
+            binder = this.site.PackScope(target);
+        }
+
+        var group = new PendingBounds(target, clause, binder);
+        this.groups.Add(group);
+        return group;
+    }
+
+    public bool Complete(ITypeParameter target, Standard.Func<bool> found)
+    {
+        if (this.GroupFor(target) is PendingBounds group)
+        {
+            group.Until(this.site, found);
+            return true;
+        }
+
+        return false;
+    }
+
+    public void Finish()
+    {
+        foreach (var group in this.groups)
+        {
+            group.Until(this.site, void);
+        }
+    }
+}
+
+internal sealed class PendingBounds
+{
+    public ITypeParameter Target { get; }
+    public GenericConstraintClauseWhereClauseNode First { get; }
+    public List<ConstraintNode> Nodes { get; }
+    public int Start { get; set; }
+    private readonly IConstraintBinder binder;
+    private int next;
+
+    public PendingBounds(ITypeParameter target, GenericConstraintClauseWhereClauseNode first, IConstraintBinder binder)
+    {
+        this.Target = target;
+        this.First = first;
+        this.Nodes = new List<ConstraintNode>();
+        this.Start = target.Constraints.Count;
+        this.binder = binder;
+        this.next = 0;
+    }
+
+    public void Until(IConstraintSite site, Standard.Func<bool>? found)
+    {
+        while (this.next < this.Nodes.Count)
+        {
+            // Nested lookup may finish a later bound before this one returns.
+            var position = this.Target.Constraints.Count;
+            var node = this.Nodes[this.next];
+            this.next = this.next + 1;
+            var bound = this.binder.Bind(node, this.Target, ConstraintValidation.Kind(node));
+            site.Insert(this.Target, position, bound);
+            if (found is Standard.Func<bool> stop && stop())
+            {
+                return;
+            }
+        }
+    }
+}

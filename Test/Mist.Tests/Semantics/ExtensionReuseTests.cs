@@ -2,10 +2,10 @@ using Mist.ProgramModel.Construction.Binding;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "1")]
 public sealed class ExtensionReuseTests
 {
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(null, null)]
     [InlineData("", "")]
     [InlineData("a.Put(a_1, a) // hidden 23", "23,Put,a,a_1,hidden")]
@@ -16,6 +16,7 @@ public sealed class ExtensionReuseTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(null, "A,Z,a,z")]
     [InlineData("a z", "a,z")]
     [InlineData("", "")]
@@ -32,6 +33,7 @@ public sealed class ExtensionReuseTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
@@ -78,6 +80,7 @@ public sealed class ExtensionReuseTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void UnnamedLocalsAreNeitherKeyedNorAskedForTheirNarrowing()
     {
         var environment = new Environment();
@@ -89,6 +92,7 @@ public sealed class ExtensionReuseTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void EqualPartsAreCopiedAndHashCollisionsDoNotReuseAnotherChoice()
     {
         object?[] parts = [new Collision(), "name", null, true];

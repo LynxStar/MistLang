@@ -57,8 +57,9 @@ worker file is needed. Concrete helper exports are consumed by the ordinary adap
 
 ## Verification and measured costs
 
-The direct decision/cache cases are Tier 1 (50 cases); the eight added adapter-chain
-cases and existing nested cost/state-isolation cases are Tier 2. Assembly-selection
+The direct decision/cache cases are Tier 1 (34 cases); the 16 context-key/cache-chain
+cases, eight added adapter-chain cases and existing nested cost/state-isolation cases
+are Tier 2. Assembly-selection
 checks include all new helpers; existing ranking tests reach them through PostfixBinder.
 A reflection probe of the real consumer's IL resolves its `ExtensionCalls.Bind` call to
 `Mist.Core` in the default build and `MistProgramModel` in the Mist-backed build.

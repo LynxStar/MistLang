@@ -1,0 +1,106 @@
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract IChainSteps
+{
+    IConstructor? Selected { get; }
+    bool HasFailure { get; }
+    void BindUntyped(ArgumentListNode? arguments);
+    void Select(IMistType target, ArgumentListNode? arguments);
+    IMistType Close(IMistType subject);
+    void KeepFailure();
+    void Convert();
+    void SettleOwnership();
+}
+
+public readonly struct ChainResult
+{
+    public IConstructor? Selected { get; }
+    public IReadOnlyList<IMistType>? ParameterTypes { get; }
+    public IReadOnlyList<IMistType>? ContextTypes { get; }
+
+    public ChainResult(IConstructor? selected, IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<IMistType>? contextTypes)
+    {
+        this.Selected = selected;
+        this.ParameterTypes = parameterTypes;
+        this.ContextTypes = contextTypes;
+    }
+}
+
+public static class ConstructorChainBinding
+{
+    public static IMistType? Target(WrittenChain chain, IMistType? declaring)
+    {
+        if ((int)chain.Kind != (int)ConstructorChainKind.Base)
+        {
+            return declaring;
+        }
+
+        if (declaring is IConcreteType derived)
+        {
+            return derived.BaseType;
+        }
+
+        return void;
+    }
+
+    public static ChainResult Bind(WrittenChain chain, IMistType? declaring, IChainSteps steps)
+    {
+        if (Target(chain, declaring) is IMistType target)
+        {
+            steps.Select(target, chain.Arguments);
+            var selected = steps.Selected;
+            var parameterTypes = ParameterTypes(selected, steps);
+            if (steps.HasFailure)
+            {
+                steps.KeepFailure();
+            }
+            else
+            {
+                steps.Convert();
+                steps.SettleOwnership();
+            }
+
+            return new ChainResult(selected, parameterTypes, ContextTypes(selected, steps));
+        }
+
+        steps.BindUntyped(chain.Arguments);
+        return new ChainResult(void, void, void);
+    }
+
+    private static IReadOnlyList<IMistType>? ParameterTypes(IConstructor? selected, IChainSteps steps)
+    {
+        if (selected is IConstructor constructor)
+        {
+            var types = new List<IMistType>(constructor.Parameters.Count);
+            foreach (var parameter in constructor.Parameters)
+            {
+                types.Add(steps.Close(parameter.Type));
+            }
+
+            return types;
+        }
+
+        return void;
+    }
+
+    private static IReadOnlyList<IMistType> ContextTypes(IConstructor? selected, IChainSteps steps)
+    {
+        var types = new List<IMistType>();
+        if (selected is IConstructor constructor)
+        {
+            foreach (var binding in constructor.ContextBindings)
+            {
+                types.Add(steps.Close(binding.ContextType));
+            }
+        }
+
+        return types;
+    }
+}

@@ -1,0 +1,80 @@
+namespace Mist.Common.Diagnostics;
+
+public static class TemplateName
+{
+    public static bool IsIndex(string name)
+    {
+        for (var position = 0; position < name.Length; position = position + 1)
+        {
+            var character = name[position];
+            if (character < '0' || character > '9')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static int? IndexOf(string name)
+    {
+        if (name.Length == 0)
+        {
+            return void;
+        }
+
+        var index = 0;
+        for (var position = 0; position < name.Length; position = position + 1)
+        {
+            var character = name[position];
+            if (character < '0' || character > '9')
+            {
+                return void;
+            }
+
+            var digit = (int)character - 48;
+            if (index > 214748364 || (index == 214748364 && digit > 7))
+            {
+                return void;
+            }
+
+            index = index * 10 + digit;
+        }
+
+        return index;
+    }
+
+    public static bool IsValid(string name)
+    {
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        if (TemplateName.IsIndex(name))
+        {
+            return TemplateName.IndexOf(name) is not void;
+        }
+
+        if (name[0] >= '0' && name[0] <= '9')
+        {
+            return false;
+        }
+
+        for (var position = 0; position < name.Length; position = position + 1)
+        {
+            if (!TemplateName.IsNameCharacter(name[position]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsNameCharacter(char character)
+    {
+        return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+            || (character >= '0' && character <= '9') || character == '_';
+    }
+}

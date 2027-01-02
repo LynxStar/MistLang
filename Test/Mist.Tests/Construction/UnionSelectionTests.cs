@@ -23,7 +23,7 @@ public sealed class UnionSelectionTests
         var target = new UnionType([first, second, Tuple(h.Int, h.Int, h.Int), h.Int]);
         var entries = target.Constituents.Select(type => new UnionEntry(type, type, EntryOutcome.RuledOut, [])).ToArray();
 
-        var outcomes = UnionSelection.Bind(source, target, entries, new SharedSpelling());
+        var outcomes = UnionSelection.Bind(source, target, entries, new StubUnionFacts { HasRepresentation = true });
 
         Assert.Equal([EntryOutcome.RuledOut, identical ? EntryOutcome.Selected : EntryOutcome.RuledOut,
             EntryOutcome.RuledOut, EntryOutcome.RuledOut], outcomes);
@@ -37,14 +37,17 @@ public sealed class UnionSelectionTests
     {
         var pair = Tuple(h.Int, h.Int);
         var target = new UnionType([h.String, pair]);
-        var value = new TupleLiteralExpression(HandBuiltModel.Node(), [h.Literal(1), h.Literal(2)], [null, null], pair)
+        var facts = new StubUnionFacts
         {
-            UnionEntry = (target, pair),
+            Literal = true,
+            WrittenType = pair,
+            WrittenTarget = target,
+            WrittenMember = pair,
         };
         var source = original ? pair : Tuple(h.Int, h.Int);
         var entries = target.Constituents.Select(type => new UnionEntry(type, type, EntryOutcome.RuledOut, [])).ToArray();
 
-        var outcomes = UnionSelection.Bind(source, target, entries, new UnionFacts(null, value));
+        var outcomes = UnionSelection.Bind(source, target, entries, facts);
 
         Assert.Equal(original ? [EntryOutcome.RuledOut, EntryOutcome.Selected] : [EntryOutcome.Possible, EntryOutcome.Possible], outcomes);
     }
@@ -98,13 +101,13 @@ public sealed class UnionSelectionTests
         Assert.Equal(satisfied ? [] : new[] { proof }, choice.Required);
     }
 
-    private sealed class SharedSpelling : IUnionFacts
+    private sealed class StubUnionFacts : IUnionFacts
     {
-        public bool HasRepresentation => true;
-        public bool Literal => false;
-        public IMistType? WrittenType => null;
-        public IMistType? WrittenTarget => null;
-        public IMistType? WrittenMember => null;
+        public bool HasRepresentation { get; init; }
+        public bool Literal { get; init; }
+        public IMistType? WrittenType { get; init; }
+        public IMistType? WrittenTarget { get; init; }
+        public IMistType? WrittenMember { get; init; }
 
         public IMistType Inner(IMistType entity)
         {
@@ -113,7 +116,7 @@ public sealed class UnionSelectionTests
 
         public bool Same(IMistType left, IMistType right)
         {
-            throw new NotSupportedException();
+            return ReferenceEquals(left, right);
         }
 
         public bool Free(IMistType origin, IMistType destination)

@@ -72,9 +72,7 @@ public static class OptionalDecisions
             return null;
         }
 
-        var pair = new List<IMistType>(2);
-        pair.Add(entity);
-        pair.Add(voidType);
+        var pair = new List<IMistType>(2) { entity, voidType };
         IReadOnlyList<IMistType> selected = pair;
         return selected;
     }

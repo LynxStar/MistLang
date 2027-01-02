@@ -2,12 +2,13 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Model;
 
-internal class LocalVariable(string name, IMistType type)
+internal class LocalVariable(string name, IMistType type) : IAliasName
 {
     public string Name { get; } = name;
 

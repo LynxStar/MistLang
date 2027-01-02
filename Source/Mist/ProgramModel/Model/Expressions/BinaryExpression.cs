@@ -33,32 +33,3 @@ internal sealed class BinaryExpression(
 
     public override IMistType Type { get; } = type;
 }
-
-internal enum BinaryOperatorKind
-{
-    Add,
-    Subtract,
-    Multiply,
-    Divide,
-    Modulo,
-
-    BitwiseAnd,
-    BitwiseOr,
-    ExclusiveOr,
-    LeftShift,
-    RightShift,
-
-    Equal,
-    NotEqual,
-    LessThan,
-    GreaterThan,
-    LessThanOrEqual,
-    GreaterThanOrEqual,
-
-    LogicalAnd,
-    LogicalOr,
-
-    Concatenate,
-
-    SetFlags,
-}

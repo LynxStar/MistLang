@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
 
@@ -60,4 +61,4 @@ internal abstract class DeclaredType : MistType
     internal IReadOnlyList<SubstitutionTypeApplication> SubstitutionApplications { get; set; } = [];
 }
 
-internal sealed record SubstitutionTypeApplication(IMistType Type, bool IsTarget);
+internal sealed record SubstitutionTypeApplication(IMistType Type, bool IsTarget) : IRecordedApplication;

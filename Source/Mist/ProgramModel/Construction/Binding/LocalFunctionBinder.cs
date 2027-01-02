@@ -2,7 +2,9 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
-using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -23,124 +25,138 @@ internal static class LocalFunctionBinder
 {
     public static void Declare(IReadOnlyList<StatementNode> nodes, BindingContext ctx, BuilderContext context)
     {
-        foreach(var statement in nodes)
-        {
-            if(StatementBinder.ScopesTheTail(statement))
-            {
-                return;
-            }
-
-            if(statement is LocalFunctionDeclarationStatementStatementNode { LocalFunction: var node })
-            {
-                ctx.Scope.DeclareLocalFunction(node, Signature(node, ctx, context), context.Diagnostics);
-            }
-        }
-    }
-
-    private static Method Signature(LocalFunctionDeclarationNode node, BindingContext ctx, BuilderContext context)
-    {
-        var name = node.Name.Lexeme;
-        var modifiers = ModifierBuilder.Build(node, context.Diagnostics, declaringType: null);
-
-        foreach(var refused in Refused(modifiers))
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LocalFunctionModifier, node, null, new EnumValue(refused));
-        }
-
-        if(node.TypeParams is not null)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LocalFunctionGeneric, node, null, new NameValue(name));
-        }
-
-        Scope scope = node.TypeParams is { } typeParameters
-            ? new RejectedLocalFunctionScope(ctx.Scope, typeParameters)
-            : new MemberScope(ctx.Scope);
-        var parameters = new ParameterBuilder(context.Resolver, context.Attributes, context.Diagnostics)
-            .Resolve(node.Parameters, scope);
-        var declaredReturn = context.Resolver.ResolveWithFailure(node.ReturnType, scope);
-        var returnType = modifiers.IsAsync ? context.Resolver.ConstructTask(declaredReturn.Type) : declaredReturn.Type;
-
-        var function = new Method(name, returnType, parameters, modifiers)
-        {
-            DeclarationNode = node,
-            Body = new Block(node.Body),
-            Scope = scope,
-            ReturnTypeIsFailed = declaredReturn.IsFailed,
-        };
-
-        if(node.TypeParams is null)
-        {
-            new ConstraintResolver(context, context.Resolver)
-                .Resolve(node.Constraints, function.TypeParametersList, function.ParametersList, ctx.Scope);
-            PredicateBinder.BindParameters(function.ParametersList, ctx.Scope, context);
-        }
-
-        return function;
-    }
-
-    private static IEnumerable<string> Refused(MemberModifiers modifiers)
-    {
-        if(modifiers.IsSealed)
-        {
-            yield return "sealed";
-        }
-
-        if(modifiers.IsIntrinsic)
-        {
-            yield return "intrinsic";
-        }
-
-        if(modifiers.IsReadonly && !modifiers.IsPure && !modifiers.IsLocal)
-        {
-            yield return "readonly";
-        }
-
-        if(modifiers.IsOwned)
-        {
-            yield return "owned";
-        }
-
-        if(modifiers.IsRef)
-        {
-            yield return "ref";
-        }
-
-        if(modifiers.Discipline != SubstructuralDiscipline.None)
-        {
-            yield return modifiers.Discipline.ToString().ToLowerInvariant();
-        }
+        LocalFunctionBinding.Declare(nodes, new Declarations(ctx, context));
     }
 
     public static Statement BindBody(LocalFunctionDeclarationNode node, BindingContext ctx, BuilderContext context)
     {
         var function = ctx.Scope.LocalFunctions[node];
-        var scope = new BodyScope(function.Scope);
-        var parameters = function.ParametersList.ConvertAll(BodyBinder.ParameterLocal);
-
-        foreach(var parameter in parameters)
-        {
-            var declaration = parameter.Parameter!.DeclarationNode;
-            scope.DeclareLocal(parameter, declaration ?? (Storm.Runtime.SyntaxNode)node, context.Diagnostics, declaration?.Name.Span);
-        }
-
-        var isAsync = function.Modifiers.IsAsync;
-        var returnType = TaskResult.Yielded(function.ReturnType, isAsync);
-
-        var bodyCtx = new BindingContext(scope, returnType, ctx)
-        {
-            IsAsyncContext = isAsync,
-            EnclosingMethod = function,
-            ReturnTypeIsFailed = function.ReturnTypeIsFailed,
-            ExitCodeType = null,
-        };
-
-        BodyBinder.BindNestedBlock(function.Body!, scope, bodyCtx, context, returnType);
-
-        return new LocalFunctionStatement(function, parameters);
+        var body = new Body(node, ctx, context, new BodyScope(function.Scope), function.ParametersList.Count);
+        LocalFunctionBinding.BindBody(function, function.ReturnTypeIsFailed, body);
+        return new LocalFunctionStatement(function, body.Parameters);
     }
 
     internal static bool IsRejected(Method function)
     {
         return function.Scope is RejectedLocalFunctionScope;
+    }
+
+    private sealed class Declarations(BindingContext ctx, BuilderContext context) : ILocalFunctionList
+    {
+        public ILocalSignature Begin(LocalFunctionDeclarationNode node)
+        {
+            return new Signature(node, ctx, context);
+        }
+    }
+
+    private sealed class Signature(LocalFunctionDeclarationNode node, BindingContext ctx, BuilderContext context) : ILocalSignature
+    {
+        private Scope scope = null!;
+        private List<Parameter> parameters = null!;
+        private Method function = null!;
+
+        public MemberModifiers Modifiers()
+        {
+            return ModifierBuilder.Build(node, context.Diagnostics, declaringType: null);
+        }
+
+        public void RefuseModifier(string spelling)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LocalFunctionModifier, node, null, new EnumValue(spelling));
+        }
+
+        public void RefuseGeneric(string name)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LocalFunctionGeneric, node, null, new NameValue(name));
+        }
+
+        public void RecoveryScope(TypeParameterListNode parameters)
+        {
+            scope = new RejectedLocalFunctionScope(ctx.Scope, parameters);
+        }
+
+        public void MemberScope()
+        {
+            scope = new MemberScope(ctx.Scope);
+        }
+
+        public void ResolveParameters()
+        {
+            parameters = new ParameterBuilder(context.Resolver, context.Attributes, context.Diagnostics).Resolve(node.Parameters, scope);
+        }
+
+        public TypeResolution ResolveReturn()
+        {
+            return context.Resolver.ResolveWithFailure(node.ReturnType, scope);
+        }
+
+        public IMistType WrapTask(IMistType result)
+        {
+            return context.Resolver.ConstructTask(result);
+        }
+
+        public void Create(string name, MemberModifiers modifiers, IMistType returned, bool failed)
+        {
+            function = new Method(name, returned, parameters, modifiers)
+            {
+                DeclarationNode = node,
+                Body = new Block(node.Body),
+                Scope = scope,
+                ReturnTypeIsFailed = failed,
+            };
+        }
+
+        public void ResolveConstraints()
+        {
+            new ConstraintResolver(context, context.Resolver)
+                .Resolve(node.Constraints, function.TypeParametersList, function.ParametersList, ctx.Scope);
+        }
+
+        public void BindPredicates()
+        {
+            PredicateBinder.BindParameters(function.ParametersList, ctx.Scope, context);
+        }
+
+        public void Register()
+        {
+            ctx.Scope.DeclareLocalFunction(node, function, context.Diagnostics);
+        }
+    }
+
+    private sealed class Body(LocalFunctionDeclarationNode node, BindingContext ctx, BuilderContext context,
+        BodyScope scope, int count) : ILocalBody
+    {
+        public List<LocalVariable> Parameters { get; } = new(count);
+
+        public void AddParameter(IParameter parameter)
+        {
+            Parameters.Add(BodyBinder.ParameterLocal((Parameter)parameter));
+        }
+
+        public void DeclareParameter(int index)
+        {
+            var parameter = Parameters[index];
+            var declaration = parameter.Parameter!.DeclarationNode;
+            scope.DeclareLocal(parameter, declaration ?? (Storm.Runtime.SyntaxNode)node, context.Diagnostics, declaration?.Name.Span);
+        }
+
+        public IMistType? TaskArgument(IMistType returned)
+        {
+            return TaskResult.Of(returned);
+        }
+
+        public void Bind(IMethod enclosing, IMistType result, bool isAsync, bool failed, IMistType? exitCode)
+        {
+            var function = (Method)enclosing;
+            var bodyCtx = new BindingContext(scope, result, ctx)
+            {
+                IsAsyncContext = isAsync,
+                EnclosingMethod = function,
+                ReturnTypeIsFailed = failed,
+                ExitCodeType = exitCode,
+            };
+
+            BodyBinder.BindNestedBlock(function.Body!, scope, bodyCtx, context, result);
+        }
     }
 }

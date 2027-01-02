@@ -1,0 +1,100 @@
+using System;
+using System.Globalization;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+internal readonly struct IntegerSpelling
+{
+    public ulong Magnitude { get; }
+    public bool Unsigned { get; }
+    public bool Wide { get; }
+
+    public IntegerSpelling(ulong magnitude, bool unsigned, bool wide)
+    {
+        this.Magnitude = magnitude;
+        this.Unsigned = unsigned;
+        this.Wide = wide;
+    }
+}
+
+public static class IntegerLiteralValues
+{
+    public static object? Read(string lexeme)
+    {
+        if (Parse(lexeme) is IntegerSpelling value)
+        {
+            var magnitude = value.Magnitude;
+            if (!value.Wide)
+            {
+                if (!value.Unsigned && magnitude <= 2147483647UL) { return Convert.ToInt32(magnitude); }
+                if (magnitude <= 4294967295UL) { return Convert.ToUInt32(magnitude); }
+            }
+
+            if (!value.Unsigned && magnitude <= 9223372036854775807UL) { return Convert.ToInt64(magnitude); }
+            return magnitude;
+        }
+
+        return void;
+    }
+
+    public static object? ReadNegated(string lexeme)
+    {
+        if (Parse(lexeme) is IntegerSpelling value && !value.Unsigned)
+        {
+            if (!value.Wide && value.Magnitude == 2147483648UL) { return int.MinValue; }
+            if (value.Magnitude == 9223372036854775808UL) { return long.MinValue; }
+        }
+
+        return void;
+    }
+
+    public static bool NegatesToLong(string lexeme)
+    {
+        return Parse(lexeme) is IntegerSpelling value && !value.Unsigned && !value.Wide
+            && value.Magnitude > 2147483647UL && value.Magnitude <= 4294967295UL;
+    }
+
+    public static int? Length(string lexeme)
+    {
+        if (Parse(lexeme) is IntegerSpelling value && value.Magnitude <= 2147483647UL)
+        {
+            return Convert.ToInt32(value.Magnitude);
+        }
+
+        return void;
+    }
+
+    private static IntegerSpelling? Parse(string lexeme)
+    {
+        var start = 0;
+        var style = NumberStyles.None;
+        if (lexeme.Length >= 3 && lexeme[0] == '0')
+        {
+            var prefix = lexeme[1];
+            if (prefix == 'x' || prefix == 'X') { start = 2; style = NumberStyles.AllowHexSpecifier; }
+            if (prefix == 'b' || prefix == 'B') { start = 2; style = NumberStyles.AllowBinarySpecifier; }
+        }
+
+        var unsigned = false;
+        var wide = false;
+        var end = lexeme.Length;
+        for (var i = start; i < lexeme.Length; i = i + 1)
+        {
+            var c = lexeme[i];
+            if (c == 'u' || c == 'U') { unsigned = true; }
+            if (c == 'l' || c == 'L') { wide = true; }
+            if ((unsigned || wide) && i < end) { end = i; }
+        }
+
+        if (0 <= start && start <= end && end <= lexeme.Length)
+        {
+            var text = lexeme[start..end].Replace("_", "");
+            if (ulong.Parse(text, style, CultureInfo.InvariantCulture) is ulong magnitude)
+            {
+                return new IntegerSpelling(magnitude, unsigned, wide);
+            }
+        }
+
+        return void;
+    }
+}

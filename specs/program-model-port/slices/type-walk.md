@@ -13,8 +13,21 @@ shape helpers remain callable. Shape extraction and reconstruction stay with the
 | `Construction` / `Signature` value tuples | Existing signatures; adapter projects one sequence and one optional child | Borrowed entities, including enclosing construction | Arguments before owner; inputs before result | One transient shape per expanded nonleaf |
 | Local `Walk` value tuple | `TypeGraphWalk.Any`, `Visit`, `Rewrite`, with private `TypeWalkState` | State owns a path-local reference set; result is the original entity unless replaced/rebuilt | Preorder; match stops all descent; replacement stops descent into that vertex; aliases are searchable but never rewritten | One state and set per walk; list copied only on first changed child |
 | `In` / `Collect` | `ParameterOccurrenceQuery.In(type, adapter)`, `Collect(type, into, adapter)` | Reference set of borrowed parameter entities; pack elements normalize to their pack | Bare declarations include own and enclosing parameters; constructed types follow actual arguments | Set for `In`; caller set for `Collect` |
-| `Mentions` | `ParameterOccurrenceQuery.Mentions(type, parameter, adapter)` | Identity, including normalized pack roots | Stops at first matching occurrence or declaration parameter | Walk state only, no occurrence set |
-| `BearsUnknown` / `BearsCapture` | `ParameterOccurrenceQuery.BearsUnknown(type, adapter)`, `BearsCapture(type, adapter, sought)` | Capture is an opaque borrowed CLR object | Unknown skips dependent slots and lifted domains; capture follows packs but skips lifted domains; predicate short circuits | Walk state only |
+| `Mentions` | `ParameterOccurrenceQuery.Mentions(type, parameter, adapter)` | Identity, including normalized pack roots | Stops at first matching occurrence or declaration parameter | Walk state and expansion cost below; no occurrence set |
+| `BearsUnknown` / `BearsCapture` | `ParameterOccurrenceQuery.BearsUnknown(type, adapter)`, `BearsCapture(type, adapter, sought)` | Capture is an opaque borrowed CLR object | Unknown skips dependent slots and lifted domains; capture follows packs but skips lifted domains; predicate short circuits | Walk state and expansion cost below |
+
+Every walk, queries included, allocates one `TypeWalkShape` per expanded nonleaf. The Mist enum
+comparison `shape.Role == TypeWalkRole.Arguments` also emits `object.Equals`, which boxes two
+values for each child of a followed list, and two more when the list holds type arguments. In a
+Debug build, one walk of a 63-node tuple tree allocates 4,976 bytes, against 456 for the C# walk it
+replaces. No difference in time was measurable above noise.
+
+Two role rules have reasons outside the walk:
+
+- `BearsUnknown` skips dependent arguments because an array's unknown length is a value of known
+  domain, not the top type. Following it would put every array field under the storage ban.
+- `Rewrite` leaves an alias alone because the alias owns its declaration identity. A use may search
+  through the alias to its target, but cannot change what the declaration names.
 
 There are no source `out` parameters or iterator methods on this path. No iterator is materialized,
 so no materialized-iteration benchmark applies. Existing immutable pack arrays are boxed
@@ -70,7 +83,8 @@ checks and the full suite compare source anchors, diagnostics and emitted behavi
 
 `TypeGraphWalkDecisionTests` uses direct entities and a stub projection at Tier 1 to pin role
 masks, partial argument selection, ordering, path-local cycles, match/replacement exits,
-alias rules and first-change copying. It also checks assembly selection and absence of a
+alias rules and first-change copying. One theory states, for every role, whether each occurrence
+query follows it. It also checks assembly selection and absence of a
 core fallback. `TypeWalkProjectionTests` exercises the real adapter and interner at Tier 2,
 including unchanged roots, reordered declaration storage, pack values, refinement anchors
 and enum parameter ownership. The existing `TypePartsTests`,

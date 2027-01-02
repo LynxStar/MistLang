@@ -178,6 +178,34 @@ public sealed class TypeGraphWalkDecisionTests
         Assert.Same(pack, Assert.Single(ParameterOccurrenceQuery.In(root, adapter)));
     }
 
+    [Theory]
+    [InlineData(TypeWalkRole.TypeArgument, true, true, true)]
+    [InlineData(TypeWalkRole.DependentArgument, true, false, true)]
+    [InlineData(TypeWalkRole.Enclosing, true, true, true)]
+    [InlineData(TypeWalkRole.Constituent, true, true, true)]
+    [InlineData(TypeWalkRole.TupleElement, true, true, true)]
+    [InlineData(TypeWalkRole.FunctionInput, true, true, true)]
+    [InlineData(TypeWalkRole.Result, true, true, true)]
+    [InlineData(TypeWalkRole.Qualification, false, false, false)]
+    [InlineData(TypeWalkRole.RefinedBase, true, true, true)]
+    [InlineData(TypeWalkRole.AliasTarget, true, true, true)]
+    [InlineData(TypeWalkRole.SpreadOperand, true, false, false)]
+    [InlineData(TypeWalkRole.LiftedDomain, true, false, false)]
+    [InlineData(TypeWalkRole.PackElement, true, false, true)]
+    public void EachQueryFollowsOnlyItsOwnRoles(TypeWalkRole role, bool occurrence, bool unknown, bool capture)
+    {
+        var root = HandBuiltModel.Class("Root");
+        var leaf = HandBuiltModel.Class("Leaf");
+        var adapter = new Projection { ParameterType = leaf, Unknown = leaf, Captured = leaf };
+        adapter.Shapes[root] = new TypeWalkShape(role, [leaf]);
+
+        Assert.Equal(occurrence ? [leaf] : [], ParameterOccurrenceQuery.In(root, adapter));
+        Assert.Equal(occurrence, ParameterOccurrenceQuery.Mentions(root, leaf, adapter));
+        Assert.Equal(unknown, ParameterOccurrenceQuery.BearsUnknown(root, adapter));
+        Assert.Equal(capture, ParameterOccurrenceQuery.BearsCapture(root, adapter, found => ReferenceEquals(found, leaf)));
+        Assert.False(ParameterOccurrenceQuery.BearsCapture(root, adapter, _ => false));
+    }
+
     private sealed class Projection : ITypeWalkAdapter
     {
         public Dictionary<IMistType, TypeWalkShape> Shapes { get; } = new(ReferenceEqualityComparer.Instance);
@@ -187,6 +215,8 @@ public sealed class TypeGraphWalkDecisionTests
         public int DependenceReads { get; private set; }
         public IMistType? ParameterType { get; init; }
         public IMistType? Pack { get; init; }
+        public IMistType? Unknown { get; init; }
+        public IMistType? Captured { get; init; }
 
         public IEqualityComparer<IMistType> IdentityComparer => ReferenceEqualityComparer.Instance;
 
@@ -210,7 +240,7 @@ public sealed class TypeGraphWalkDecisionTests
 
         public bool IsUnknown(IMistType type)
         {
-            return false;
+            return ReferenceEquals(type, Unknown);
         }
 
         public IMistType? Parameter(IMistType type)
@@ -235,7 +265,7 @@ public sealed class TypeGraphWalkDecisionTests
 
         public object? Capture(IMistType type)
         {
-            return null;
+            return ReferenceEquals(type, Captured) ? type : null;
         }
     }
 }

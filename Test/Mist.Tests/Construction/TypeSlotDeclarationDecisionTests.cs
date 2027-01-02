@@ -2,6 +2,8 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -72,6 +74,22 @@ public sealed class TypeSlotDeclarationDecisionTests
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Equal(["Item", "Items", "Converted<>"], shape.TypeSlotsList.Select(slot => slot.Name));
+    }
+
+    [Fact]
+    public void ADuplicateStillReportsItsModifiersBeforeItsCollision()
+    {
+        var shape = Shape();
+        var builder = Builder();
+        shape.TypeSlotsList.Add(new TypeSlot("Item<>", 0, new MemberScope(shape.Scope), shape));
+        var duplicate = Slot("public type Item;");
+
+        builder.Resolve(duplicate, shape);
+
+        var diagnostics = f.Diagnostics.ToImmutableArray();
+        Assert.Equal(["MIST0039", "MIST0038"], diagnostics.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(diagnostics, diagnostic => Assert.Equal(1, diagnostic.Position().Start.Column));
+        Assert.Equal("Item<>", Assert.Single(shape.TypeSlotsList).Name);
     }
 
     private TypeSlotBuilder Builder()

@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Resolution;
@@ -17,29 +18,34 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// </summary>
 internal static class AliasTransparency
 {
+    private static readonly AliasClosing Uninterned = new(null);
+
     public static IMistType Expand(IMistType type, TypeInterner? interner)
     {
-        if(type is QualifiedType qualified)
+        return AliasExpansion.Expand(type, interner is null ? Uninterned : new AliasClosing(interner));
+    }
+
+    private sealed class AliasClosing(TypeInterner? interner) : IAliasExpansionClosing
+    {
+        public IMistType Qualify(IMistType referent, OwnershipKind ownership)
         {
-            var referent = Expand(qualified.ReferentType, interner);
-            return ReferenceEquals(referent, qualified.ReferentType) ? qualified
-                : interner?.GetOrCreateQualifiedType(referent, qualified.Ownership)
-                    ?? QualifiedType.Create(referent, qualified.Ownership);
+            return interner?.GetOrCreateQualifiedType(referent, ownership) ?? QualifiedType.Create(referent, ownership);
         }
 
-        if(type is not ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } alias } constructed)
+        public int? AbsorbingSlot(ITypeAlias alias)
         {
-            return type;
+            return PackBinding.AbsorbingSlot(((TypeAlias)alias).TypeParametersList);
         }
 
-        var parameters = alias.TypeParametersList;
-        var arguments = constructed.TypeArguments;
+        public IReadOnlyList<IMistType>? BindPack(
+            ITypeAlias alias, IReadOnlyList<IMistType> arguments, int absorbing, IMistType domain)
+        {
+            return PackBinding.Bind(((TypeAlias)alias).TypeParametersList, arguments, absorbing, interner ?? new TypeInterner(), domain);
+        }
 
-        var bound = PackBinding.AbsorbingSlot(parameters) is { } absorbing
-            && parameters[absorbing].Domain is { } domain
-                ? PackBinding.Bind(parameters, arguments, absorbing, interner ?? new TypeInterner(), domain) ?? arguments
-                : arguments;
-
-        return TypeSubstitution.ForParameters(parameters, bound).Apply(aliased, interner);
+        public IMistType Substitute(ITypeAlias alias, IReadOnlyList<IMistType> bound, IMistType target)
+        {
+            return TypeSubstitution.ForParameters(((TypeAlias)alias).TypeParametersList, bound).Apply(target, interner);
+        }
     }
 }

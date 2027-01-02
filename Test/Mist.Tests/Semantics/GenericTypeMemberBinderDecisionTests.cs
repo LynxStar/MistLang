@@ -172,6 +172,29 @@ public sealed class GenericTypeMemberBinderDecisionTests
     }
 
     [Fact]
+    public void ANestedCallOwnsBothCapturesInQualifierOrder()
+    {
+        var integer = f.Built.Type("Int32");
+        var nested = new ClassType("Nested<>", "Probe", new Scope(holder.Scope), holder, null) { Modifiers = DeclarationFragments.Public };
+        nested.TypeParametersList.Add(new TypeParameter("M", 0, nested.Scope, nested) { IsDependent = true, Domain = integer });
+        TypeParameterDomainResolver.ProjectValues(nested);
+        holder.NestedTypes.Add(nested);
+        _ = Static(nested, "Read", integer);
+        _ = f.Local("m", integer);
+        var syntax = ParsedSyntax.Postfix("Holder<n>.Nested<m>.Read()");
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(syntax.Target, [.. syntax.Suffix]));
+
+        var access = Assert.IsType<MemberAccessExpression>(call.Receiver);
+        var closing = Assert.IsType<ConstructedType>(Assert.IsType<TypeReferenceExpression>(access.Receiver).ReferencedType);
+        Assert.Empty(access.Captures);
+        Assert.Equal(["n", "m"], call.Captures.Select(capture => capture.Name));
+        Assert.Same(call.Captures[0].Value, Assert.Single(closing.Enclosing!.TypeArguments));
+        Assert.Same(call.Captures[1].Value, Assert.Single(closing.TypeArguments));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
     public void AnUnknownMemberIsReportedAtTheEndOfAConstructedReceiver()
     {
         var nested = new ClassType("Nested<>", "Probe", new Scope(holder.Scope), holder, null) { Modifiers = DeclarationFragments.Public };

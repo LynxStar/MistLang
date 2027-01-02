@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -68,6 +69,31 @@ public sealed class SlotValueBinderDecisionTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void AForkKeepsItsCapturesAndFailuresSeparateFromTheOriginalUse()
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        _ = f.Local("n", integer);
+        var name = ParsedSyntax.Parse("n", MistParser.WithPositions.ParseQualifiedIdentifier);
+        var slot = Slot(integer);
+        var original = new SlotValueBinder(f.Binding, f.Builder);
+        var first = original.Bind(name, slot);
+        var trial = new BuilderContext(f.Builder, null);
+        var fork = Assert.IsType<SlotValueBinder>(original.Fork(trial));
+
+        var second = fork.Bind(name, slot);
+        var failed = fork.Bind(ParsedSyntax.Parse("n.Nope", MistParser.WithPositions.ParseQualifiedIdentifier), slot);
+
+        Assert.NotSame(first, second);
+        Assert.Same(first, Assert.Single(original.Captures).Value);
+        Assert.Same(second, Assert.Single(fork.Captures).Value);
+        Assert.Same(ErrorType.Instance, failed);
+        Assert.Single(trial.Diagnostics.ToImmutableArray());
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void ABoundValueIsConvertedToTheSlotsContractThatTypesTheCapture()
     {
         var f = new BindingFragments();
@@ -118,6 +144,7 @@ public sealed class SlotValueBinderDecisionTests
 
         Assert.NotNull(capture);
         Assert.Equal("written", capture.Name);
+        Assert.Equal("written@4", capture.Value.Name);
         if(converted)
         {
             Assert.Same(value, capture.Initializer);
@@ -142,6 +169,7 @@ public sealed class SlotValueBinderDecisionTests
             Origin = origin == "unparsed" ? TestOrigin.Instance : new ParsedOrigin(new SourceText("hand-built.mist", text)),
         };
 
+        Assert.Equal(expected, SlotValues.Written(origin == "unparsed" ? null : text, node.Span.Start, node.Span.End, "fallback"));
         Assert.Equal(expected, SlotValueBinder.Written(node, "fallback"));
     }
 
@@ -150,6 +178,7 @@ public sealed class SlotValueBinderDecisionTests
     [InlineData("dependent")]
     [InlineData("missing")]
     [InlineData("not dependent")]
+    [InlineData("extra parameter")]
     public void ALengthIsCapturedOnlyWhenTheDefinitionsSecondParameterIsDependent(string shape)
     {
         var f = new BindingFragments();
@@ -158,7 +187,12 @@ public sealed class SlotValueBinderDecisionTests
         {
             var array = f.Built.Type("Array<,>");
             array.TypeParametersList.Add(new TypeParameter("Element", 0, array.Scope, array));
-            array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = shape == "dependent", Domain = integer });
+            array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = shape != "not dependent", Domain = integer });
+            if(shape == "extra parameter")
+            {
+                array.TypeParametersList.Add(new TypeParameter("Extra", 2, array.Scope, array));
+            }
+
             _ = f.Built.Model.RegisterType(array);
         }
 

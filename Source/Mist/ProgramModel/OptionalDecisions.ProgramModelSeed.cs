@@ -15,84 +15,91 @@ public enum OptionalReceiverForm
 
 public interface IOptionalTypeFacts
 {
-    IUnionType? Union(IMistType type);
-    IMistType Definition(IMistType type);
+    IUnionType? Union(IMistType entity);
+    IMistType Definition(IMistType entity);
     bool IsNonSourceDeclared(IMistType definition);
-    OptionalReceiverForm Form(IMistType type);
+    OptionalReceiverForm Form(IMistType entity);
     IMistType MissingPresent();
 }
 
 public static class OptionalDecisions
 {
-    public static bool IsVoid(IMistType type)
+    public static bool IsVoid(IMistType entity)
     {
-        return string.Equals(type.FullyQualifiedName, "Standard.Void", StringComparison.Ordinal);
+        return string.Equals(entity.FullyQualifiedName, "Standard.Void", StringComparison.Ordinal);
     }
 
-    public static bool ContainsVoid(IMistType type, IOptionalTypeFacts facts)
+    public static bool ContainsVoid(IMistType entity, IOptionalTypeFacts facts)
     {
-        return facts.Union(type) is IUnionType union && HasVoid(union);
+        return facts.Union(entity) is IUnionType union && HasVoid(union);
     }
 
-    public static bool IsOptional(IMistType type, IOptionalTypeFacts facts)
+    public static bool IsOptional(IMistType entity, IOptionalTypeFacts facts)
     {
-        return facts.Union(type) is IUnionType union && union.Constituents.Count == 2 && HasVoid(union);
+        return facts.Union(entity) is IUnionType union && union.Constituents.Count == 2 && HasVoid(union);
     }
 
-    public static bool AdmitsConditionalAccess(IMistType type, IOptionalTypeFacts facts)
+    public static bool AdmitsConditionalAccess(IMistType entity, IOptionalTypeFacts facts)
     {
-        var definition = facts.Definition(type);
-        return ContainsVoid(type, facts)
-            || facts.Form(type) != OptionalReceiverForm.Ordinary
+        var definition = facts.Definition(entity);
+        return ContainsVoid(entity, facts)
+            || facts.Form(entity) != OptionalReceiverForm.Ordinary
             || facts.IsNonSourceDeclared(definition);
     }
 
-    public static IMistType? InnerType(IMistType type, IOptionalTypeFacts facts)
+    public static IMistType? InnerType(IMistType entity, IOptionalTypeFacts facts)
     {
-        if(!IsOptional(type, facts))
+        if(IsOptional(entity, facts) && facts.Union(entity) is IUnionType union)
+        {
+            foreach(var constituent in union.Constituents)
+            {
+                if(!IsVoid(constituent))
+                {
+                    return constituent;
+                }
+            }
+
+            return facts.MissingPresent();
+        }
+
+        return null;
+    }
+
+    public static IReadOnlyList<IMistType>? LiftConstituents(IMistType entity, IMistType voidType, IOptionalTypeFacts facts)
+    {
+        if(facts.Form(entity) == OptionalReceiverForm.Error || IsVoid(entity) || ContainsVoid(entity, facts))
         {
             return null;
         }
 
-        var union = facts.Union(type)!;
-        foreach(var constituent in union.Constituents)
+        var pair = new List<IMistType>(2);
+        pair.Add(entity);
+        pair.Add(voidType);
+        IReadOnlyList<IMistType> selected = pair;
+        return selected;
+    }
+
+    public static IReadOnlyList<IMistType>? NonVoidConstituents(IMistType entity, IOptionalTypeFacts facts)
+    {
+        if(facts.Union(entity) is IUnionType union && ContainsVoid(union, facts))
         {
-            if(!IsVoid(constituent))
+            var rest = new List<IMistType>();
+            foreach(var constituent in union.Constituents)
             {
-                return constituent;
+                if(!IsVoid(constituent))
+                {
+                    rest.Add(constituent);
+                }
+            }
+
+            if(rest.Count > 0)
+            {
+                IReadOnlyList<IMistType> selected = rest;
+                return selected;
             }
         }
 
-        return facts.MissingPresent();
-    }
-
-    public static IReadOnlyList<IMistType>? LiftConstituents(IMistType type, IMistType voidType, IOptionalTypeFacts facts)
-    {
-        if(facts.Form(type) == OptionalReceiverForm.Error || IsVoid(type) || ContainsVoid(type, facts))
-        {
-            return null;
-        }
-
-        return new IMistType[] { type, voidType };
-    }
-
-    public static IReadOnlyList<IMistType>? NonVoidConstituents(IMistType type, IOptionalTypeFacts facts)
-    {
-        if(facts.Union(type) is not IUnionType union || !ContainsVoid(union, facts))
-        {
-            return null;
-        }
-
-        var rest = new List<IMistType>();
-        foreach(var constituent in union.Constituents)
-        {
-            if(!IsVoid(constituent))
-            {
-                rest.Add(constituent);
-            }
-        }
-
-        return rest.Count == 0 ? null : rest;
+        return null;
     }
 
     private static bool HasVoid(IUnionType union)

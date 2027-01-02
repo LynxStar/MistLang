@@ -28,7 +28,7 @@ public static class OptionalDecisions
 {
     public static bool IsVoid(IMistType entity)
     {
-        return String.Equals(entity.FullyQualifiedName, "Standard.Void", StringComparison.Ordinal);
+        return StringComparer.Ordinal.Equals(entity.FullyQualifiedName, "Standard.Void");
     }
 
     public static bool ContainsVoid(IMistType entity, IOptionalTypeFacts facts)
@@ -51,50 +51,57 @@ public static class OptionalDecisions
 
     public static IMistType? InnerType(IMistType entity, IOptionalTypeFacts facts)
     {
-        if (!IsOptional(entity, facts))
+        if (IsOptional(entity, facts) && facts.Union(entity) is IUnionType union)
         {
-            return null;
-        }
-
-        var union = (IUnionType)facts.Union(entity);
-        foreach (var constituent in union.Constituents)
-        {
-            if (!IsVoid(constituent))
+            foreach (var constituent in union.Constituents)
             {
-                return constituent;
+                if (!IsVoid(constituent))
+                {
+                    return constituent;
+                }
             }
+
+            return facts.MissingPresent();
         }
 
-        return facts.MissingPresent();
+        return void;
     }
 
     public static IReadOnlyList<IMistType>? LiftConstituents(IMistType entity, IMistType voidType, IOptionalTypeFacts facts)
     {
         if (facts.Form(entity) == OptionalReceiverForm.Error || IsVoid(entity) || ContainsVoid(entity, facts))
         {
-            return null;
+            return void;
         }
 
-        return [entity, voidType];
+        var pair = new List<IMistType>(2);
+        pair.Add(entity);
+        pair.Add(voidType);
+        IReadOnlyList<IMistType> selected = pair;
+        return selected;
     }
 
     public static IReadOnlyList<IMistType>? NonVoidConstituents(IMistType entity, IOptionalTypeFacts facts)
     {
-        if (!(facts.Union(entity) is IUnionType union) || !ContainsVoid(union, facts))
+        if (facts.Union(entity) is IUnionType union && ContainsVoid(union, facts))
         {
-            return null;
-        }
-
-        var rest = new List<IMistType>();
-        foreach (var constituent in union.Constituents)
-        {
-            if (!IsVoid(constituent))
+            var rest = new List<IMistType>();
+            foreach (var constituent in union.Constituents)
             {
-                rest.Add(constituent);
+                if (!IsVoid(constituent))
+                {
+                    rest.Add(constituent);
+                }
+            }
+
+            if (rest.Count > 0)
+            {
+                IReadOnlyList<IMistType> selected = rest;
+                return selected;
             }
         }
 
-        return rest.Count == 0 ? null : rest;
+        return void;
     }
 
     private static bool HasVoid(IUnionType union)

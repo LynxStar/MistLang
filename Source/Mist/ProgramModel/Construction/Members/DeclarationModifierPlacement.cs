@@ -1,41 +1,36 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Construction.Members;
 
-/// <summary>
-/// Refuses only placements a spec rules out: <c>async</c> on a type declaration (structured-concurrency
-/// Requirement 2.3, read as <see cref="ProgramModelDiagnostics.AsyncOnlyOnMethods"/> reads it for members,
-/// whose builders report it themselves), unsupported operator modifiers (standard-library Requirement 4.2),
-/// and <c>ref</c> on a field (ref-parameters Requirement 6.5).
-/// <c>static</c> on a type, <c>owned</c> or a discipline on an enum, alias or newtype, and <c>readonly</c>
-/// on an alias are deliberately absent: no spec decides them, so refusing them would invent a rule.
-/// </summary>
 internal static class DeclarationModifierPlacement
 {
     public static IEnumerable<MistDiagnostic> Refusals(SyntaxNode declaration, ImmutableArray<ModifierNode> modifiers)
     {
-        return modifiers.IsDefaultOrEmpty
-            ? []
-            : modifiers.Select(modifier => Refusal(declaration, modifier, modifiers)).OfType<MistDiagnostic>().Distinct();
+        return DeclarationPlacement.Refusals(declaration, modifiers).Select(Descriptor);
     }
 
-    private static MistDiagnostic? Refusal(SyntaxNode declaration, ModifierNode modifier, ImmutableArray<ModifierNode> modifiers)
+    public static MistDiagnostic Descriptor(ModifierRefusal refusal)
     {
-        return (declaration, modifier) switch
+        return refusal switch
         {
-            (EnumDeclarationNode or TypeAliasDeclarationNode or NewtypeDeclarationNode or TypeBodyDeclarationNode, AsyncModifierModifierNode)
-                => ProgramModelDiagnostics.AsyncOnlyOnMethods,
-            (OperatorDeclarationNode, RefModifierModifierNode) => DeclarationModifierDiagnostics.RefOnOperator,
-            (OperatorDeclarationNode, SealedModifierModifierNode) => DeclarationModifierDiagnostics.SealedOnOperator,
-            (OperatorDeclarationNode, ReadonlyModifierModifierNode) when !modifiers.Any(written => written is RefModifierModifierNode)
-                => DeclarationModifierDiagnostics.ReadonlyOnOperator,
-            (OperatorDeclarationNode, OwnedModifierModifierNode) => DeclarationModifierDiagnostics.OwnedOnOperator,
-            (OperatorDeclarationNode, AffineModifierModifierNode) => DeclarationModifierDiagnostics.AffineOnOperator,
-            (FieldDeclarationNode, RefModifierModifierNode) => DeclarationModifierDiagnostics.RefOnField,
-            _ => null,
+            ModifierRefusal.ConflictingDisciplines => ProgramModelDiagnostics.ConflictingDisciplineModifiers,
+            ModifierRefusal.StampableOffStruct => ProgramModelDiagnostics.StampableRequiresStruct,
+            ModifierRefusal.PureAndLocal => ProgramModelDiagnostics.PureAndLocal,
+            ModifierRefusal.ReadonlyImpliedByPure => ProgramModelDiagnostics.ReadonlyImpliedByPure,
+            ModifierRefusal.MisplacedPurity => ProgramModelDiagnostics.PurityModifierPlacement,
+            ModifierRefusal.LocalWithoutInstance => ProgramModelDiagnostics.LocalRequiresInstance,
+            ModifierRefusal.AsyncOnType => ProgramModelDiagnostics.AsyncOnlyOnMethods,
+            ModifierRefusal.RefOnOperator => DeclarationModifierDiagnostics.RefOnOperator,
+            ModifierRefusal.SealedOnOperator => DeclarationModifierDiagnostics.SealedOnOperator,
+            ModifierRefusal.ReadonlyOnOperator => DeclarationModifierDiagnostics.ReadonlyOnOperator,
+            ModifierRefusal.OwnedOnOperator => DeclarationModifierDiagnostics.OwnedOnOperator,
+            ModifierRefusal.AffineOnOperator => DeclarationModifierDiagnostics.AffineOnOperator,
+            ModifierRefusal.RefOnField => DeclarationModifierDiagnostics.RefOnField,
+            _ => throw new UnreachableException(),
         };
     }
 }

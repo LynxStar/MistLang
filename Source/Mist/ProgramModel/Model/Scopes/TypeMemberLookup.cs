@@ -1,6 +1,4 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -14,11 +12,8 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// reaches a <see cref="TypeScope"/> mid-walk and continues outward if this answers nothing; a
 /// qualified <c>receiver.X</c> knows which type to ask and must not continue anywhere.
 /// </summary>
-internal static class TypeMemberLookup
+internal static partial class TypeMemberLookup
 {
-    private readonly record struct Reach(
-        MistType Type, int Depth, IReadOnlyList<ConstructedType> Path, IReadOnlyList<AbstractType> AbstractAncestors, bool FirstVisit);
-
     public static LookupResult Find(IMistType receiver, LookupRequest request)
     {
         if(((receiver as ConstructedType)?.Definition ?? receiver) is not MistType type)
@@ -52,143 +47,18 @@ internal static class TypeMemberLookup
     /// </summary>
     public static void Gather(MistType type, LookupRequest request, CandidateSet candidates)
     {
-        var queue = new Queue<Reach>();
-        var seen = new HashSet<MistType>();
-        List<IMistType>? closings = type is ConcreteType or TypeParameter && (type is TypeParameter || request.Permits(isStatic: false)) ? [] : null;
-
-        queue.Enqueue(new Reach(type, 0, [], [], FirstVisit: true));
-        _ = seen.Add(type);
-
-        while(queue.Count > 0)
-        {
-            var reach = queue.Dequeue();
-            if(reach.FirstVisit)
-            {
-                AddTypeNames(reach.Type, request, reach.Depth, reach.Path, candidates);
-            }
-
-            // No member answers a request for a type, so one is no reason to project any.
-            if(request.Visibility != MemberVisibility.None || reach.Type is not MemberType { OwesDeclarations: true })
-            {
-                if(reach.FirstVisit)
-                {
-                    AddState(reach.Type, request, reach.Depth, reach.Path, candidates, type);
-                }
-
-                var methods = reach.FirstVisit || type is TypeParameter ? request : request with { Visibility = MemberVisibility.InstanceOnly };
-                AddMethods(reach.Type, methods, reach.Depth, reach.Path, candidates);
-            }
-
-            EnqueueBases(reach, queue, seen, closings, request.ResolveBase);
-        }
+        MemberTraversal.Gather(type, request.Visibility != MemberVisibility.None, request.Permits(isStatic: false),
+            new MemberTraversalAdapter(type, request, candidates));
     }
 
-    /// <summary>
-    /// A CONSTRUCTED base is walked through its definition, where members are declared, and the
-    /// construction is recorded on the path for the caller to substitute through -- see
-    /// <see cref="FieldResult.Path"/>.
-    /// <para>
-    /// A TYPE PARAMETER's nominal constraints are its bases: they are the whole of what is known about
-    /// it, so they are exactly what a member access on one may see.
-    /// </para>
-    /// </summary>
-    private static void EnqueueBases(
-        Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings,
-        Func<MistType, MistType?>? resolveBase)
-    {
-        var type = reach.Type;
-        if(type is AbstractType abstractType && closings is not null)
-        {
-            reach = reach with { AbstractAncestors = [.. reach.AbstractAncestors, abstractType] };
-        }
-
-        if(type is EnumType { AmbientBase: { } enumBase } && enumBase() is MistType runtimeBase)
-        {
-            Enqueue(runtimeBase, reach, queue, seen, closings);
-        }
-
-        if(type is ConcreteType or Newtype
-            && ((type as ConcreteType)?.BaseType ?? resolveBase?.Invoke(type)) is { } concreteBase)
-        {
-            Enqueue(concreteBase, reach, queue, seen, closings);
-        }
-
-        if(type is MemberType memberType)
-        {
-            foreach(var abstractBase in memberType.BaseAbstractTypes.Where(abstractBase => Searches(memberType, abstractBase)))
-            {
-                Enqueue(abstractBase, reach, queue, seen, closings);
-            }
-        }
-
-        if(type is TypeParameter typeParameter)
-        {
-            foreach(var constraint in typeParameter.ConstraintsList)
-            {
-                if(constraint is TypeConstraint { ConstraintType: MistType constraintType })
-                {
-                    Enqueue(constraintType, reach, queue, seen, closings);
-                }
-            }
-        }
-
-        // A newtype forwards its source's members, so the source walks as a base does --
-        // which is also what hides the source's private members, exactly as a base's are.
-        // The newtype stays nominally distinct; only member LOOKUP reaches through.
-        if(type is Newtype { SourceType: MistType newtypeSource })
-        {
-            Enqueue(newtypeSource, reach, queue, seen, closings);
-        }
-    }
-
-    /// <summary>
-    /// C# finds a class's members in the class and its bases, never in its interfaces, and a projected
-    /// CLR class or struct already carries every member it makes accessible. A projected interface's
-    /// member that such a type implements only explicitly is therefore no member of it, so lookup does
-    /// not enter a projected interface from a projected concrete type.
-    /// </summary>
     internal static bool Searches(MemberType type, IMistType abstractBase)
     {
-        return !(type is ConcreteType
-            && type.Assembly.Kind == MistAssemblyKind.Ambient
-            && ((abstractBase as ConstructedType)?.Definition ?? abstractBase) is MistType { Assembly.Kind: MistAssemblyKind.Ambient });
+        return MemberTraversal.Searches(type, EntityDefinition(abstractBase));
     }
 
-    private static void Enqueue(
-        MistType baseType, Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings)
+    private static MistType? EntityDefinition(IMistType edge)
     {
-        var constructed = baseType as ConstructedType;
-
-        if((constructed?.Definition ?? baseType) is not MistType definition)
-        {
-            return;
-        }
-
-        var firstVisit = seen.Add(definition);
-        if(closings is not null && constructed is not null && definition is AbstractType abstractType)
-        {
-            if(reach.AbstractAncestors.Contains(abstractType))
-            {
-                return;
-            }
-
-            // Slot matching needs each closed signature before the overload set collapses repeated declarations.
-            var closing = TypeSubstitution.Empty.ThroughPath(reach.Path, interner: null).Apply(constructed, interner: null);
-            if(closings.Exists(other => ContextKeys.Same(other, closing)
-                && !SlotIdentity.Compares(other, closing)))
-            {
-                return;
-            }
-
-            closings.Add(closing);
-        }
-        else if(!firstVisit)
-        {
-            return;
-        }
-
-        queue.Enqueue(new Reach(definition, reach.Depth + 1,
-            constructed is null ? reach.Path : [.. reach.Path, constructed], reach.AbstractAncestors, firstVisit));
+        return ((edge as ConstructedType)?.Definition ?? edge) as MistType;
     }
 
     /// <summary>

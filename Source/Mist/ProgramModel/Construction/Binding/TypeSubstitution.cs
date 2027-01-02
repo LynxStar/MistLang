@@ -664,7 +664,7 @@ internal sealed partial class TypeSubstitution
 
         var normalized = UnionType.NormalizeConstituents(substituted);
 
-        return normalized.Count == 1 ? normalized[0] : new UnionType(normalized);
+        return UnionCanonicalization.Bare(normalized) ?? new UnionType(normalized);
     }
 
     public IReadOnlyList<TypeParameter> Unbound(IReadOnlyList<TypeParameter> parameters)

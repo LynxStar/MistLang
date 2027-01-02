@@ -1,0 +1,100 @@
+using System;
+using Standard;
+using System.Collections;
+using System.Collections.Generic;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public abstract ITrialCapture
+{
+}
+
+public sealed class CaptureVisibility
+{
+    private readonly ITypeWalkAdapter adapter;
+    private readonly HashSet<ITrialCapture> pending;
+    private readonly Func<object, bool> isPending;
+    private readonly func<IMistType, bool> isListed;
+
+    public CaptureVisibility(ITypeWalkAdapter adapter)
+    {
+        this.adapter = adapter;
+        this.pending = new HashSet<ITrialCapture>();
+        this.isPending = capture => capture is ITrialCapture made && this.pending.Contains(made);
+        this.isListed = candidate => this.IsListed(candidate);
+    }
+
+    public TrialCaptures Root()
+    {
+        return new TrialCaptures(this, void);
+    }
+
+    public bool IsListed(IMistType candidate)
+    {
+        return this.pending.Count == 0 || !ParameterOccurrenceQuery.BearsCapture(candidate, this.adapter, this.isPending);
+    }
+
+    public func<IMistType, bool>? ConditionFor(IMistType candidate)
+    {
+        if (this.IsListed(candidate))
+        {
+            return void;
+        }
+
+        return this.isListed;
+    }
+
+    internal void Await(ITrialCapture capture)
+    {
+        _ = this.pending.Add(capture);
+    }
+
+    internal void Release(IReadOnlyList<ITrialCapture> captures)
+    {
+        this.pending.ExceptWith(captures);
+    }
+}
+
+public sealed class TrialCaptures
+{
+    private readonly CaptureVisibility visibility;
+    private readonly IList? sink;
+
+    internal TrialCaptures(CaptureVisibility visibility, IList? sink)
+    {
+        this.visibility = visibility;
+        this.sink = sink;
+    }
+
+    public TrialCaptures Fork(IList sink)
+    {
+        return new TrialCaptures(this.visibility, sink);
+    }
+
+    public void Made(ITrialCapture capture)
+    {
+        if (this.sink is IList made)
+        {
+            _ = made.Add(capture);
+            this.visibility.Await(capture);
+        }
+    }
+
+    // Intern even the types of discarded trees. List a type only once every capture it names belongs to a retained tree.
+    public void Retain(IReadOnlyList<ITrialCapture> captures)
+    {
+        if (this.sink is IList enclosing)
+        {
+            for (var i = 0; i < captures.Count; i = i + 1)
+            {
+                _ = enclosing.Add(captures[i]);
+            }
+        }
+        else
+        {
+            this.visibility.Release(captures);
+        }
+    }
+}

@@ -89,7 +89,7 @@ internal static class ClosingValues
             return gap != ValueGap.UnknownStorage;
         }
 
-        if(form != TypeForm.Unknown && form != TypeForm.UnknownValue)
+        if(form is not (TypeForm.Unknown or TypeForm.UnknownValue))
         {
             return false;
         }

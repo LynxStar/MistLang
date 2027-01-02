@@ -18,47 +18,32 @@ internal sealed partial class ScopeResolver
                 ? receiver : null;
     }
 
-    private IMistType? ResolveAssociatedType(
-        TypeParameter receiver, string name, int arity, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node,
-        out bool foundName)
+    private (IMistType? Slot, bool FoundName) ResolveAssociatedType(
+        TypeParameter receiver, string name, int arity, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        var hasName = false;
-        (TypeSlot Slot, IMistType Closing)? match = null;
+        var lookup = new SlotLookup(name, arity);
         if(!findSlot())
         {
             ConstraintCompleter?.Invoke(receiver, findSlot);
         }
 
-        foundName = hasName;
-        if(match is not { } found)
+        if(lookup.Match is not TypeSlot slot || lookup.Closing is not { } closing)
         {
-            return null;
+            return (null, lookup.FoundName);
         }
 
-        var arguments = typeArguments is null ? [] : ResolveTypeArguments(typeArguments, scope, found.Slot);
+        var arguments = typeArguments is null ? [] : ResolveTypeArguments(typeArguments, scope, slot);
         if(typeArguments is not null)
         {
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(found.Slot, arguments, node, found.Closing as ConstructedType, scope);
+            context.ProgramModel.ConstructorConstraintClosures.RecordType(slot, arguments, node, closing as ConstructedType, scope);
         }
 
-        return TypeSlots.Reference(receiver, found.Slot, found.Closing, arguments, Interner);
+        return (TypeSlots.Reference(receiver, slot, closing, arguments, Interner), lookup.FoundName);
 
         bool findSlot()
         {
-            foreach(var (slot, closing) in TypeSlots.Through(receiver, Interner, AbstractCompleter))
-            {
-                if(MistType.StripArity(slot.Name) == name)
-                {
-                    hasName = true;
-                    if(slot.TypeParametersList.Count == arity)
-                    {
-                        match = (slot, closing);
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            using var abstracts = new SlotAbstracts(Interner, AbstractCompleter);
+            return lookup.Find(new SlotWalk(receiver, abstracts));
         }
     }
 }

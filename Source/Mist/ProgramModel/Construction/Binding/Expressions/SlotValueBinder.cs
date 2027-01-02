@@ -12,8 +12,9 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 internal sealed class SlotValueBinder(BindingContext ctx, BuilderContext context) : ISlotValueBinder, ISlotSteps
 {
-    private static readonly CaptureFacts facts = new();
     private readonly List<SlotCapture> captures = [];
+
+    private static CaptureFacts Facts { get; } = new();
 
     public IReadOnlyList<SlotCapture> Captures => captures;
 
@@ -24,7 +25,7 @@ internal sealed class SlotValueBinder(BindingContext ctx, BuilderContext context
 
     public IMistType? Bind(QualifiedIdentifierNode name, TypeParameter slot)
     {
-        return SlotValues.Bind(name, slot, this, facts, context.ProgramModel.TypeInterner);
+        return SlotValues.Bind(name, slot, this, Facts, context.ProgramModel.TypeInterner);
     }
 
     IFailureValue ISlotSteps.Identifier(QualifiedIdentifierNode name, string head)
@@ -52,17 +53,17 @@ internal sealed class SlotValueBinder(BindingContext ctx, BuilderContext context
     public static SlotCapture? CaptureLength(Expression size, ExpressionNode written, WellKnownType definition, BuilderContext context)
     {
         return (SlotCapture?)SlotValues.Length(context.Resolver.LookupWellKnown(definition) as IHasTypeParameters,
-            size, written, facts, context.ProgramModel.TypeInterner);
+            size, written, Facts, context.ProgramModel.TypeInterner);
     }
 
     public static SlotCapture? Capture(Expression value, TypeParameter slot, string writtenName, TypeInterner interner, bool converted = false)
     {
-        return (SlotCapture?)SlotValues.Capture(value, slot, writtenName, converted, facts, interner);
+        return (SlotCapture?)SlotValues.Capture(value, slot, writtenName, converted, Facts, interner);
     }
 
     public static string Written(SyntaxNode node, string otherwise)
     {
-        return SlotValues.Written(facts.Contents(node), node.Span.Start, node.Span.End, otherwise);
+        return SlotValues.Written(Facts.Contents(node), node.Span.Start, node.Span.End, otherwise);
     }
 
     private sealed class CaptureFacts : ISlotCaptureFacts

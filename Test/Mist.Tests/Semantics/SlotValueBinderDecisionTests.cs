@@ -88,7 +88,7 @@ public sealed class SlotValueBinderDecisionTests
         Assert.Same(first, Assert.Single(original.Captures).Value);
         Assert.Same(second, Assert.Single(fork.Captures).Value);
         Assert.Same(ErrorType.Instance, failed);
-        Assert.Single(trial.Diagnostics.ToImmutableArray());
+        _ = Assert.Single(trial.Diagnostics.ToImmutableArray());
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 

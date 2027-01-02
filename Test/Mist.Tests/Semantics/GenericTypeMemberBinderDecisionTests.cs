@@ -259,12 +259,40 @@ public sealed class GenericReceiverOwnershipTests
         private readonly ErrorExpression error = new(HandBuiltModel.Node());
         public List<int> Reports { get; } = [];
         public bool HasCaptures => hasCaptures;
-        public bool IsError(IFailureValue member) => member is ErrorExpression;
-        public bool IsGroup(IFailureValue member) => false;
-        public bool IsAccess(IFailureValue member) => false;
-        public IFailureValue Error() => error;
-        public IFailureValue AttachAccess(IFailureValue member) => throw new InvalidOperationException();
-        public IFailureValue AttachGroup(IFailureValue member) => throw new InvalidOperationException();
-        public void ReportOutsideBody(int index) => Reports.Add(index);
+
+        public bool IsError(IFailureValue member)
+        {
+            return member is ErrorExpression;
+        }
+
+        public bool IsGroup(IFailureValue member)
+        {
+            return false;
+        }
+
+        public bool IsAccess(IFailureValue member)
+        {
+            return false;
+        }
+
+        public IFailureValue Error()
+        {
+            return error;
+        }
+
+        public IFailureValue AttachAccess(IFailureValue member)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public IFailureValue AttachGroup(IFailureValue member)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public void ReportOutsideBody(int index)
+        {
+            Reports.Add(index);
+        }
     }
 }

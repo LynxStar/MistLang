@@ -1,5 +1,5 @@
 using Mist.Generated;
-using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -19,8 +19,8 @@ public sealed class PropertySubpatternDependentValueTests
         var alias = new TypeAlias("ZeroOrPositiveInt", "Standard", new Scope(null), null, new TypeAliasDeclarationNode());
         var expanded = new ClassType("Expanded", "Probe", new Scope(null), null, null);
 
-        Assert.Same(Int32, PatternBinder.DependentValue(new TypeResult(Parameter(Int32)), Unexpected));
-        Assert.Same(expanded, PatternBinder.DependentValue(new TypeResult(Parameter(alias)), seen => ReferenceEquals(seen, alias) ? expanded : Unexpected(seen)));
+        Assert.Same(Int32, PropertySubpatterns.DependentValue(new TypeResult(Parameter(Int32)), TypeReading.Instance, new Expansion(null)));
+        Assert.Same(expanded, PropertySubpatterns.DependentValue(new TypeResult(Parameter(alias)), TypeReading.Instance, new Expansion(alias, expanded)));
     }
 
     [Theory]
@@ -36,7 +36,7 @@ public sealed class PropertySubpatternDependentValueTests
             _ => new PropertyResult(new Property("Length", Int32, new MemberModifiers()), Int32, []),
         };
 
-        Assert.Null(PatternBinder.DependentValue(result, Unexpected));
+        Assert.Null(PropertySubpatterns.DependentValue(result, TypeReading.Instance, new Expansion(null)));
     }
 
     private static TypeParameter Parameter(MistType domain, bool dependent = true, bool pack = false)
@@ -50,8 +50,52 @@ public sealed class PropertySubpatternDependentValueTests
         };
     }
 
-    private static IMistType Unexpected(TypeAlias alias)
+    private sealed class Expansion(TypeAlias? expected, IMistType? expanded = null) : IPropertySubpatternSteps
     {
-        throw new InvalidOperationException($"Expanded {alias.Name} unexpectedly.");
+        public IMistType Expand(ITypeAlias alias)
+        {
+            Assert.Same(expected, alias);
+            return expanded!;
+        }
+
+        public SubpatternStorage Storage(int index, IMistType receiver)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public TypeResult ThroughReceiver(TypeResult slot, IMistType receiver)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public bool AnswersMembers(IMistType receiver)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public bool IsMethodGroup(LookupResult found)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public bool IsEnumMember(LookupResult found)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public void Refuse(int index, IMistType receiver, SubpatternRefusal refusal)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public bool? BindMember(int index, LookupResult found, IMistType stored, bool isMemberFailed, bool isFailed)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public void Declare(IMistType receiver, bool isFailed)
+        {
+            throw new InvalidOperationException();
+        }
     }
 }

@@ -2,7 +2,6 @@ using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using StormSyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -21,104 +20,22 @@ internal static class OperandFacts
 {
     public static Admitted FactFor(BindingContext ctx, Scope scope, LocalVariable local)
     {
-        if(IsMutable(ctx, local))
-        {
-            return Admitted.Everything;
-        }
-
-        var store = ctx.ArithmeticFacts;
-        var result = Admitted.Everything;
-
-        for(var current = scope; current is not null; current = current.Parent)
-        {
-            if(current is BodyScope body && store.TryGetValue((body.Identity, local), out var values))
-            {
-                if(values.IsEverything)
-                {
-                    return result;
-                }
-
-                result = result.And(values);
-            }
-        }
-
-        return result;
+        return (Admitted)ScopedOperandFacts.FactFor(new OperandSite(ctx, scope), local);
     }
 
     public static Admitted For(BindingContext ctx, Scope scope, Expression operand)
     {
-        var values = Admitted.Everything;
-
-        if(IntegerOperandValue.Exact(ctx, scope, operand) is { } constant
-            && constant >= long.MinValue && constant <= long.MaxValue)
-        {
-            values = values.And(Admitted.Exactly((long)constant));
-        }
-
-        if(Requirement.ValuesOf(operand.Type) is { } declared)
-        {
-            values = values.And(declared);
-        }
-
-        if(operand is LocalReferenceExpression local)
-        {
-            values = values.And(FactFor(ctx, scope, local.Local));
-        }
-
-        return values;
+        return (Admitted)ScopedOperandFacts.Integer(new OperandSite(ctx, scope), operand);
     }
 
     public static void Declared(BindingContext ctx, BodyScope scope, LocalVariable local, Expression? initializer)
     {
-        DecimalOperandFacts.Declared(ctx, scope, local, initializer);
-        if(!IsMutable(ctx, local) && initializer is not null)
-        {
-            ctx.ArithmeticFacts.Set((scope.Identity, local), For(ctx, scope, initializer));
-            if(IntegerOperandValue.Exact(ctx, scope, initializer) is { } constant)
-            {
-                ctx.IntegerConstants.Set(local, constant);
-            }
-        }
+        ScopedOperandFacts.Declared(new OperandSite(ctx, scope), local, initializer);
     }
 
     public static void Learn(BindingContext ctx, BodyScope scope, Expression condition, bool holds)
     {
-        switch(condition)
-        {
-            case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd, Left: var left, Right: var right } when holds:
-                Learn(ctx, scope, left, true);
-                Learn(ctx, scope, right, true);
-                return;
-
-            case BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } comparison
-                when Compare(comparison.OperatorKind) is { } kind:
-                var effective = comparison.OperatorKind == BinaryOperatorKind.NotEqual ? !holds : holds;
-
-                if(comparison.Left is LocalReferenceExpression subject && IntegerOperandValue.Exact(ctx, scope, comparison.Right) is { } bound
-                    && bound >= long.MinValue && bound <= long.MaxValue)
-                {
-                    Narrow(ctx, scope, subject.Local, kind, (long)bound, effective);
-                }
-                else if(comparison.Right is LocalReferenceExpression mirrored && IntegerOperandValue.Exact(ctx, scope, comparison.Left) is { } limit
-                    && limit >= long.MinValue && limit <= long.MaxValue)
-                {
-                    Narrow(ctx, scope, mirrored.Local, Mirrored(kind), (long)limit, effective);
-                }
-
-                if(comparison.Left is LocalReferenceExpression real)
-                {
-                    DecimalOperandFacts.Narrow(ctx, scope, real.Local, kind, comparison.Right, effective);
-                }
-                else if(comparison.Right is LocalReferenceExpression reverse)
-                {
-                    DecimalOperandFacts.Narrow(ctx, scope, reverse.Local, Mirrored(kind), comparison.Left, effective);
-                }
-
-                return;
-
-            default:
-                return;
-        }
+        ScopedOperandFacts.Learn(new OperandSite(ctx, scope), condition, holds);
     }
 
     public static IReadOnlySet<string> AssignedNames(StormSyntaxNode? root)
@@ -249,48 +166,6 @@ internal static class OperandFacts
 
     internal static bool IsMutable(BindingContext ctx, LocalVariable local)
     {
-        return local.IsRef || ctx.AssignedLocals.Contains(local.Name);
-    }
-
-    private static void Narrow(BindingContext ctx, BodyScope scope, LocalVariable local, ComparisonKind kind, long constant, bool holds)
-    {
-        if(IsMutable(ctx, local))
-        {
-            return;
-        }
-
-        var interval = Requirement.Interval(kind, constant);
-        Record(ctx, scope, local, holds ? interval : interval.Not());
-    }
-
-    private static void Record(BindingContext ctx, BodyScope scope, LocalVariable local, Admitted values)
-    {
-        var facts = ctx.ArithmeticFacts;
-        facts.Set((scope.Identity, local), facts.TryGetValue((scope.Identity, local), out var existing) && !existing.IsEverything ? existing.And(values) : values);
-    }
-
-    private static ComparisonKind? Compare(BinaryOperatorKind kind)
-    {
-        return kind switch
-        {
-            BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual => ComparisonKind.Equal,
-            BinaryOperatorKind.LessThan => ComparisonKind.LessThan,
-            BinaryOperatorKind.GreaterThan => ComparisonKind.GreaterThan,
-            BinaryOperatorKind.LessThanOrEqual => ComparisonKind.LessThanOrEqual,
-            BinaryOperatorKind.GreaterThanOrEqual => ComparisonKind.GreaterThanOrEqual,
-            _ => null,
-        };
-    }
-
-    private static ComparisonKind Mirrored(ComparisonKind kind)
-    {
-        return kind switch
-        {
-            ComparisonKind.LessThan => ComparisonKind.GreaterThan,
-            ComparisonKind.GreaterThan => ComparisonKind.LessThan,
-            ComparisonKind.LessThanOrEqual => ComparisonKind.GreaterThanOrEqual,
-            ComparisonKind.GreaterThanOrEqual => ComparisonKind.LessThanOrEqual,
-            _ => kind,
-        };
+        return ScopedOperandFacts.Mutable(local.IsRef, ctx.AssignedLocals, local.Name);
     }
 }

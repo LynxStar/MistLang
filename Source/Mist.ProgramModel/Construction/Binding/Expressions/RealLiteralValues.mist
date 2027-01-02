@@ -1,0 +1,59 @@
+using System;
+using System.Globalization;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+public enum RealLiteralKind
+{
+    Double,
+    Single,
+    Decimal
+}
+
+public readonly struct RealLiteralValue
+{
+    public System.Object? Value { get; }
+    public RealLiteralKind Kind { get; }
+
+    public RealLiteralValue(System.Object? value, RealLiteralKind kind)
+    {
+        this.Value = value;
+        this.Kind = kind;
+    }
+}
+
+public static class RealLiteralValues
+{
+    public static RealLiteralValue Read(string lexeme)
+    {
+        var digits = lexeme.Replace("_", "", StringComparison.Ordinal);
+        var number = digits.TrimEnd(['m', 'M', 'f', 'F', 'd', 'D']);
+        var suffix = char.ToUpperInvariant(digits[digits.Length - 1]);
+        if (suffix == 'M')
+        {
+            if (decimal.Parse(number, NumberStyles.Float, CultureInfo.InvariantCulture) is decimal value)
+            {
+                return new RealLiteralValue(value, RealLiteralKind.Decimal);
+            }
+
+            return new RealLiteralValue(void, RealLiteralKind.Decimal);
+        }
+
+        if (suffix == 'F')
+        {
+            if (float.Parse(number, NumberStyles.Float, CultureInfo.InvariantCulture) is float value && float.IsFinite(value))
+            {
+                return new RealLiteralValue(value, RealLiteralKind.Single);
+            }
+
+            return new RealLiteralValue(void, RealLiteralKind.Single);
+        }
+
+        if (double.Parse(number, NumberStyles.Float, CultureInfo.InvariantCulture) is double value && double.IsFinite(value))
+        {
+            return new RealLiteralValue(value, RealLiteralKind.Double);
+        }
+
+        return new RealLiteralValue(void, RealLiteralKind.Double);
+    }
+}

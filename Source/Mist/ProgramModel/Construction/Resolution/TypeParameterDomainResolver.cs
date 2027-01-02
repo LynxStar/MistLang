@@ -20,18 +20,18 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// syntax; see <see cref="TypeParameter.DomainPrimitive"/>.
 /// </para>
 /// </summary>
-internal sealed class TypeParameterDomainResolver
+internal sealed class TypeParameterDomainResolver : IParameterDomains
 {
     private readonly BuilderContext context;
     private readonly ScopeResolver resolver;
-    private readonly List<(IMistType Domain, SyntaxNode Annotation)> unsettled = [];
-    public bool IsSettled { get; private set; }
+    private readonly ParameterDomains domains;
+    public bool IsSettled => domains.IsSettled;
 
     public TypeParameterDomainResolver(BuilderContext context, ScopeResolver resolver, bool isSettled = false)
     {
         this.context = context;
         this.resolver = resolver;
-        IsSettled = isSettled;
+        domains = new ParameterDomains(this, isSettled);
     }
 
     /// <param name="location">
@@ -48,56 +48,98 @@ internal sealed class TypeParameterDomainResolver
 
     public void Resolve(TypeParameter typeParameter, SyntaxNode? location)
     {
-        var annotation = Annotation(typeParameter.Ordinal, location);
-
-        if(ResolveDomain(typeParameter, annotation) is not MistType domain)
-        {
-            return;
-        }
-
-        typeParameter.Domain = domain;
-
-        // A pack is exempt because its domain is Type[] by construction rather than by
-        // annotation, and what carries its identity is the element types it holds.
-        if(annotation is null || !typeParameter.IsDependent || typeParameter.PackKind != TypePackKind.None)
-        {
-            return;
-        }
-
-        if(Underlying(domain) is not StructType structType
-            || WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == structType.FullyQualifiedName))
-        {
-            _ = Admits(domain, annotation);
-        }
-        else if(!IsSettled || Admits(domain, annotation))
-        {
-            unsettled.Add((domain, annotation));
-        }
+        domains.Resolve(typeParameter, location);
     }
 
-    /// <summary>
-    /// Judges the domains whose answer needed a struct's modifiers and fields, which exist only once every
-    /// type's members are built (runtime-dependent-values Requirement 6). Every domain resolved after this is
-    /// judged where it is resolved. A struct admitted here is judged once more when the predicates of the ranges
-    /// among its fields and the values of enum members are bound, since only then is it known whether each holds its default.
-    /// </summary>
     public void Settle()
     {
-        IsSettled = true;
-
-        _ = unsettled.RemoveAll(entry => !Admits(entry.Domain, entry.Annotation));
+        domains.Settle();
     }
 
-    private bool Admits(IMistType domain, SyntaxNode annotation)
+    bool IParameterDomains.IsPack(ITypeParameter parameter)
     {
-        if(DependentDomains.Primitive(domain) is not null)
-        {
-            return true;
-        }
+        return ((TypeParameter)parameter).IsPack;
+    }
 
+    bool IParameterDomains.IsDependent(ITypeParameter parameter)
+    {
+        return ((TypeParameter)parameter).IsDependent;
+    }
+
+    int? IParameterDomains.PackLength(ITypeParameter parameter)
+    {
+        return ((TypeParameter)parameter).PackLength;
+    }
+
+    bool IParameterDomains.HasPrimitive(ITypeParameter parameter)
+    {
+        return ((TypeParameter)parameter).DomainPrimitive is not null;
+    }
+
+    string? IParameterDomains.DomainName(ITypeParameter parameter)
+    {
+        return ((TypeParameter)parameter).DomainTypeName;
+    }
+
+    IMistType IParameterDomains.StandardType()
+    {
+        return resolver.LookupWellKnown(WellKnownTypes.Type);
+    }
+
+    IMistType IParameterDomains.ArrayOf(IMistType element, int? length)
+    {
+        return resolver.ConstructArray(element, length);
+    }
+
+    IMistType IParameterDomains.Primitive(ITypeParameter parameter)
+    {
+        return resolver.LookupWellKnown(((TypeParameter)parameter).DomainPrimitive!);
+    }
+
+    TypeResolution IParameterDomains.Lookup(ITypeParameter parameter, string name)
+    {
+        var result = ((TypeParameter)parameter).Scope.Lookup(new LookupRequest(name, MemberVisibility.None, null));
+        return new TypeResolution((result as TypeResult)?.Type ?? ErrorType.Instance);
+    }
+
+    TypeResolution IParameterDomains.ResolveNamed(ITypeParameter parameter, string name, SyntaxNode annotation)
+    {
+        return resolver.ResolveNamedTypeWithFailure(name, ((TypeParameter)parameter).Scope, annotation);
+    }
+
+    bool IParameterDomains.IsError(IMistType domain)
+    {
+        return domain is ErrorType;
+    }
+
+    void IParameterDomains.RecordFailure(ITypeParameter parameter, bool failed)
+    {
+        ((TypeParameter)parameter).DomainResolutionFailed = failed;
+    }
+
+    void IParameterDomains.Expand(ITypeAlias alias)
+    {
+        _ = resolver.ExpandAlias((TypeAlias)alias, typeArgs: null);
+    }
+
+    void IParameterDomains.Assign(ITypeParameter parameter, IMistType domain)
+    {
+        ((TypeParameter)parameter).Domain = (MistType)domain;
+    }
+
+    bool IParameterDomains.IsPrimitive(IMistType domain)
+    {
+        return WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == domain.FullyQualifiedName);
+    }
+
+    bool IParameterDomains.IsAdmitted(IMistType domain)
+    {
+        return DependentDomains.Primitive(domain) is not null;
+    }
+
+    void IParameterDomains.Reject(IMistType domain, SyntaxNode annotation)
+    {
         context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DisallowedDependentDomain, annotation, null, DiagnosticSnapshot.Type(domain));
-
-        return false;
     }
 
     /// <summary>
@@ -141,93 +183,5 @@ internal sealed class TypeParameterDomainResolver
                 };
             }
         }
-    }
-
-    /// <summary>
-    /// Read through as <see cref="DependentDomains"/> reads a domain. An alias is the spelling the
-    /// standard library uses: <c>Array</c>'s length is declared against one, not against the
-    /// refinement it names.
-    /// </summary>
-    private static IMistType Underlying(IMistType domain)
-    {
-        return domain switch
-        {
-            RefinedType refined => Underlying(refined.BaseType),
-            TypeAlias { AliasedType: { } aliased } => Underlying(aliased),
-            _ => domain,
-        };
-    }
-
-    private static SyntaxNode? Annotation(int ordinal, SyntaxNode? location)
-    {
-        var parameters = location switch
-        {
-            TypeParameterListNode list => list,
-            BodyTypeTypeDeclarationNode body => body.TypeBody.TypeParams,
-            TypeBodyDeclarationNode body => body.TypeParams,
-            TypeAliasDeclarationNode alias => alias.TypeParams,
-            NewtypeDeclarationNode newtype => newtype.TypeParams,
-            _ => null,
-        };
-
-        if(parameters is null || ordinal > parameters.TypeParameters.Length)
-        {
-            return location;
-        }
-
-        var parameter = ordinal == 0 ? parameters.TypeParameter : parameters.TypeParameters[ordinal - 1];
-
-        return parameter switch
-        {
-            NamedConstraintDependentTypeParameterTypeParameterNode named => named.ConstraintName,
-            DependentTypeParameterTypeParameterNode dependent => dependent.ValueType,
-            _ => parameter,
-        };
-    }
-
-    private IMistType? ResolveDomain(TypeParameter typeParameter, SyntaxNode? location)
-    {
-        // A pack ranges over Type[], which is the whole of why `params TArgs` is the dependent
-        // parameter `Type[]:TArgs` rather than a kind of its own. A fixed-size domain pins the
-        // arity here, the same way a sized array's length does.
-        if(typeParameter.PackKind != TypePackKind.None)
-        {
-            return NotError(
-                resolver.ConstructArray(
-                    resolver.LookupWellKnown(WellKnownTypes.Type), typeParameter.PackLength));
-        }
-
-        if(typeParameter.DomainPrimitive is { } primitive)
-        {
-            return NotError(resolver.LookupWellKnown(primitive));
-        }
-
-        if(typeParameter.DomainTypeName is { } name)
-        {
-            var resolution = location is null
-                ? new TypeResolution((typeParameter.Scope.Lookup(new LookupRequest(name, MemberVisibility.None, null)) as TypeResult)?.Type ?? ErrorType.Instance)
-                : resolver.ResolveNamedTypeWithFailure(name, typeParameter.Scope, location);
-            typeParameter.DomainResolutionFailed = resolution is { Type: ErrorType, IsFailed: true };
-            var named = resolution.Type;
-
-            if(named is TypeAlias { AliasedType: null } alias)
-            {
-                _ = resolver.ExpandAlias(alias, typeArgs: null);
-            }
-
-            return NotError(named);
-        }
-
-        return NotError(resolver.LookupWellKnown(WellKnownTypes.Type));
-    }
-
-    /// <summary>
-    /// Leaves an unresolvable domain UNSET rather than recording <see cref="ErrorType"/>, so that
-    /// "this domain could not be resolved" stays the same answer a consumer already handles today
-    /// and no caller gains an error type it was not written to expect.
-    /// </summary>
-    private static IMistType? NotError(IMistType? type)
-    {
-        return type is ErrorType ? null : type;
     }
 }

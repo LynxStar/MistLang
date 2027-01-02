@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -32,57 +31,7 @@ internal static class TypeParameterPopulator
             return;
         }
 
-        var nodes = new List<TypeParameterNode>(1 + typeParams.TypeParameters.Length) { typeParams.TypeParameter };
-        nodes.AddRange(typeParams.TypeParameters);
-
-        // A lone explicit pack is bracket-free as well, so whether THIS parameter needs brackets is
-        // a fact about the whole list. Nothing here can be decided one parameter at a time.
-        var lonePack = nodes.Count(IsPack) == 1;
-
-        TypeParameter? unbracketed = null;
-        var names = new HashSet<string>(StringComparer.Ordinal);
-
-        for(var ordinal = 0; ordinal < nodes.Count; ordinal++)
-        {
-            var typeParam = AddTypeParameter(
-                declaration, declaringScope, declaringType, nodes[ordinal], ordinal, lonePack);
-
-            if(nodes[ordinal] is RegularTypeParameterTypeParameterNode { Projection: not null } projected)
-            {
-                if(declaration is ClassType { DeclarationNode: BodyTypeTypeDeclarationNode { TypeBody.Projection: not null } } holder)
-                {
-                    typeParam.ProjectedOwnership = holder.ProjectionMode;
-                }
-                else
-                {
-                    diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, projected, null,
-                        new TextValue("the parameter must belong to a class marked @discipline"));
-                }
-            }
-
-            if(!names.Add(typeParam.Name))
-            {
-                diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateTypeParameter, nodes[ordinal], null, new NameValue(typeParam.Name));
-            }
-
-            if(typeParam.PackKind != TypePackKind.Unbracketed)
-            {
-                continue;
-            }
-
-            if(unbracketed is not null)
-            {
-                diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.MultipleUnbracketedPacks, nodes[ordinal], null, new NameValue(typeParam.Name), new NameValue(unbracketed.Name));
-
-                // Demoted so the rest of the pipeline still reads an unambiguous list. The
-                // diagnostic is the verdict; leaving two absorbing slots behind would make every
-                // later question about this declaration unanswerable as well.
-                typeParam.PackKind = TypePackKind.Bracketed;
-                continue;
-            }
-
-            unbracketed = typeParam;
-        }
+        ParameterDeclarations.Populate(typeParams, new Sink(declaration, declaringScope, declaringType, diagnostics));
 
         // Null for the Phase 1 caller alone, which runs before Standard is registered and whose
         // parameters ProgramModelBuilder resolves in one pass once it is.
@@ -102,94 +51,69 @@ internal static class TypeParameterPopulator
                 parameter is not { IsDependent: true, IsPack: false } && parameter.Name == MistType.StripArity(nested.Name));
     }
 
-    private static bool IsPack(TypeParameterNode node)
+    private sealed class Sink(IHasTypeParameters declaration, Scope scope, MistType? declaringType, DiagnosticBag diagnostics) : IParameterSink
     {
-        return node is ParamsPackTypeParameterTypeParameterNode or ExplicitPackTypeParameterTypeParameterNode;
-    }
+        private readonly int start = declaration.TypeParametersList.Count;
 
-    private static TypeParameter AddTypeParameter(
-        IHasTypeParameters declaration,
-        Scope declaringScope,
-        MistType? declaringType,
-        TypeParameterNode node,
-        int ordinal,
-        bool lonePack)
-    {
-        var name = node.GetName().Lexeme;
-
-        var typeParam = new TypeParameter(name, ordinal, declaringScope, declaringType);
-
-        switch(node)
+        public string Name(TypeParameterNode node)
         {
-            // A pack is dependent for the same reason `Size:int` is: its domain is a comptime
-            // `Type[]`, so what fills the slot is a value and the construction's identity is that
-            // value. `params TArgs` is sugar for `Type[]:TArgs`.
-            case ParamsPackTypeParameterTypeParameterNode:
-                typeParam.PackKind = TypePackKind.Unbracketed;
-                typeParam.IsDependent = true;
-                break;
-
-            case ExplicitPackTypeParameterTypeParameterNode explicitPack:
-                typeParam.PackKind = lonePack ? TypePackKind.Unbracketed : TypePackKind.Bracketed;
-                typeParam.PackLength = FixedLength(explicitPack.ArrayRank);
-                typeParam.IsDependent = true;
-                break;
-
-            case DependentTypeParameterTypeParameterNode dependent:
-                typeParam.IsDependent = true;
-                typeParam.DomainPrimitive = PrimitiveDomain(dependent.ValueType);
-                break;
-
-            case NamedConstraintDependentTypeParameterTypeParameterNode named:
-                typeParam.IsDependent = true;
-                typeParam.DomainTypeName = QualifiedNameHelper.Build(named.ConstraintName);
-                break;
+            return node.GetName().Lexeme;
         }
 
-        declaration.TypeParametersList.Add(typeParam);
-
-        // Only scopes that keep their own table need telling. The ones backed by the declaration
-        // these were just added to will read the list back out, and telling them as well would be
-        // the duplicate store this exists to avoid.
-        if(declaringScope is ITypeNameScope declaring)
+        public void Add(string name, int ordinal, bool dependent, TypePackKind kind, int? length, string? keyword, string? domainName)
         {
-            declaring.DeclareType(name, typeParam);
+            var parameter = new TypeParameter(name, ordinal, scope, declaringType)
+            {
+                PackKind = kind,
+                PackLength = length,
+                IsDependent = dependent,
+                DomainPrimitive = keyword is null ? null : Descriptor(keyword),
+                DomainTypeName = domainName,
+            };
+            declaration.TypeParametersList.Add(parameter);
+            if(scope is ITypeNameScope declaring)
+            {
+                declaring.DeclareType(name, parameter);
+            }
         }
 
-        return typeParam;
-    }
-
-    private static WellKnownType? PrimitiveDomain(PrimitiveTypeNode valueType)
-    {
-        return valueType switch
+        private static WellKnownType Descriptor(string keyword)
         {
-            IntTypePrimitiveTypeNode => WellKnownTypes.Int32,
-            UintTypePrimitiveTypeNode => WellKnownTypes.UInt32,
-            LongTypePrimitiveTypeNode => WellKnownTypes.Int64,
-            UlongTypePrimitiveTypeNode => WellKnownTypes.UInt64,
-            ShortTypePrimitiveTypeNode => WellKnownTypes.Int16,
-            UshortTypePrimitiveTypeNode => WellKnownTypes.UInt16,
-            ByteTypePrimitiveTypeNode => WellKnownTypes.Byte,
-            SbyteTypePrimitiveTypeNode => WellKnownTypes.SByte,
-            BoolTypePrimitiveTypeNode => WellKnownTypes.Boolean,
-            CharTypePrimitiveTypeNode => WellKnownTypes.Char,
+            foreach(var type in WellKnownTypes.PrimitiveTypes)
+            {
+                if(type.Keyword == keyword)
+                {
+                    return type;
+                }
+            }
 
-            // Resolved despite being disallowed domains, so the refusal can name what was written.
-            // Returning null here instead would leave the annotation looking absent and the
-            // parameter indistinguishable from a plain one.
-            FloatTypePrimitiveTypeNode => WellKnownTypes.Single,
-            DoubleTypePrimitiveTypeNode => WellKnownTypes.Double,
-            DecimalTypePrimitiveTypeNode => WellKnownTypes.Decimal,
-            StringTypePrimitiveTypeNode => WellKnownTypes.String,
-            RegexTypePrimitiveTypeNode => WellKnownTypes.Regex,
-            _ => null,
-        };
-    }
+            throw new ArgumentOutOfRangeException(nameof(keyword), keyword, null);
+        }
 
-    private static int? FixedLength(ArrayRankSuffixNode arrayRank)
-    {
-        return arrayRank is SizedArrayRankArrayRankSuffixNode sized
-            ? IntegerLiterals.Length(sized.Size.Lexeme)
-            : null;
+        public bool HasDiscipline()
+        {
+            return declaration is ClassType { DeclarationNode: BodyTypeTypeDeclarationNode { TypeBody.Projection: not null } };
+        }
+
+        public void Project(int ordinal)
+        {
+            declaration.TypeParametersList[start + ordinal].ProjectedOwnership = ((ClassType)declaration).ProjectionMode;
+        }
+
+        public void InvalidProjection(TypeParameterNode node)
+        {
+            diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, node, null,
+                new TextValue("the parameter must belong to a class marked @discipline"));
+        }
+
+        public void Duplicate(TypeParameterNode node, string name)
+        {
+            diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateTypeParameter, node, null, new NameValue(name));
+        }
+
+        public void MultiplePacks(TypeParameterNode node, string name, string first)
+        {
+            diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.MultipleUnbracketedPacks, node, null, new NameValue(name), new NameValue(first));
+        }
     }
 }

@@ -91,6 +91,18 @@ public sealed class CompoundUpdateDecisionTests
     }
 
     [Fact]
+    public void ARefinedTargetsOneUsesItsUnderlyingType()
+    {
+        var underlying = f.Built.Type("Byte");
+        var refined = HandBuiltModel.Refined(underlying, "Small");
+
+        var one = CompoundAssignmentBinder.OwnOne(HandBuiltModel.Node(), refined);
+
+        Assert.NotNull(one);
+        Assert.Same(underlying, one.Type);
+    }
+
+    [Fact]
     public void ARejectedTargetStopsBeforeTheValueAndOperator()
     {
         var target = ParsedSyntax.Expression("x").AsAssignment().Target;
@@ -122,6 +134,40 @@ public sealed class CompoundUpdateDecisionTests
         Assert.Same(read.Node, slot.Node);
         Assert.False(slot.IsNarrowed);
         Assert.Same(optional, result.Type);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFailedTargetKeepsItsContextualStorageTypeForTheValue(bool failedAccess)
+    {
+        var integer = f.Built.Type("Int32");
+        Expression target = failedAccess
+            ? new ErrorExpression(HandBuiltModel.Node()) { FailedStorageType = integer }
+            : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("x", integer) { TypeIsFailed = true });
+        var site = Site(target);
+
+        _ = CompoundUpdates.Bind(ParsedSyntax.Expression("x").AsAssignment().Target, "+=", site);
+
+        Assert.Same(integer, site.ValueTarget);
+        Assert.True(site.ValueFailed);
+    }
+
+    [Fact]
+    public void AHelperProjectionKeepsTheNarrowedReadBesideTheDeclaredSlot()
+    {
+        var integer = f.Built.Type("Int32");
+        var optional = f.Built.Interner.GetOrCreateUnionType([integer, f.Built.Type("Void")]);
+        var local = new LocalVariable("x", optional);
+        var read = new LocalReferenceExpression(HandBuiltModel.Node(), local, integer);
+        var site = Site(read);
+        site.Operation = new InvocationExpression(HandBuiltModel.Node(), read, [read, site.Value], integer, null, null);
+
+        var result = Assert.IsType<CompoundAssignmentExpression>(CompoundUpdates.Make(read, BinaryOperatorKind.Modulo, site.Value, site));
+
+        Assert.Same(read, result.TargetRead);
+        Assert.Same(optional, result.Target.Type);
+        Assert.NotSame(read, result.Target);
     }
 
     [Theory]
@@ -193,6 +239,21 @@ public sealed class CompoundUpdateDecisionTests
         Assert.Equal(fallback, site.Calls.Contains("fallback"));
         Assert.Equal(name != "String", site.Calls.Contains("binary"));
         Assert.Same(name == "String" ? ErrorType.Instance : site.Operation.Type, result.ResultType);
+    }
+
+    [Fact]
+    public void ARefusedIncrementUsesTheDeclaredSlotForItsTypeAndRead()
+    {
+        var text = f.Built.Type("String");
+        var optional = f.Built.Interner.GetOrCreateUnionType([text, f.Built.Type("Void")]);
+        var local = new LocalVariable("x", optional);
+        var read = new LocalReferenceExpression(HandBuiltModel.Node(), local, text);
+        var site = Site(read);
+
+        var result = Assert.IsType<CompoundAssignmentExpression>(CompoundUpdates.Increment(read, "++", site));
+
+        Assert.Same(optional, result.Type);
+        Assert.Same(result.Target, result.TargetRead);
     }
 
     private RecordingSite Site(Expression? target = null, IncrementForm form = IncrementForm.None)

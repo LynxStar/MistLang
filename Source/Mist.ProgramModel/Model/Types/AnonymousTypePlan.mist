@@ -1,0 +1,56 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.ProgramModel.Model.Types;
+
+public readonly struct AnonymousFieldPlan
+{
+    public string Name { get; }
+    public IMistType Type { get; }
+    public OwnershipKind Ownership { get; }
+    public Accessibility Access { get; }
+
+    public AnonymousFieldPlan(string name, IMistType stored)
+    {
+        this.Name = name;
+        this.Type = stored;
+        this.Ownership = OwnershipKind.Unrestricted;
+        this.Access = Accessibility.Public;
+    }
+}
+
+public static class AnonymousTypePlan
+{
+    public static IReadOnlyList<AnonymousFieldPlan> Fields(IReadOnlyList<string> names, IReadOnlyList<IMistType> types)
+    {
+        var fields = new List<AnonymousFieldPlan>(names.Count);
+        for (var i = 0; i < names.Count; i = i + 1)
+        {
+            fields.Add(new AnonymousFieldPlan(names[i], types[i]));
+        }
+
+        return fields;
+    }
+
+    public static string Spell(IReadOnlyList<string> names, IReadOnlyList<IMistType> types, bool qualify)
+    {
+        var parts = new List<string>(names.Count);
+        for (var i = 0; i < names.Count; i = i + 1)
+        {
+            parts.Add(names[i] + ": " + TypeName(types[i], qualify));
+        }
+
+        return "{ " + string.Join(", ", parts) + " }";
+    }
+
+    private static string TypeName(IMistType subject, bool qualify)
+    {
+        if (qualify)
+        {
+            return subject.FullyQualifiedName;
+        }
+
+        return subject.Name;
+    }
+}

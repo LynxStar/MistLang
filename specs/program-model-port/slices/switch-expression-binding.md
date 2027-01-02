@@ -58,8 +58,11 @@ and every bound node. The base is `4c51e1986`. `r` is a `Result<int, string>`.
 The added cost is 192 to 328 bytes for a switch with arms, for the steps object, the
 arm lists and the Result conversions. It does not grow between one arm and three.
 
-`SwitchBindingDecisionTests` checks the selected assembly, the order of every step,
-the target each part receives and the choice between conversion and error at Tier 1.
+`SwitchBindingDecisionTests` carries a tier on each test. At Tier 1 it checks the
+selected assembly and, for a switch with a target type, the order of every step, the
+target each part receives and the choice between conversion and error. At Tier 2 it
+checks an untargeted switch through the real common type decision and a mixed switch
+through the real Result recognition.
 `SwitchBindingContextTests` checks the restored context, retained failures, guard and
 result targets and a failed Result scrutinee at Tier 2. It passes unchanged on the C#
 base. The existing switch, Result pattern, common type and flags tests exercise the

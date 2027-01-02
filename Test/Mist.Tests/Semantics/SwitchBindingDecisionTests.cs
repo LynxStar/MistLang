@@ -11,7 +11,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "1")]
 public sealed class SwitchBindingDecisionTests
 {
     private static readonly ResultModel Shapes = new();
@@ -19,6 +18,7 @@ public sealed class SwitchBindingDecisionTests
     private static readonly IMistType Wide = Shapes.Built.Type("Int64");
 
     [Fact]
+    [Trait("Tier", "1")]
     public void OnlyTheSelectedAssemblySuppliesSwitchBinding()
     {
         var target = typeof(SwitchBindingDecisionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -33,6 +33,7 @@ public sealed class SwitchBindingDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("", "empty error:none")]
     [InlineData("1 => a", "map project enter pattern:Int32 result:a:Int64 leave convert:a switch:1:Int64")]
     [InlineData("1 when g => a, 2 => b",
@@ -51,6 +52,7 @@ public sealed class SwitchBindingDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("1 => a, 2 => b", "agree convert:a convert:b switch:2:Int32")]
     [InlineData("1 => a, 2 => text", "agree types:Int32:String switch:2:Error error:switch")]
     [InlineData("1 => a, 2 => failed", "agree convert:a convert:failed switch:2:Int32")]
@@ -65,6 +67,7 @@ public sealed class SwitchBindingDecisionTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void OnlyAPayloadArmOfAMixedSwitchTestsThePayloadThroughValue()
     {
         var result = Shapes.Result(Shapes.Integer, Shapes.Text);

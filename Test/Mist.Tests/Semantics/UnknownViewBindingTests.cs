@@ -5,6 +5,7 @@
 // hands the summaries a tree it has already built.
 
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -123,6 +124,50 @@ public sealed class UnknownViewBindingTests
         var diagnostic = Assert.Single(f.Errors());
         Assert.Contains("'Forward' cannot be called on 'Box<unknown>'", diagnostic.Message, StringComparison.Ordinal);
         _ = Assert.IsType<InvocationExpression>(echo);
+    }
+
+    [Fact]
+    public void AnUntouchedGroupIsReturnedAndAFilteredOneKeepsItsPaths()
+    {
+        var box = f.Box;
+        var size = box.MethodsList.Single(method => method.Name == "Size");
+        var view = f.Fragments.Built.Interner.GetOrCreateConstructedType(box, [UnknownType.Instance]);
+        var paths = new Dictionary<Method, IReadOnlyList<ConstructedType>> { [size] = [] };
+        var untouched = new MethodGroupResult([size], paths);
+
+        Assert.Same(untouched, UnknownViews.Filter(untouched, view, f.Fragments.Builder, out var nothing));
+        var filtered = UnknownViews.Filter(new MethodGroupResult(box.MethodsList, paths), view, f.Fragments.Builder, out var hidden);
+
+        Assert.Null(nothing);
+        Assert.Equal(box.MethodsList.Skip(1), filtered!.Methods);
+        Assert.Same(paths, filtered.Paths);
+        Assert.Same(box.TypeParametersList[0], hidden?.Parameter);
+        Assert.Null(UnknownViews.Filter(new MethodGroupResult([box.MethodsList[0]]), view, f.Fragments.Builder, out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFilteredExtensionGroupKeepsItsPathsEncloserAndLessSpecificReaders(bool hasLessSpecific)
+    {
+        var (set, size) = (f.Box.MethodsList[0], f.Box.MethodsList[2]);
+        var view = f.Fragments.Built.Interner.GetOrCreateConstructedType(f.Box, [UnknownType.Instance]);
+        var writer = new Method("Set", f.Int32, set.ParametersList, DeclarationFragments.Public)
+        {
+            DeclaringType = f.Box,
+            BlockClosing = TypeSubstitution.ForReceiver(view),
+        };
+        var paths = new Dictionary<Method, IReadOnlyList<ConstructedType>>();
+        var group = new MethodGroupResult([writer, size], paths, hasLessSpecific ? [size, writer] : null, f.Box, true);
+
+        var filtered = UnknownViews.FilterExtensions(group, f.Fragments.Builder, out var hidden);
+
+        Assert.Equal([size], filtered!.Methods);
+        Assert.Equal(hasLessSpecific ? [size] : null, filtered.LessSpecific);
+        Assert.Same(paths, filtered.Paths);
+        Assert.Same(f.Box, filtered.Encloser);
+        Assert.True(filtered.IsWithinEncloser);
+        Assert.Equal("Set", hidden?.Name);
     }
 
     private sealed class Fixture

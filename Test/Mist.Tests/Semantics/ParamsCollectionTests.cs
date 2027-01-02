@@ -56,6 +56,7 @@ public sealed class ParamsCollectionTests
     [InlineData("bag add:String")]
     [InlineData("bag add:static")]
     [InlineData("bag add:two")]
+    [InlineData("bag add:ref")]
     [InlineData("bag add:interface")]
     [InlineData("bag ctor:Int32")]
     public void AnythingElse_YieldsNoElement(string shape)
@@ -167,6 +168,10 @@ public sealed class ParamsCollectionTests
                 break;
             case "static":
                 bag.MethodsList.Add(Add(bag, integer, isStatic: true));
+                break;
+            case "ref":
+                var modifier = new ParameterModifier(false, true, OwnershipKind.Unrestricted);
+                bag.MethodsList.Add(new Method("Add", built.Type("Void"), [new Parameter("item", integer, modifier)], default) { DeclaringType = bag });
                 break;
             case "two":
                 bag.MethodsList.Add(new Method("Add", built.Type("Void"), [new Parameter("key", integer), new Parameter("value", integer)], default) { DeclaringType = bag });

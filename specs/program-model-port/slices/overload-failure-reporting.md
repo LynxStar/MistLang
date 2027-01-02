@@ -18,13 +18,16 @@ copied or replaced. No equality operation on those records moves into this slice
 | Signature facts | `IOverloadDescriptionFamily` | Indexed view over the original overload family; types and constraints use published contracts, preserving entity identity | Exposes parameter types, method and enclosing conditions, failed parameters, names and snapshot identities. Formatting, condition separation and namespace comparison ask existing operations |
 | Descriptions | `string OverloadDescriptions.Describe(family, index, qualified, conditioned, structural)` | Fresh strings, ordinal equality | Parameter and condition order preserved, structural spelling takes priority over qualification. Copied conditions retain their special wording |
 | Grouping | `IReadOnlyList<IReadOnlyList<int>> OverloadDescriptions.Group(family, structural)` | Fresh bounded lists of indices in first-key and input order | The C# iterator bridge snapshots candidate references and invokes Mist only on first MoveNext. Each enumeration reads current candidates and recomputes signatures. No signature reads at sequence creation or GetEnumerator |
-| Ambiguity | `IReadOnlyList<string> OverloadDescriptions.Tied(family)` | Fresh spellings, entities remain borrowed for snapshotting | Colliding signatures require qualification; distinct extension namespaces prefix method names. Ordinary candidates include inherited conditions only when the existing separation rule requires it |
+| Ambiguity | `IReadOnlyList<OverloadDescription> OverloadDescriptions.Tied(family)` | Fresh spellings, entities remain borrowed for snapshotting | Colliding signatures require qualification; distinct extension namespaces prefix method names. Ordinary candidates include inherited conditions only when the existing separation rule requires it |
+| Snapshot entry | `class OverloadDescription(int index, string spelling)` | New immutable entry per candidate, owned by the returned list; not compared | Holds the original candidate index, so filtering extension methods cannot shift entity identity |
 | Callee | `string OverloadDescriptions.CalleeIdentity(family)` | Ordered snapshot identities joined with a pipe; value equality | Does not deduplicate or reorder candidates |
 
 `IOverloadReportSite` has typed reporting operations for each refusal. The C# operations use the
 existing descriptors, `DiagnosticSnapshot`, `TypeDisplay`, `ProjectedWithholding` and frame arrays.
-They do not choose a refusal. The operations call Mist's count and description helpers at their original argument-evaluation positions, after the callee snapshot. Counts are sorted and deduplicated in Mist. Conflict snapshots use
-the existing distinguished-type formatting operation, preserving typed slots and source anchors.
+They do not choose a refusal. The operations call Mist's count and description helpers at their
+original argument-evaluation positions, after the callee snapshot. Counts are sorted and
+deduplicated in Mist. Conflict snapshots use the existing distinguished-type formatting
+operation, preserving typed slots and source anchors.
 
 ## Bridges and removal conditions
 
@@ -44,9 +47,9 @@ caller, ranking rule, descriptor, baseline, analysis rule or shared fixture chan
 Dedicated direct decision tests and internal-chain tests exercise the selected helper assembly,
 refusal precedence, retention, lazy grouping and signature evidence. Existing consumer coverage
 is run on default and Mist-selected builds in separate checkouts of the same checkpoint.
-Allocation measurements and actual verification results are recorded below after execution.
+The allocation measurements below cover both targets; verification results belong to the Session report.
 
-### Initial allocation probe
+### Allocation probe
 
 A Release scratch harness on Apple arm64, .NET runtime 10.0.13, calls the Debug compiler
 assemblies 100,000 times after 10,000 warm-up calls. The before implementation is the current
@@ -54,18 +57,23 @@ frontend's `OverloadFailure` at `086b858d8`, compiled alongside the harness unde
 name, using the same model objects. Four methods each take the same one-parameter signature.
 These are allocation measurements, not timing thresholds.
 
-| Operation | Before | Seed twin |
-|---|---:|---:|
-| Describe four signatures | 1,264 B | 1,256 B |
-| Create grouping without enumerating | 280 B | 80 B |
-| Enumerate grouping of four equal signatures | 1,920 B | 1,968 B |
-| Retain one sound input with a no-op report | 160 B | 144 B |
+| Operation | Before, default build | Seed twin | Before, Mist-selected dependencies | Mist slice |
+|---|---:|---:|---:|---:|
+| Describe four signatures | 1,264 B | 1,256 B | 1,840 B | 2,696 B |
+| Create grouping without enumerating | 280 B | 80 B | 280 B | 80 B |
+| Enumerate grouping of four equal signatures | 1,920 B | 1,968 B | 2,496 B | 3,408 B |
+| Retain one sound input with a no-op report | 160 B | 144 B | 160 B | 144 B |
 
 Grouping now allocates an indexed family view, a reference snapshot, ordinal dictionary,
 ordered index buckets and result lists. Its storage remains bounded by candidate count. The
 iterator bridge preserves deferral and captures candidate references before yielding any group.
 Description lists replace LINQ closures; retained errors use one site instead of predicate
-closures. Mist-selected measurements are recorded after the integrated variant is verified.
+closures. In the integrated Mist build, the existing type formatter allocates more than its
+seed, so the before implementation is also measured against those same dependencies. The new
+Mist path adds 856 B for describing four signatures and 912 B for enumerating their group,
+relative to that before implementation. Generated Mist string joins materialize strings through
+the runtime text adapter. These costs grow with the candidate descriptions; there is no new
+unbounded cache or model-lifetime storage. No performance threshold is claimed.
 
 ## Proof obligations
 

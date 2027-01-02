@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract IInferenceConversions
+{
+    bool IsIdentity(IMistType left, IMistType right);
+    bool IsImplicit(IMistType source, IMistType target);
+    IMistType Unrefined(IMistType candidate);
+}
+
+public sealed class TypeArgumentConflict
+{
+    public ITypeParameter Parameter { get; }
+    public IReadOnlyList<IMistType> Bounds { get; }
+
+    public TypeArgumentConflict(ITypeParameter parameter, IReadOnlyList<IMistType> bounds)
+    {
+        this.Parameter = parameter;
+        this.Bounds = bounds;
+    }
+}
+
+public readonly struct InferenceFreeze
+{
+    public bool Ready { get; }
+    public TypeArgumentConflict? Conflict { get; }
+
+    public InferenceFreeze(bool ready, TypeArgumentConflict? conflict)
+    {
+        this.Ready = ready;
+        this.Conflict = conflict;
+    }
+}
+
+public sealed class InferenceBounds
+{
+    private readonly List<List<IMistType>> slots;
+    private readonly IInferenceConversions conversions;
+
+    public InferenceBounds(int count, IInferenceConversions conversions)
+    {
+        this.slots = new List<List<IMistType>>(count);
+        for (var i = 0; i < count; i = i + 1)
+        {
+            this.slots.Add(new List<IMistType>());
+        }
+
+        this.conversions = conversions;
+    }
+
+    public int Count => this.slots.Count;
+
+    public InferenceBounds NewTrial()
+    {
+        return new InferenceBounds(this.Count, this.conversions);
+    }
+
+    public static int IndexOf(IReadOnlyList<ITypeParameter> parameters, ITypeParameter parameter)
+    {
+        for (var i = 0; i < parameters.Count; i = i + 1)
+        {
+            if (Object.ReferenceEquals(parameters[i], parameter))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    public bool CanRecord(int slot, bool firstOnly)
+    {
+        return slot >= 0 && (!firstOnly || this.slots[slot].Count == 0);
+    }
+
+    public void Record(int slot, IMistType actual, bool firstOnly)
+    {
+        if (this.CanRecord(slot, firstOnly))
+        {
+            this.Add(this.slots[slot], actual);
+        }
+    }
+
+    public void LearnFrom(InferenceBounds learned, IList<IMistType?> fixedInputs)
+    {
+        for (var i = 0; i < this.Count; i = i + 1)
+        {
+            if (fixedInputs[i] is void)
+            {
+                foreach (var bound in learned.slots[i])
+                {
+                    this.Add(this.slots[i], bound);
+                }
+            }
+        }
+    }
+
+    public bool CloseInto(IList<IMistType> closing)
+    {
+        for (var i = 0; i < this.Count; i = i + 1)
+        {
+            var slot = this.slots[i];
+            if (slot.Count != 1)
+            {
+                return false;
+            }
+
+            closing[i] = slot[0];
+        }
+
+        return true;
+    }
+
+    public TypeArgumentConflict? FixInto(IReadOnlyList<ITypeParameter> parameters, IList<IMistType?> closing, TypeArgumentConflict? blocked)
+    {
+        var firstConflict = -1;
+        var hasHole = false;
+        for (var i = 0; i < this.Count; i = i + 1)
+        {
+            var slot = this.slots[i];
+            if (slot.Count == 0)
+            {
+                hasHole = true;
+            }
+            else
+            {
+                var fixedType = this.Dominant(slot);
+                closing[i] = fixedType;
+                if (firstConflict < 0 && fixedType is void)
+                {
+                    firstConflict = i;
+                }
+            }
+        }
+
+        if (blocked is TypeArgumentConflict cause)
+        {
+            return cause;
+        }
+
+        if (hasHole || firstConflict < 0)
+        {
+            return void;
+        }
+
+        return new TypeArgumentConflict(parameters[firstConflict], this.slots[firstConflict]);
+    }
+
+    public InferenceFreeze Freeze(IReadOnlyList<int> needed, IReadOnlyList<ITypeParameter> parameters, IList<IMistType?> fixedInputs)
+    {
+        for (var i = 0; i < needed.Count; i = i + 1)
+        {
+            if (this.slots[needed[i]].Count == 0)
+            {
+                return new InferenceFreeze(false, void);
+            }
+        }
+
+        for (var i = 0; i < needed.Count; i = i + 1)
+        {
+            var index = needed[i];
+            var slot = this.slots[index];
+            if (this.Dominant(slot) is IMistType fixedType)
+            {
+                fixedInputs[index] = fixedType;
+            }
+            else
+            {
+                return new InferenceFreeze(false, new TypeArgumentConflict(parameters[index], slot));
+            }
+        }
+
+        return new InferenceFreeze(true, void);
+    }
+
+    private void Add(List<IMistType> slot, IMistType actual)
+    {
+        foreach (var bound in slot)
+        {
+            if (Object.ReferenceEquals(bound, actual) || this.conversions.IsIdentity(bound, actual))
+            {
+                return;
+            }
+        }
+
+        slot.Add(actual);
+    }
+
+    private IMistType? Dominant(List<IMistType> bounds)
+    {
+        foreach (var candidate in bounds)
+        {
+            if (this.AllReach(bounds, candidate))
+            {
+                return candidate;
+            }
+        }
+
+        foreach (var candidate in bounds)
+        {
+            if (this.AllReach(bounds, this.conversions.Unrefined(candidate)))
+            {
+                return candidate;
+            }
+        }
+
+        return void;
+    }
+
+    private bool AllReach(List<IMistType> bounds, IMistType target)
+    {
+        foreach (var bound in bounds)
+        {
+            if (!this.conversions.IsImplicit(bound, target))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

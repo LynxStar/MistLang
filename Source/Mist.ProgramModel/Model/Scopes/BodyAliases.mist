@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model.Scopes;
+
+public abstract IAliasName
+{
+}
+
+public abstract IAliasBody
+{
+    IAliasBody? Enclosing { get; }
+    AliasFacts Facts { get; }
+    AliasFacts Changing { get; }
+}
+
+public readonly struct AliasTarget
+{
+    public IAliasName Root { get; }
+    public bool Whole { get; }
+
+    public AliasTarget(IAliasName root, bool whole)
+    {
+        this.Root = root;
+        this.Whole = whole;
+    }
+}
+
+internal sealed class NameIdentity : IEqualityComparer<IAliasName>
+{
+    public bool Equals(IAliasName left, IAliasName right)
+    {
+        return Object.ReferenceEquals(left, right);
+    }
+
+    public int GetHashCode(IAliasName name)
+    {
+        return RuntimeHelpers.GetHashCode(name);
+    }
+}
+
+public sealed class AliasFacts
+{
+    internal Dictionary<IAliasName, AliasTarget> Aliases { get; }
+    internal Dictionary<IAliasName, IMistType?> Narrowed { get; }
+    internal HashSet<IAliasName> Forgotten { get; }
+    internal HashSet<(IAliasName, IAliasName)> Rebound { get; }
+
+    public AliasFacts()
+    {
+        this.Aliases = new Dictionary<IAliasName, AliasTarget>(new NameIdentity());
+        this.Narrowed = new Dictionary<IAliasName, IMistType?>(new NameIdentity());
+        this.Forgotten = new HashSet<IAliasName>(new NameIdentity());
+        this.Rebound = new HashSet<(IAliasName, IAliasName)>();
+    }
+
+    private AliasFacts(AliasFacts source)
+    {
+        this.Aliases = new Dictionary<IAliasName, AliasTarget>(source.Aliases, new NameIdentity());
+        this.Narrowed = new Dictionary<IAliasName, IMistType?>(source.Narrowed, new NameIdentity());
+        this.Forgotten = new HashSet<IAliasName>(source.Forgotten, new NameIdentity());
+        this.Rebound = new HashSet<(IAliasName, IAliasName)>(source.Rebound);
+    }
+
+    public AliasFacts Copy()
+    {
+        return new AliasFacts(this);
+    }
+
+    public void AbsorbNested(AliasFacts nested)
+    {
+        this.Forgotten.UnionWith(nested.Forgotten);
+        this.Rebound.UnionWith(nested.Rebound);
+    }
+
+    public void Settle()
+    {
+        foreach (var name in this.Forgotten)
+        {
+            this.Narrowed[name] = void;
+        }
+
+        this.Forgotten.Clear();
+    }
+}
+
+public static class BodyAliases
+{
+    public static IMistType? NarrowedIn(IAliasBody? innermost, IAliasName name)
+    {
+        IMistType? narrowed = void;
+        var current = innermost;
+        while (current is IAliasBody body)
+        {
+            if (body.Facts.Narrowed.TryGetValue(name, ref narrowed))
+            {
+                return narrowed;
+            }
+
+            current = body.Enclosing;
+        }
+
+        return void;
+    }
+
+    public static void Narrow(IAliasBody body, IAliasName name, IMistType? to)
+    {
+        if (to is IMistType established)
+        {
+            body.Changing.Narrowed[name] = established;
+            return;
+        }
+
+        foreach (var sharing in Sharing(body, name))
+        {
+            body.Changing.Narrowed[sharing] = void;
+        }
+    }
+
+    public static void Alias(IAliasBody body, IAliasName alias, IAliasName root, bool whole)
+    {
+        var target = Resolve(body, root);
+        body.Changing.Aliases[alias] = new AliasTarget(target.Root, whole && target.Whole);
+    }
+
+    public static void Rebind(IAliasBody? innermost, IAliasName alias, IAliasName? source)
+    {
+        Forget(innermost, alias);
+        if (source is IAliasName storage)
+        {
+            Forget(innermost, storage);
+            var current = innermost;
+            while (current is IAliasBody body)
+            {
+                body.Changing.Rebound.Add((alias, storage));
+                current = body.Enclosing;
+            }
+        }
+    }
+
+    public static void Forget(IAliasBody? innermost, IAliasName name)
+    {
+        foreach (var sharing in Sharing(innermost, name))
+        {
+            ForgetOne(innermost, sharing);
+        }
+    }
+
+    public static void ForgetInside(IAliasBody? innermost, IAliasName holder)
+    {
+        var root = Resolve(innermost, holder).Root;
+        var current = innermost;
+        while (current is IAliasBody body)
+        {
+            foreach (var entry in body.Facts.Aliases)
+            {
+                if (!entry.Value.Whole && Object.ReferenceEquals(entry.Value.Root, root))
+                {
+                    ForgetOne(innermost, entry.Key);
+                }
+            }
+
+            current = body.Enclosing;
+        }
+    }
+
+    private static AliasTarget Resolve(IAliasBody? innermost, IAliasName name)
+    {
+        var itself = new AliasTarget(name, true);
+        var target = itself;
+        var current = innermost;
+        while (current is IAliasBody body)
+        {
+            if (body.Facts.Aliases.TryGetValue(name, ref target))
+            {
+                return target;
+            }
+
+            current = body.Enclosing;
+        }
+
+        return itself;
+    }
+
+    private static void ForgetOne(IAliasBody? innermost, IAliasName name)
+    {
+        if (innermost is IAliasBody here)
+        {
+            here.Changing.Narrowed[name] = void;
+            var current = here.Enclosing;
+            while (current is IAliasBody body)
+            {
+                body.Changing.Forgotten.Add(name);
+                current = body.Enclosing;
+            }
+        }
+    }
+
+    private static HashSet<IAliasName> Sharing(IAliasBody? innermost, IAliasName name)
+    {
+        var target = Resolve(innermost, name);
+        var sharing = new HashSet<IAliasName>(new NameIdentity());
+        if (target.Whole)
+        {
+            sharing.Add(target.Root);
+        }
+        else
+        {
+            sharing.Add(name);
+        }
+
+        var links = new List<(IAliasName, IAliasName)>();
+        var current = innermost;
+        while (current is IAliasBody body)
+        {
+            foreach (var entry in body.Facts.Aliases)
+            {
+                if (Object.ReferenceEquals(entry.Value.Root, target.Root) && (target.Whole || !entry.Value.Whole))
+                {
+                    sharing.Add(entry.Key);
+                }
+            }
+
+            links.AddRange(body.Facts.Rebound);
+            current = body.Enclosing;
+        }
+
+        if (links.Count != 0)
+        {
+            AddAliases(links, innermost);
+            Close(sharing, links);
+        }
+
+        return sharing;
+    }
+
+    private static void AddAliases(List<(IAliasName, IAliasName)> links, IAliasBody? innermost)
+    {
+        var current = innermost;
+        while (current is IAliasBody body)
+        {
+            foreach (var entry in body.Facts.Aliases)
+            {
+                links.Add((entry.Key, entry.Value.Root));
+            }
+
+            current = body.Enclosing;
+        }
+    }
+
+    private static void Close(HashSet<IAliasName> sharing, List<(IAliasName, IAliasName)> links)
+    {
+        var before = 0;
+        while (before != sharing.Count)
+        {
+            before = sharing.Count;
+            foreach (var link in links)
+            {
+                if (sharing.Contains(link.Item1) || sharing.Contains(link.Item2))
+                {
+                    sharing.Add(link.Item1);
+                    sharing.Add(link.Item2);
+                }
+            }
+        }
+    }
+}

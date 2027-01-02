@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -86,6 +87,14 @@ public sealed class TypeParameterNameTests
             _ => new ClassType("T", "Probe", holder.Scope, holder, null),
         };
 
-        Assert.Equal(conflicts ? parameter : null, TypeParameterPopulator.NamedLike(nested, holder));
+        Assert.Equal(conflicts ? parameter : null, TypeRegistration.NamedLike(nested, holder, new Kinds()));
+    }
+
+    private sealed class Kinds : IParameterKinds
+    {
+        public bool IsValueSlot(ITypeParameter parameter)
+        {
+            return (TypeParameter)parameter is { IsDependent: true, IsPack: false };
+        }
     }
 }

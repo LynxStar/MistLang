@@ -83,7 +83,7 @@ internal sealed partial class ScopeResolver
     public IReadOnlyList<IMistType> ResolveTypeArguments(
         TypeArgumentListNode syntax, Scope scope, IReadOnlyList<TypeParameter> parameters, ISlotValueBinder values)
     {
-        return WithSlotValues(values, () => ResolveArguments(ArgumentNodes(syntax), scope, parameters));
+        return WithSlotValues(values, () => ResolveArguments(syntax, scope, parameters));
     }
 
     public T WithValues<T>(ISlotValueBinder values, Func<T> resolve)

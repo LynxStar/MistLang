@@ -30,3 +30,25 @@ Under `Source/Mist/ProgramModel/Construction`, the twins
 `Scaffolding/UsingValidation.cs` supplies the model query, typed reports, scope
 withdrawal and assembly write through the sink. Inline these calls and retire the
 sink when the model, builder context and diagnostics are available in Mist.
+
+## Cost and proof
+
+A .NET 10 Release harness called the Debug helpers 100,000 times after 10,000
+warmups on macOS arm64. Bytes are current-thread allocations per call.
+Timings are single-run observations under shared host load.
+
+| Input | Seed | Mist |
+|---|---|---|
+| DeclaredIn on a pre-parsed file-scoped namespace with blocks A.B (containing Skip) and C | 616 B, 417 ns | 440 B, 262 ns |
+| Run with no file directives and one assembly importing A, X, X, B | 456 B, 274 ns | 456 B, 267 ns |
+
+The first case returns A.B and C. The Mist loops avoid LINQ iterators.
+The second uses a counting sink that rejects X, observes one withdrawal and
+receives A and B without mutating the input. It includes the ordinal set and
+retained snapshot, excluding diagnostic construction and scope updates.
+The sink withdraws during the scan since scope imports do not affect the model's
+namespace query. The assembly array changes only after the scan.
+
+`NamespaceImportTests` checks assembly selection, token composition, block order,
+late registration, directive locations and per-project withdrawal. The existing
+construction and validation suites cover lookup identity and binding after withdrawal.

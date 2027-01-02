@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using Mist.Common.Source;
+
+namespace Mist.Common.Diagnostics;
+
+public enum OriginForm
+{
+    Unknown,
+    Parsed,
+    Test,
+    Synthetic
+}
+
+public enum OriginAbsence
+{
+    NotYetAttached,
+    TestOrigin,
+    SyntheticWithoutRoot,
+    OutOfBounds,
+    Unavailable
+}
+
+public abstract IOriginReader
+{
+    OriginForm FormOf(NodeOrigin origin);
+    ISourceFile SourceOf(NodeOrigin parsed);
+    NodeOrigin? ParentOf(NodeOrigin synthetic);
+    string ReasonOf(NodeOrigin synthetic);
+}
+
+public sealed class OriginTrace
+{
+    public ISourceFile? File { get; }
+    public OriginAbsence Absence { get; }
+    public string? Fault { get; }
+    public IReadOnlyList<string> Reasons { get; }
+    public int? CutDepth { get; }
+    public bool IsCyclic { get; }
+
+    public OriginTrace(ISourceFile? file, OriginAbsence absence, string? fault, IReadOnlyList<string> reasons, int? cutDepth, bool isCyclic)
+    {
+        this.File = file;
+        this.Absence = absence;
+        this.Fault = fault;
+        this.Reasons = reasons;
+        this.CutDepth = cutDepth;
+        this.IsCyclic = isCyclic;
+    }
+}
+
+public static class OriginChain
+{
+    public static OriginTrace Resolve(NodeOrigin? origin, int start, int length, IOriginReader reader)
+    {
+        var reasons = new List<string>();
+        if (origin is NodeOrigin attached)
+        {
+            if ((byte)reader.FormOf(attached) == (byte)OriginForm.Synthetic)
+            {
+                return OriginChain.Follow(attached, start, length, reader, reasons);
+            }
+
+            return OriginChain.AtRoot(attached, start, length, reader, reasons);
+        }
+
+        return OriginChain.Missing(OriginAbsence.NotYetAttached, reasons);
+    }
+
+    private static OriginTrace Follow(NodeOrigin synthetic, int start, int length, IOriginReader reader, List<string> reasons)
+    {
+        var limit = 100;
+        var visited = new List<NodeOrigin>();
+        visited.Add(synthetic);
+        reasons.Add(reader.ReasonOf(synthetic));
+        var current = reader.ParentOf(synthetic);
+        for (var depth = 1; depth <= limit; depth = depth + 1)
+        {
+            if (current is NodeOrigin next)
+            {
+                if ((byte)reader.FormOf(next) != (byte)OriginForm.Synthetic)
+                {
+                    return OriginChain.AtRoot(next, start, length, reader, reasons);
+                }
+
+                if (OriginChain.Holds(visited, next))
+                {
+                    return new OriginTrace(void, OriginAbsence.SyntheticWithoutRoot, void, reasons, depth, true);
+                }
+
+                visited.Add(next);
+                reasons.Add(reader.ReasonOf(next));
+                current = reader.ParentOf(next);
+            }
+            else
+            {
+                return OriginChain.Missing(OriginAbsence.SyntheticWithoutRoot, reasons);
+            }
+        }
+
+        return new OriginTrace(void, OriginAbsence.SyntheticWithoutRoot, void, reasons, limit, false);
+    }
+
+    private static bool Holds(List<NodeOrigin> visited, NodeOrigin origin)
+    {
+        foreach (var earlier in visited)
+        {
+            if (Object.ReferenceEquals(earlier, origin))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static OriginTrace AtRoot(NodeOrigin root, int start, int length, IOriginReader reader, List<string> reasons)
+    {
+        var form = reader.FormOf(root);
+        if ((byte)form == (byte)OriginForm.Parsed)
+        {
+            var file = reader.SourceOf(root);
+            if (LocationRules.Fault(file, start, length) is string fault)
+            {
+                return new OriginTrace(void, OriginAbsence.OutOfBounds, fault, reasons, void, false);
+            }
+
+            return new OriginTrace(file, OriginAbsence.Unavailable, void, reasons, void, false);
+        }
+
+        if ((byte)form == (byte)OriginForm.Test)
+        {
+            return OriginChain.Missing(OriginAbsence.TestOrigin, reasons);
+        }
+
+        return OriginChain.Missing(OriginAbsence.Unavailable, reasons);
+    }
+
+    private static OriginTrace Missing(OriginAbsence absence, List<string> reasons)
+    {
+        return new OriginTrace(void, absence, void, reasons, void, false);
+    }
+}

@@ -229,6 +229,17 @@ public sealed class TypeSlotThroughTypeParameterTests
     }
 
     [Fact]
+    public void SearchContinuesPastASameNamedSlotOfAnotherArity()
+    {
+        other.TypeSlotsList.Add(new TypeSlot("Pair", 1, other.Scope, other));
+        parameter.ConstraintsList.AddRange([new TypeConstraint(other), new TypeConstraint(producer)]);
+
+        var resolution = Resolve(Reference("T.Pair<Int32>"));
+
+        _ = AssertProjection(resolution, pair, producer);
+    }
+
+    [Fact]
     public void AnInheritedParameterizedSlotRetainsItsDeclarationAndArguments()
     {
         var named = Abstract("INamedProducer");

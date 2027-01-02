@@ -1,0 +1,135 @@
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Types;
+
+public abstract ITypeAliasEntities
+{
+    TypeAliasDeclarationNode Declaration(ITypeAlias alias);
+    IMistType FailureType();
+    void ReportCycle(ITypeAlias alias);
+    void Complete(ITypeAlias alias, IMistType target);
+    void MarkFailed(ITypeAlias alias);
+    void ResolveModifiers(ITypeAlias alias);
+    void ResolveConstraints(ITypeAlias alias);
+    IMistType BindTarget(ITypeAlias alias, SingleTypeRefNode? target, func<IMistType> resolve);
+    TypeResolution Resolve(ITypeAlias alias, SingleTypeRefNode written);
+    IMistType Refine(ITypeAlias alias, IMistType baseType, RefinementPredicateNode refinement);
+    IMistType Unite(ITypeAlias alias, IReadOnlyList<IMistType> constituents, RefinableTypeExpressionNode written);
+}
+
+public sealed class TypeAliasConstruction
+{
+    private readonly ITypeAliasEntities entities;
+    private readonly HashSet<ITypeAlias> building = new HashSet<ITypeAlias>();
+
+    public TypeAliasConstruction(ITypeAliasEntities entities)
+    {
+        this.entities = entities;
+    }
+
+    public bool Begin(ITypeAlias alias)
+    {
+        if (alias.AliasedType is IMistType)
+        {
+            return false;
+        }
+
+        if (this.building.Add(alias))
+        {
+            return true;
+        }
+
+        this.entities.ReportCycle(alias);
+        this.entities.Complete(alias, this.entities.FailureType());
+        this.entities.MarkFailed(alias);
+        return false;
+    }
+
+    public void End(ITypeAlias alias)
+    {
+        this.building.Remove(alias);
+    }
+
+    public void Build(ITypeAlias alias)
+    {
+        this.entities.ResolveModifiers(alias);
+        this.entities.ResolveConstraints(alias);
+
+        var written = this.entities.Declaration(alias).Type;
+        var resolved = this.entities.BindTarget(alias, SubstitutionTarget(written), () => this.ResolveTarget(alias, written));
+
+        // A cycle met on the way has already given this alias its error type, which the resolved target must not replace.
+        if (alias.AliasedType is void)
+        {
+            this.entities.Complete(alias, resolved);
+        }
+    }
+
+    public static SingleTypeRefNode? SubstitutionTarget(RefinableTypeExpressionNode written)
+    {
+        if (written.RefinableSingleTypeExprs.Length == 0 && written.First.Refinement is void)
+        {
+            return Named(written.First.Type);
+        }
+
+        return void;
+    }
+
+    private static SingleTypeRefNode? Named(SingleTypeRefNode written)
+    {
+        if (written is NamedSingleTypeRefSingleTypeRefNode named && named.ArrayRank is void && named.Optional is void)
+        {
+            return named;
+        }
+
+        if (written is NestedGenericSingleTypeRefSingleTypeRefNode nested && nested.ArrayRank is void && nested.Optional is void)
+        {
+            return nested;
+        }
+
+        if (written is ParenthesizedTypeRefSingleTypeRefNode wrapped && wrapped.ArrayRank is void && wrapped.Optional is void
+            && wrapped.Inner.SingleTypeRefs.Length == 0)
+        {
+            return Named(wrapped.Inner.First);
+        }
+
+        return void;
+    }
+
+    private IMistType ResolveTarget(ITypeAlias alias, RefinableTypeExpressionNode written)
+    {
+        var first = this.ResolveConstituent(alias, written.First);
+        if (written.RefinableSingleTypeExprs.Length == 0)
+        {
+            return first;
+        }
+
+        var constituents = new List<IMistType>(written.RefinableSingleTypeExprs.Length + 1);
+        constituents.Add(first);
+        foreach (var constituent in written.RefinableSingleTypeExprs)
+        {
+            constituents.Add(this.ResolveConstituent(alias, constituent));
+        }
+
+        return this.entities.Unite(alias, constituents, written);
+    }
+
+    private IMistType ResolveConstituent(ITypeAlias alias, RefinableSingleTypeExprNode written)
+    {
+        var resolution = this.entities.Resolve(alias, written.Type);
+        if (resolution.IsFailed)
+        {
+            this.entities.MarkFailed(alias);
+        }
+
+        if (written.Refinement is RefinementPredicateNode refinement)
+        {
+            return this.entities.Refine(alias, resolution.Type, refinement);
+        }
+
+        return resolution.Type;
+    }
+}

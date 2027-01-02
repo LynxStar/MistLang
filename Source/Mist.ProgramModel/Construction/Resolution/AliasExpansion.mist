@@ -1,0 +1,48 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public abstract IAliasExpansionClosing
+{
+    IMistType Qualify(IMistType referent, OwnershipKind ownership);
+    int? AbsorbingSlot(ITypeAlias alias);
+    IReadOnlyList<IMistType>? BindPack(ITypeAlias alias, IReadOnlyList<IMistType> arguments, int absorbing, IMistType domain);
+    IMistType Substitute(ITypeAlias alias, IReadOnlyList<IMistType> bound, IMistType target);
+}
+
+public static class AliasExpansion
+{
+    public static IMistType Expand(IMistType subject, IAliasExpansionClosing closing)
+    {
+        if (subject is IQualifiedType qualified)
+        {
+            var referent = Expand(qualified.ReferentType, closing);
+            if (Object.ReferenceEquals(referent, qualified.ReferentType))
+            {
+                return subject;
+            }
+
+            return closing.Qualify(referent, qualified.Ownership);
+        }
+
+        if (subject is IConstructedType constructed && constructed.Definition is ITypeAlias alias && alias.AliasedType is IMistType target)
+        {
+            return closing.Substitute(alias, Bound(alias, constructed.TypeArguments, closing), target);
+        }
+
+        return subject;
+    }
+
+    private static IReadOnlyList<IMistType> Bound(ITypeAlias alias, IReadOnlyList<IMistType> arguments, IAliasExpansionClosing closing)
+    {
+        if (closing.AbsorbingSlot(alias) is int absorbing && alias.TypeParameters[absorbing].Domain is IMistType domain)
+        {
+            return closing.BindPack(alias, arguments, absorbing, domain) ?? arguments;
+        }
+
+        return arguments;
+    }
+}

@@ -30,6 +30,8 @@ reference. Nothing here is a key or part of the finished model.
 | `ResolveDefaultBlock`, `ResolveNestedOverrides` | `DefaultEntries.Build(DefaultBlockDeclarationNode, IDefaultEntrySite)` | The first block wins and each later one is refused before its entries are read. Nested overrides precede the resolution of their binding's type. A failed type keeps its entry. |
 | Storage conditions, spread stems | `BindStorageConditions()`, `ValidateSpreads()` on the site | After every member, in that order. |
 
+A repeated name in a cloned source's parameter list means its first declaration, as it does in the source.
+
 ## Beside the path
 
 Member builders, `CopyingMembers`, clone matching, the constraint algorithms, the packed layout, default
@@ -69,4 +71,5 @@ packed length reader walks.
 |---|---|
 | The reading, a clone's slot and a field's tier | `ConcreteTypePlanTests`, Tier 1 |
 | Slot edits, shared bounds, withheld types, regions, defaults and recovery | `ConcreteTypeBodyConstructionTests`, Tier 2. They also pass on the base |
+| Clones of repeated parameter names | `NewtypeDeclarationPairingTests`, Tier 2 |
 | Everything else is unchanged | The full suite on both builds |

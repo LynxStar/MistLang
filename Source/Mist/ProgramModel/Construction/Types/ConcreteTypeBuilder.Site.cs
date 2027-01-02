@@ -98,7 +98,7 @@ internal sealed partial class ConcreteTypeBuilder
 
         public void Rename(string name, ITypeParameter target)
         {
-            (targets ??= []).Add(name, (TypeParameter)target);
+            _ = (targets ??= []).TryAdd(name, (TypeParameter)target);
         }
 
         public void ResolveRenamed()

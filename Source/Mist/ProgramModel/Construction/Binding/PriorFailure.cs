@@ -1,6 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -21,55 +20,21 @@ internal static class PriorFailure
 {
     public static bool InTypeSlot(IMistType? slot, bool enclosingTypeFailed)
     {
-        return enclosingTypeFailed && ContainsErrorSlot(slot);
+        return BoundFailureView.Provenance.InTypeSlot(slot, enclosingTypeFailed);
     }
 
     public static bool InTypeSlot(IMistType? slot, Expression source)
     {
-        return ContainsErrorSlot(slot) && Of(source);
-    }
-
-    private static bool ContainsErrorSlot(IMistType? type)
-    {
-        return type switch
-        {
-            ErrorType => true,
-            ITupleType tuple => tuple.ElementTypes.Any(ContainsErrorSlot),
-            IUnionType union => union.Constituents.Any(ContainsErrorSlot),
-            IFunctionType function => ContainsErrorSlot(function.ReturnType) || function.ParameterTypes.Any(ContainsErrorSlot),
-            ConstructedType constructed => constructed.TypeArguments.Any(ContainsErrorSlot),
-            _ => false,
-        };
+        return BoundFailureView.Provenance.InTypeSlot(slot, source);
     }
 
     public static bool RejectedNewtype(IMistType type)
     {
-        return type is Newtype { SourceRejected: true } or ConstructedType { Definition: Newtype { SourceRejected: true } };
+        return BoundFailureView.Provenance.IsRejectedNewtype(type);
     }
 
     public static bool Of(Expression value)
     {
-        var operation = OperationFailure.Of(value);
-        if(operation.Reported)
-        {
-            return true;
-        }
-
-        foreach(var input in operation.Inputs)
-        {
-            var failed = input.Role switch
-            {
-                FailureRole.PriorAndAnalysis or FailureRole.PriorOnly => Of(input.Value),
-                FailureRole.ThroughResultSlot => InTypeSlot(value.Type, input.Value),
-                _ => false,
-            };
-
-            if(failed)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return BoundFailureView.Provenance.IsReported(value);
     }
 }

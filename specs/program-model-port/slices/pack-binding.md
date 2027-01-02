@@ -39,7 +39,7 @@ The adapter states facts and interns. It decides nothing about placement.
 | `ScopeResolver.ResolveTypeArguments` | MIST0421 at the spread, with the error type in that position only |
 | `ScopeResolver.ResolveArguments`, `HasSlot` | Reading a name as a value in a dependent slot |
 | `StatedMethodArguments` | Choosing candidates and their reports |
-| `AliasTransparency.Expand` | Unbound arguments for a pack without a domain or a short list, with no report |
+| `AliasExpansion.Expand` | Unbound arguments for a pack without a domain or a short list, with no report |
 
 ## Bridge lifetime
 

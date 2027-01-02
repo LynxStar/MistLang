@@ -4,35 +4,23 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Resolution;
 
-/// <summary>
-/// Assigns a flat use-site type-argument list to declared slots when one of them is a pack.
-/// <para>
-/// THE PACK TAKES THE MIDDLE, and the ends are what determine where the middle begins: the slots
-/// before it bind the leading arguments one for one, the slots after it bind the trailing ones, and
-/// whatever remains between -- possibly nothing -- becomes the pack. Leading and trailing are both
-/// counted from their own end rather than from the pack, which is what lets the pack sit anywhere
-/// in the list without the rule changing.
-/// </para>
-/// </summary>
 internal static class PackBinding
 {
+    private static readonly DeclaredSlots Slots = new();
+
     public static bool AcceptsSpread(IReadOnlyList<TypeParameter> parameters, int argumentCount, int index)
     {
-        return AbsorbingSlot(parameters) is { } slot
-            && index >= slot && index < argumentCount - (parameters.Count - slot - 1);
+        return PackPlacement.AcceptsSpread(parameters, argumentCount, index, Slots);
     }
 
     public static int? AbsorbingSlot(IReadOnlyList<TypeParameter> parameters)
     {
-        for(var i = 0; i < parameters.Count; i++)
-        {
-            if(parameters[i].PackKind == TypePackKind.Unbracketed)
-            {
-                return i;
-            }
-        }
+        return PackPlacement.AbsorbingSlot(parameters, Slots);
+    }
 
-        return null;
+    public static TypeParameter? SlotAt(IReadOnlyList<TypeParameter> parameters, int written, int position)
+    {
+        return PackPlacement.SlotAt(parameters, written, position, Slots) is { } slot ? parameters[slot] : null;
     }
 
     public static IReadOnlyList<IMistType>? Bind(
@@ -42,39 +30,37 @@ internal static class PackBinding
         TypeInterner interner,
         IMistType packDomain)
     {
-        var trailing = parameters.Count - absorbing - 1;
+        return PackPlacement.Bind(parameters.Count, absorbing, arguments, new LiftedPacks(interner, packDomain));
+    }
 
-        // The pack may absorb nothing, so the fixed slots are the whole of the requirement.
-        if(arguments.Count < parameters.Count - 1)
+    private sealed class DeclaredSlots : IPackSlots
+    {
+        public bool IsUnbracketedPack(ITypeParameter parameter)
         {
-            return null;
+            return ((TypeParameter)parameter).PackKind == TypePackKind.Unbracketed;
+        }
+    }
+
+    private sealed class LiftedPacks(TypeInterner interner, IMistType domain) : IPackValues
+    {
+        public IMistType? SpreadOperand(IMistType argument)
+        {
+            return (argument as SpreadType)?.Operand;
         }
 
-        var bound = new List<IMistType>(parameters.Count);
-
-        for(var i = 0; i < absorbing; i++)
+        public IReadOnlyList<IMistType>? Elements(IMistType candidate)
         {
-            bound.Add(arguments[i]);
+            return candidate is LiftedType { Value: TypePackValue pack } ? pack.Elements : null;
         }
 
-        var absorbed = arguments.Skip(absorbing).Take(arguments.Count - absorbing - trailing)
-            .SelectMany(argument => argument is SpreadType { Operand: LiftedType { Value: TypePackValue spliced } } ? spliced.Elements : [argument])
-            .ToList();
-
-        // Already a pack when the use site wrote brackets, in which case it is adopted rather than
-        // wrapped -- nesting it would make Foo<[int, string]> a different type from Foo<int, string>
-        // when the whole point of the bracketed form is that they are the same one.
-        var value = absorbed is [LiftedType { Value: TypePackValue supplied }]
-            ? supplied
-            : new TypePackValue(absorbed);
-
-        bound.Add(interner.LiftPack(packDomain, value));
-
-        for(var i = arguments.Count - trailing; i < arguments.Count; i++)
+        public IMistType Adopt(IMistType pack)
         {
-            bound.Add(arguments[i]);
+            return interner.LiftPack(domain, (TypePackValue)((LiftedType)pack).Value);
         }
 
-        return bound;
+        public IMistType Lift(IReadOnlyList<IMistType> elements)
+        {
+            return interner.LiftPack(domain, new TypePackValue(elements));
+        }
     }
 }

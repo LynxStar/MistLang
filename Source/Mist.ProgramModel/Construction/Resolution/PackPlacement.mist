@@ -1,0 +1,119 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public abstract IPackSlots
+{
+    bool IsUnbracketedPack(ITypeParameter parameter);
+}
+
+public abstract IPackValues
+{
+    IMistType? SpreadOperand(IMistType argument);
+    IReadOnlyList<IMistType>? Elements(IMistType candidate);
+    IMistType Adopt(IMistType pack);
+    IMistType Lift(IReadOnlyList<IMistType> elements);
+}
+
+public static class PackPlacement
+{
+    public static int? AbsorbingSlot(IReadOnlyList<ITypeParameter> parameters, IPackSlots slots)
+    {
+        for (var i = 0; i < parameters.Count; i = i + 1)
+        {
+            if (slots.IsUnbracketedPack(parameters[i]))
+            {
+                return i;
+            }
+        }
+
+        return void;
+    }
+
+    public static bool AcceptsSpread(IReadOnlyList<ITypeParameter> parameters, int written, int position, IPackSlots slots)
+    {
+        if (AbsorbingSlot(parameters, slots) is int absorbing)
+        {
+            return position >= absorbing && position < written - (parameters.Count - absorbing - 1);
+        }
+
+        return false;
+    }
+
+    public static int? SlotAt(IReadOnlyList<ITypeParameter> parameters, int written, int position, IPackSlots slots)
+    {
+        if (AbsorbingSlot(parameters, slots) is int absorbing)
+        {
+            if (position < absorbing)
+            {
+                return position;
+            }
+
+            var fromEnd = parameters.Count - (written - position);
+            if (fromEnd > absorbing)
+            {
+                return fromEnd;
+            }
+
+            return void;
+        }
+
+        if (position < parameters.Count)
+        {
+            return position;
+        }
+
+        return void;
+    }
+
+    // A lone pack is adopted, not wrapped: a nested pack would make F<[int, string]> and F<int, string> two types.
+    public static IReadOnlyList<IMistType>? Bind(int slots, int absorbing, IReadOnlyList<IMistType> arguments, IPackValues values)
+    {
+        if (arguments.Count < slots - 1)
+        {
+            return void;
+        }
+
+        var bound = new List<IMistType>(slots);
+        for (var i = 0; i < absorbing; i = i + 1)
+        {
+            bound.Add(arguments[i]);
+        }
+
+        var end = arguments.Count - (slots - absorbing - 1);
+        var absorbed = new List<IMistType>(end - absorbing);
+        for (var i = absorbing; i < end; i = i + 1)
+        {
+            Absorb(absorbed, arguments[i], values);
+        }
+
+        if (absorbed.Count == 1 && values.Elements(absorbed[0]) is IReadOnlyList<IMistType>)
+        {
+            bound.Add(values.Adopt(absorbed[0]));
+        }
+        else
+        {
+            bound.Add(values.Lift(absorbed));
+        }
+
+        for (var i = end; i < arguments.Count; i = i + 1)
+        {
+            bound.Add(arguments[i]);
+        }
+
+        return bound;
+    }
+
+    private static void Absorb(List<IMistType> absorbed, IMistType argument, IPackValues values)
+    {
+        if (values.SpreadOperand(argument) is IMistType operand && values.Elements(operand) is IReadOnlyList<IMistType> spliced)
+        {
+            absorbed.AddRange(spliced);
+        }
+        else
+        {
+            absorbed.Add(argument);
+        }
+    }
+}

@@ -1,8 +1,10 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -13,98 +15,137 @@ internal static partial class PostfixBinder
     private static Expression BindSwitch(
         SwitchExpressionSuffixPostfixSuffixNode node, Expression scrutinee, BindingContext ctx, BuilderContext context)
     {
-        if(node.Arms is null)
+        return (Expression)SwitchBinding.Bind(node, scrutinee, new SwitchSteps(node, ctx, context), TypeReading.Instance);
+    }
+
+    private sealed class SwitchSteps(
+        SwitchExpressionSuffixPostfixSuffixNode node, BindingContext ctx, BuilderContext context) : ISwitchSteps
+    {
+        private readonly BodyScope enclosing = ctx.Scope;
+
+        private TypeInterner Interner => context.ProgramModel.TypeInterner;
+
+        public ArmTarget Target => new(ctx.TargetType, ctx.TargetTypeIsFailed, ctx.TupleTargetElements);
+
+        public IMistType ErrorType => Model.Types.ErrorType.Instance;
+
+        public void RefuseEmpty()
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SwitchExpressionNeedsAnArm, node, null);
-            return new ErrorExpression(node);
         }
 
-        var armNodes = new List<SwitchArmNode>(1 + node.Arms.SwitchArms.Length) { node.Arms.SwitchArm };
-        armNodes.AddRange(node.Arms.SwitchArms);
-
-        var patterns = armNodes.ConvertAll(arm => arm.Pattern);
-        var mixed = ResultPatterns.MixedPayloadArms(scrutinee, patterns, ctx, context);
-        var whole = mixed is null ? null : ResultTypes.Of(scrutinee.Type);
-        scrutinee = mixed is null ? ResultPatterns.Scrutinee(scrutinee, patterns, ctx, context) : scrutinee;
-        var arms = new List<SwitchArm>(armNodes.Count);
-        for(var i = 0; i < armNodes.Count; i++)
+        public void RefuseTypes(CommonTypeDisagreement? found)
         {
-            var payload = mixed is not null && mixed[i] ? whole : null;
-            var tested = payload is null ? scrutinee.Type : ResultPatterns.ValueType(payload, context);
-            if(BindArm(armNodes[i], tested, ctx, context, PriorFailure.Of(scrutinee), payload ?? ResultPatterns.Matched(scrutinee)) is not { } arm)
+            var disagreement = found ?? throw new InvalidOperationException();
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SwitchArmsNoCommonType, node, null,
+                DiagnosticSnapshot.Type(disagreement.First), DiagnosticSnapshot.Type(disagreement.Other));
+        }
+
+        public IReadOnlyList<bool>? PayloadArms(IFailureValue scrutinee, IReadOnlyList<PatternNode> patterns)
+        {
+            return ResultPatterns.MixedPayloadArms((Expression)scrutinee, patterns, ctx, context);
+        }
+
+        public IFailureValue Projected(IFailureValue scrutinee, IReadOnlyList<PatternNode> patterns)
+        {
+            return ResultPatterns.Scrutinee((Expression)scrutinee, patterns, ctx, context);
+        }
+
+        public IMistType PayloadType(ResultShape result)
+        {
+            return ResultPatterns.ValueType(Types(result), context);
+        }
+
+        public ResultShape? Matched(IFailureValue scrutinee)
+        {
+            return ResultPatterns.Matched((Expression)scrutinee) is { } result ? new ResultShape(result.Type, result.Success, result.Error) : null;
+        }
+
+        public bool IsReported(IFailureValue value)
+        {
+            return PriorFailure.Of((Expression)value);
+        }
+
+        public void EnterArm()
+        {
+            ctx.Scope = new BodyScope(enclosing);
+        }
+
+        public void LeaveArm()
+        {
+            ctx.Scope = enclosing;
+        }
+
+        public IArmPattern? BindPattern(PatternNode pattern, IMistType tested, bool isScrutineeFailed, ResultShape? matched)
+        {
+            return PatternBinder.Bind(pattern, tested, ctx, context, isScrutineeFailed, matched is { } result ? Types(result) : null);
+        }
+
+        public IArmPattern ThroughValue(PatternNode written, IArmPattern pattern, ResultShape result)
+        {
+            return ResultPatterns.ThroughValue(written, (Pattern)pattern, Types(result), context);
+        }
+
+        public IFailureValue BindGuard(VoidCoalescingNode condition, ArmTarget target)
+        {
+            using(Push(target))
             {
-                return new UnresolvedExpression(node);
-            }
-
-            if(payload is not null)
-            {
-                arm = new SwitchArm(arm.Node, ResultPatterns.ThroughValue(armNodes[i].Pattern, arm.Pattern, payload, context), arm.Guard, arm.Result);
-            }
-
-            arms.Add(arm);
-        }
-
-        var resultType = ctx.TargetType ?? CommonArmType(arms, node, context);
-
-        if(resultType is null || arms.All(arm => PriorFailure.Of(arm.Result)))
-        {
-            return new ErrorExpression(node, [new SwitchExpression(node, scrutinee, arms, resultType ?? ErrorType.Instance)]);
-        }
-
-        var converted = arms.ConvertAll(arm => new SwitchArm(
-            arm.Node, arm.Pattern, arm.Guard, ImplicitConversions.At(arm.Result, resultType, context.ProgramModel.TypeInterner, (ctx.Scope, context))));
-
-        return new SwitchExpression(node, scrutinee, converted, resultType);
-    }
-
-    /// <summary>
-    /// A scope of its own, so the pattern's bindings reach this arm's guard and result and nothing else.
-    /// </summary>
-    private static SwitchArm? BindArm(
-        SwitchArmNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed, ResultTypes? result)
-    {
-        var enclosing = ctx.Scope;
-        ctx.Scope = new BodyScope(enclosing);
-        var arm = BindArmParts(node, scrutineeType, ctx, context, scrutineeFailed, result);
-        ctx.Scope = enclosing;
-
-        return arm;
-    }
-
-    private static SwitchArm? BindArmParts(
-        SwitchArmNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed, ResultTypes? result)
-    {
-        if(PatternBinder.Bind(node.Pattern, scrutineeType, ctx, context, scrutineeFailed, result) is not { } pattern)
-        {
-            return null;
-        }
-
-        Expression? guard = null;
-        if(node.Guard is { } when)
-        {
-            using(ctx.PushTargetType(null))
-            {
-                guard = StatementBinder.AsCondition(OperatorBinder.BindVoidCoalescing(when.Condition, ctx, context), ctx.Scope, context);
+                return OperatorBinder.BindVoidCoalescing(condition, ctx, context);
             }
         }
 
-        using(ctx.PushTargetType(ctx.TargetType, ctx.TargetTypeIsFailed, ctx.TupleTargetElements))
+        public IFailureValue Condition(IFailureValue guard)
         {
-            return new SwitchArm(node, pattern, guard, ExpressionBinder.BindExpression(node.Result, ctx, context));
-        }
-    }
-
-    private static IMistType? CommonArmType(
-        IReadOnlyList<SwitchArm> arms, Storm.Runtime.SyntaxNode node, BuilderContext context)
-    {
-        var values = arms.Select(arm => arm.Result).ToList();
-        var common = CommonTypeInference.Infer(values, context.Resolver.LookupWellKnown, context.ProgramModel.TypeInterner);
-        if(common is null)
-        {
-            var (first, other) = CommonTypeInference.Disagreement(values);
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SwitchArmsNoCommonType, node, null, DiagnosticSnapshot.Type(first), DiagnosticSnapshot.Type(other));
+            return StatementBinder.AsCondition((Expression)guard, ctx.Scope, context);
         }
 
-        return common;
+        public IFailureValue BindResult(ExpressionNode result, ArmTarget target)
+        {
+            using(Push(target))
+            {
+                return ExpressionBinder.BindExpression(result, ctx, context);
+            }
+        }
+
+        public ICommonTypeContext Agreement(IReadOnlyList<BoundArm> arms)
+        {
+            return new CommonTypeContext([.. arms.Select(arm => (Expression)arm.Result)], context.Resolver.LookupWellKnown, Interner);
+        }
+
+        public IFailureValue Convert(IFailureValue value, IMistType target)
+        {
+            return ImplicitConversions.At((Expression)value, target, Interner, (ctx.Scope, context));
+        }
+
+        public IFailureValue Switch(IFailureValue scrutinee, IReadOnlyList<BoundArm> arms, IMistType result)
+        {
+            var bound = new List<SwitchArm>(arms.Count);
+            foreach(var arm in arms)
+            {
+                bound.Add(new SwitchArm(arm.Node, (Pattern)arm.Pattern, (Expression?)arm.Guard, (Expression)arm.Result));
+            }
+
+            return new SwitchExpression(node, (Expression)scrutinee, bound, result);
+        }
+
+        public IFailureValue Error(IFailureValue? retained)
+        {
+            return new ErrorExpression(node, retained is null ? null : [(Expression)retained]);
+        }
+
+        public IFailureValue Unresolved()
+        {
+            return new UnresolvedExpression(node);
+        }
+
+        private BindingContext.TargetTypeScope Push(ArmTarget target)
+        {
+            return ctx.PushTargetType(target.Type, target.IsFailed, target.TupleElements);
+        }
+
+        private static ResultTypes Types(ResultShape result)
+        {
+            return new ResultTypes((ConstructedType)result.Type, result.Success, result.Error);
+        }
     }
 }

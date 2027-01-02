@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -172,6 +174,29 @@ public sealed class GenericTypeMemberBinderDecisionTests
     }
 
     [Fact]
+    public void ANestedCallOwnsBothCapturesInQualifierOrder()
+    {
+        var integer = f.Built.Type("Int32");
+        var nested = new ClassType("Nested<>", "Probe", new Scope(holder.Scope), holder, null) { Modifiers = DeclarationFragments.Public };
+        nested.TypeParametersList.Add(new TypeParameter("M", 0, nested.Scope, nested) { IsDependent = true, Domain = integer });
+        TypeParameterDomainResolver.ProjectValues(nested);
+        holder.NestedTypes.Add(nested);
+        _ = Static(nested, "Read", integer);
+        _ = f.Local("m", integer);
+        var syntax = ParsedSyntax.Postfix("Holder<n>.Nested<m>.Read()");
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(syntax.Target, [.. syntax.Suffix]));
+
+        var access = Assert.IsType<MemberAccessExpression>(call.Receiver);
+        var closing = Assert.IsType<ConstructedType>(Assert.IsType<TypeReferenceExpression>(access.Receiver).ReferencedType);
+        Assert.Empty(access.Captures);
+        Assert.Equal(["n", "m"], call.Captures.Select(capture => capture.Name));
+        Assert.Same(call.Captures[0].Value, Assert.Single(closing.Enclosing!.TypeArguments));
+        Assert.Same(call.Captures[1].Value, Assert.Single(closing.TypeArguments));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
     public void AnUnknownMemberIsReportedAtTheEndOfAConstructedReceiver()
     {
         var nested = new ClassType("Nested<>", "Probe", new Scope(holder.Scope), holder, null) { Modifiers = DeclarationFragments.Public };
@@ -203,5 +228,71 @@ public sealed class GenericTypeMemberBinderDecisionTests
         };
         owner.MethodsList.Add(method);
         return method;
+    }
+}
+
+[Trait("Tier", "1")]
+public sealed class GenericReceiverOwnershipTests
+{
+    [Theory]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, true, false)]
+    public void OnlyAnUnsupportedOwnerWithOutstandingCapturesReportsTheFirstName(
+        bool alreadyFailed, bool hasCaptures, bool alreadyAttached, bool refused)
+    {
+        Expression member = alreadyFailed
+            ? new ErrorExpression(HandBuiltModel.Node())
+            : new TypeReferenceExpression(HandBuiltModel.Node(), HandBuiltModel.Class("Nested"));
+        var owner = new Owner(hasCaptures);
+
+        var read = GenericReceivers.Attach(new ReceiverRead(member, !alreadyAttached), true, owner);
+
+        Assert.False(read.Pending);
+        Assert.Same(refused ? owner.Error() : member, read.Member);
+        Assert.Equal(refused ? [0] : Array.Empty<int>(), owner.Reports);
+    }
+
+    private sealed class Owner(bool hasCaptures) : IReceiverOwner
+    {
+        private readonly ErrorExpression error = new(HandBuiltModel.Node());
+        public List<int> Reports { get; } = [];
+        public bool HasCaptures => hasCaptures;
+
+        public bool IsError(IFailureValue member)
+        {
+            return member is ErrorExpression;
+        }
+
+        public bool IsGroup(IFailureValue member)
+        {
+            return false;
+        }
+
+        public bool IsAccess(IFailureValue member)
+        {
+            return false;
+        }
+
+        public IFailureValue Error()
+        {
+            return error;
+        }
+
+        public IFailureValue AttachAccess(IFailureValue member)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public IFailureValue AttachGroup(IFailureValue member)
+        {
+            throw new InvalidOperationException();
+        }
+
+        public void ReportOutsideBody(int index)
+        {
+            Reports.Add(index);
+        }
     }
 }

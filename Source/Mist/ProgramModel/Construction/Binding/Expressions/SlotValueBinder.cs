@@ -6,15 +6,15 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
-/// <summary>
-/// The node that wrote the type owns the captures made for its dependent slots.
-/// </summary>
-internal sealed class SlotValueBinder(BindingContext ctx, BuilderContext context) : ISlotValueBinder
+internal sealed class SlotValueBinder(BindingContext ctx, BuilderContext context) : ISlotValueBinder, ISlotSteps
 {
     private readonly List<SlotCapture> captures = [];
+
+    private static CaptureFacts Facts { get; } = new();
 
     public IReadOnlyList<SlotCapture> Captures => captures;
 
@@ -25,47 +25,97 @@ internal sealed class SlotValueBinder(BindingContext ctx, BuilderContext context
 
     public IMistType? Bind(QualifiedIdentifierNode name, TypeParameter slot)
     {
-        var value = IdentifierBinder.BindName(name, name.IDENTIFIER.Lexeme, ctx, context);
+        return SlotValues.Bind(name, slot, this, Facts, context.ProgramModel.TypeInterner);
+    }
 
-        foreach(var segment in name.IDENTIFIERs)
-        {
-            value = PostfixBinder.BindMemberAccess(name, value, segment.Lexeme, ctx, context);
-        }
+    IFailureValue ISlotSteps.Identifier(QualifiedIdentifierNode name, string head)
+    {
+        return IdentifierBinder.BindName(name, head, ctx, context);
+    }
 
-        if(Capture(value, slot, QualifiedNameHelper.Build(name), context.ProgramModel.TypeInterner) is not { } capture)
-        {
-            return ErrorType.Instance;
-        }
+    IFailureValue ISlotSteps.Member(QualifiedIdentifierNode name, IFailureValue receiver, string segment)
+    {
+        return PostfixBinder.BindMemberAccess(name, (Expression)receiver, segment, ctx, context);
+    }
 
-        captures.Add(capture);
-        return capture.Value;
+    IMistType ISlotSteps.Publish(IAliasName capture)
+    {
+        var local = (SlotCapture)capture;
+        captures.Add(local);
+        return local.Value;
+    }
+
+    IMistType ISlotSteps.ErrorType()
+    {
+        return ErrorType.Instance;
     }
 
     public static SlotCapture? CaptureLength(Expression size, ExpressionNode written, WellKnownType definition, BuilderContext context)
     {
-        return context.Resolver.LookupWellKnown(definition) is IHasTypeParameters { TypeParametersList: [_, { IsDependent: true } length] }
-            ? Capture(size, length, Written(written, "length"), context.ProgramModel.TypeInterner, converted: true)
-            : null;
+        return (SlotCapture?)SlotValues.Length(context.Resolver.LookupWellKnown(definition) as IHasTypeParameters,
+            size, written, Facts, context.ProgramModel.TypeInterner);
     }
 
     public static SlotCapture? Capture(Expression value, TypeParameter slot, string writtenName, TypeInterner interner, bool converted = false)
     {
-        if(value.Type is ErrorType || PriorFailure.Of(value) || slot.Domain is not { } domain || InstanceSlotRead.Contract(slot) is not { } contract)
-        {
-            return null;
-        }
-
-        var capture = new SlotCapture(
-            writtenName, contract, ConversionRelation.Unrefined(domain),
-            converted ? value : ImplicitConversions.At(value, contract, interner), value.Node.Span.Start);
-        interner.Made(capture);
-        return capture;
+        return (SlotCapture?)SlotValues.Capture(value, slot, writtenName, converted, Facts, interner);
     }
 
-    public static string Written(Storm.Runtime.SyntaxNode node, string otherwise)
+    public static string Written(SyntaxNode node, string otherwise)
     {
-        return node.Origin is ParsedOrigin { Source.Contents: var contents } && node.Span.End <= contents.Length
-            ? contents[node.Span.Start..node.Span.End].Trim()
-            : otherwise;
+        return SlotValues.Written(Facts.Contents(node), node.Span.Start, node.Span.End, otherwise);
+    }
+
+    private sealed class CaptureFacts : ISlotCaptureFacts
+    {
+        public bool IsError(IMistType entity)
+        {
+            return entity is ErrorType;
+        }
+
+        public bool Failed(IFailureValue value)
+        {
+            return PriorFailure.Of((Expression)value);
+        }
+
+        public IMistType? Contract(ITypeParameter slot)
+        {
+            return InstanceSlotRead.Contract((TypeParameter)slot);
+        }
+
+        public IMistType Unrefined(IMistType domain)
+        {
+            return ConversionRelation.Unrefined(domain);
+        }
+
+        public IFailureValue Convert(IFailureValue value, IMistType contract, object interner)
+        {
+            return ImplicitConversions.At((Expression)value, contract, (TypeInterner)interner);
+        }
+
+        public int Position(IFailureValue value)
+        {
+            return ((Expression)value).Node.Span.Start;
+        }
+
+        public IAliasName Create(string spelling, IMistType contract, IMistType domain, IFailureValue initializer, int position)
+        {
+            return new SlotCapture(spelling, contract, domain, (Expression)initializer, position);
+        }
+
+        public void Register(object interner, IAliasName capture)
+        {
+            ((TypeInterner)interner).Made((SlotCapture)capture);
+        }
+
+        public bool Dependent(ITypeParameter parameter)
+        {
+            return ((TypeParameter)parameter).IsDependent;
+        }
+
+        public string? Contents(SyntaxNode node)
+        {
+            return (node.Origin as ParsedOrigin)?.Source.Contents;
+        }
     }
 }

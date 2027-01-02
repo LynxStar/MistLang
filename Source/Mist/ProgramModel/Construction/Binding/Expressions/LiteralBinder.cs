@@ -1,4 +1,3 @@
-using System.Globalization;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
@@ -32,32 +31,19 @@ internal static class LiteralBinder
 
     internal static (object? Value, WellKnownType Type) RealValue(string lexeme)
     {
-        var digits = Digits(lexeme);
-        var number = digits.TrimEnd('m', 'M', 'f', 'F', 'd', 'D');
-
-        return char.ToUpperInvariant(digits[^1]) switch
+        var read = RealLiteralValues.Read(lexeme);
+        var type = read.Kind switch
         {
-            'M' => (decimal.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ? m : null, WellKnownTypes.Decimal),
-            'F' => (float.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && float.IsFinite(f) ? f : null, WellKnownTypes.Single),
-            _ => (double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : null, WellKnownTypes.Double),
+            RealLiteralKind.Decimal => WellKnownTypes.Decimal,
+            RealLiteralKind.Single => WellKnownTypes.Single,
+            _ => WellKnownTypes.Double,
         };
-    }
-
-    private static string Digits(string lexeme)
-    {
-        return lexeme.Replace("_", "", StringComparison.Ordinal);
+        return (read.Value, type);
     }
 
     private static Expression Numeric(SyntaxNode node, string lexeme, object? value, WellKnownType wellKnown, BuilderContext context)
     {
-        if(value is null)
-        {
-            context.Diagnostics.ReportAtNodeTyped(
-                ProgramModelDiagnostics.NumericLiteralOutOfRange, node, null, new TextValue(lexeme), new TypeValue(wellKnown.FullyQualifiedName, wellKnown.Keyword ?? wellKnown.Name));
-            return new ErrorExpression(node);
-        }
-
-        return new LiteralExpression(node, value, context.Resolver.LookupWellKnown(wellKnown));
+        return (Expression)NumericLiteralReading.Bind(node, lexeme, value, new NumericLiteralSite(context, wellKnown));
     }
 
     internal static Expression BindCharLiteral(SyntaxNode node, string lexeme, BuilderContext context)
@@ -76,53 +62,26 @@ internal static class LiteralBinder
     internal static Expression BindStringLiteral(
         SyntaxNode node, string lexeme, BuilderContext context, IMistType? targetType = null)
     {
-        var value = lexeme.Length >= 2 ? lexeme[1..^1] : lexeme;
-
-        // The shorthand: a quoted pattern where a regex is expected IS a regex literal, and binding
-        // it as one is what keeps the two spellings a single thing rather than a conversion the
-        // target language has to be talked into. A cast to regex and a regex construction expect
-        // one too (AsRegexLiteral), so a pattern written in the source is checked at compile time
-        // however it is spelled, and only a string read at run time can still fail to parse.
-        if(targetType is not null && IsRegex(targetType))
-        {
-            return new RegexLiteralExpression(node, value, targetType);
-        }
-
-        var type = context.Resolver.LookupWellKnown(WellKnownTypes.String);
-        return new LiteralExpression(node, value, type);
+        return (Expression)TextLiteralReading.BindString(node, lexeme, targetType, new TextLiteralSite(context));
     }
 
     internal static RegexLiteralExpression? AsRegexLiteral(Expression bound, IMistType target)
     {
-        return bound is LiteralExpression { Value: string body } && IsRegex(target)
+        var value = bound is LiteralExpression literal ? literal.Value : null;
+        return TextLiteralReading.RegexBody(value, target) is { } body
             ? new RegexLiteralExpression(bound.Node, body, target)
             : null;
-    }
-
-    private static bool IsRegex(IMistType type)
-    {
-        return type.FullyQualifiedName == WellKnownTypes.Regex.FullyQualifiedName;
     }
 
     internal static Expression BindRegexLiteral(
         RegexLiteralExpressionPrimaryNode node, BuilderContext context)
     {
-        var lexeme = node.RegexLiteral.Lexeme;
-        var raw = lexeme.Length >= 2 ? lexeme[1..^1] : lexeme;
-
-        return new RegexLiteralExpression(
-            node, Quoted(raw), context.Resolver.LookupWellKnown(WellKnownTypes.Regex));
+        return (Expression)TextLiteralReading.BindRegex(node, node.RegexLiteral.Lexeme, new TextLiteralSite(context));
     }
 
-    /// <summary>
-    /// Raw text as a string literal's body: the two characters a reader of that body would
-    /// otherwise take for syntax, and every character C# ends a line at, which that body cannot hold.
-    /// </summary>
     internal static string Quoted(string raw)
     {
-        return raw.Replace("\\", "\\\\").Replace("\"", "\\\"")
-            .Replace("\r", "\\r").Replace("\n", "\\n")
-            .Replace("\u0085", "\\u0085").Replace("\u2028", "\\u2028").Replace("\u2029", "\\u2029");
+        return TextLiteralReading.Quoted(raw);
     }
 
     /// <summary>

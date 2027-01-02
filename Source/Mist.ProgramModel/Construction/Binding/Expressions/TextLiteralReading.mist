@@ -1,0 +1,68 @@
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Construction.Binding;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+public abstract ITextLiteralSite
+{
+    IFailureValue String(SyntaxNode node, string body);
+    IFailureValue Regex(SyntaxNode node, string body, IMistType? target);
+}
+
+public static class TextLiteralReading
+{
+    private static string Nel { get; } = System.Convert.ToString(System.Convert.ToChar(0x85));
+    private static string LineSeparator { get; } = System.Convert.ToString(System.Convert.ToChar(0x2028));
+    private static string ParagraphSeparator { get; } = System.Convert.ToString(System.Convert.ToChar(0x2029));
+
+    public static string Body(string lexeme)
+    {
+        var start = 1;
+        var end = lexeme.Length - 1;
+        if (0 <= start && start <= end && end <= lexeme.Length)
+        {
+            return lexeme[start..end];
+        }
+
+        return lexeme;
+    }
+
+    public static bool IsRegex(IMistType subject)
+    {
+        return subject.FullyQualifiedName == "Standard.Regex";
+    }
+
+    public static IFailureValue BindString(SyntaxNode node, string lexeme, IMistType? target, ITextLiteralSite site)
+    {
+        var body = Body(lexeme);
+        if (target is IMistType expected && IsRegex(expected))
+        {
+            return site.Regex(node, body, expected);
+        }
+
+        return site.String(node, body);
+    }
+
+    public static string? RegexBody(object? literalValue, IMistType target)
+    {
+        if (literalValue is string body && IsRegex(target))
+        {
+            return body;
+        }
+
+        return void;
+    }
+
+    public static IFailureValue BindRegex(SyntaxNode node, string lexeme, ITextLiteralSite site)
+    {
+        return site.Regex(node, Quoted(Body(lexeme)), void);
+    }
+
+    public static string Quoted(string raw)
+    {
+        return raw.Replace("\\", "\\\\").Replace("\"", "\\\"")
+            .Replace("\r", "\\r").Replace("\n", "\\n")
+            .Replace(Nel, "\\u0085").Replace(LineSeparator, "\\u2028").Replace(ParagraphSeparator, "\\u2029");
+    }
+}

@@ -1,0 +1,211 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.ProgramModel.Construction;
+
+public abstract IDropFacts
+{
+    IEqualityComparer<IConcreteType> Identity { get; }
+    bool Marked(IConcreteType node);
+    void Mark(IConcreteType node);
+    bool Disposable(IConcreteType node);
+    bool Owned(IConcreteType node);
+    Standard.IEnumerable<IMistType> Storage(IConcreteType node);
+    IMistType? ArrayElement(IMistType node);
+    IReadOnlyList<IMistType> Payloads(IMistType node);
+    IUnionType? Union(IMistType node);
+    IMistType? Inner(IUnionType union);
+    bool Awaits(IMistType node);
+    bool IsTask(IMistType node);
+}
+
+public sealed class DropDecisions
+{
+    private readonly IDropFacts facts;
+    private readonly HashSet<IConcreteType> path;
+
+    public DropDecisions(IDropFacts facts)
+    {
+        this.facts = facts;
+        this.path = new HashSet<IConcreteType>(facts.Identity);
+    }
+
+    internal static IConcreteType? Definition(IMistType? node)
+    {
+        if (node is IConstructedType constructed)
+        {
+            return constructed.Definition as IConcreteType;
+        }
+
+        return node as IConcreteType;
+    }
+
+    internal static bool Declares(IConcreteType node)
+    {
+        if (!node.Modifiers.IsIntrinsic)
+        {
+            foreach (var method in node.Methods)
+            {
+                if (method.Name == "Drop" && method.Parameters.Count == 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public static bool HoldsDrops(IDropFacts facts, IConcreteType node)
+    {
+        var discipline = node.Modifiers.Discipline;
+        return discipline == SubstructuralDiscipline.Linear || discipline == SubstructuralDiscipline.Relevant || facts.Owned(node);
+    }
+
+    public static bool InheritsDisposal(IDropFacts facts, IMistType node)
+    {
+        return Definition(node) is IConcreteType concrete && facts.Disposable(concrete)
+            && Definition(concrete.BaseType) is IConcreteType parent && facts.Disposable(parent);
+    }
+
+    public bool Synthesizes(IConcreteType node)
+    {
+        if (Declares(node) || (node is IStructType && this.Inherits(node)) || !this.path.Add(node))
+        {
+            return false;
+        }
+
+        var answer = this.ReleasesFields(node)
+            || (node is IClassType && !node.IsSealed && this.facts.Marked(node) && !this.Inherits(node));
+        _ = this.path.Remove(node);
+        return answer;
+    }
+
+    public bool SynthesizesInChain(IConcreteType node)
+    {
+        var seen = new HashSet<IConcreteType>(this.facts.Identity);
+        IConcreteType? next = node;
+        while (next is IConcreteType current)
+        {
+            if (!seen.Add(current))
+            {
+                break;
+            }
+
+            if (this.Synthesizes(current))
+            {
+                return true;
+            }
+
+            next = Definition(current.BaseType);
+        }
+
+        return false;
+    }
+
+    internal bool Inherits(IConcreteType node)
+    {
+        var seen = new HashSet<IConcreteType>(this.facts.Identity);
+        var next = Definition(node.BaseType);
+        while (next is IConcreteType current)
+        {
+            if (!seen.Add(current))
+            {
+                break;
+            }
+
+            if (Declares(current) || (!(current is IStructType) && this.Synthesizes(current)))
+            {
+                return true;
+            }
+
+            next = Definition(current.BaseType);
+        }
+
+        return false;
+    }
+
+    internal bool ReleasesFields(IConcreteType node)
+    {
+        if (!Declares(node) && HoldsDrops(this.facts, node))
+        {
+            foreach (var slot in this.facts.Storage(node))
+            {
+                if (this.Droppable(slot))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public bool Droppable(IMistType node)
+    {
+        return this.Releases(node) || this.IsDisciplinedParameter(node) || this.facts.Awaits(node);
+    }
+
+    private bool Releases(IMistType node)
+    {
+        if (this.facts.ArrayElement(node) is IMistType element)
+        {
+            return this.Droppable(element);
+        }
+
+        foreach (var payload in this.facts.Payloads(node))
+        {
+            if (this.Droppable(payload))
+            {
+                return true;
+            }
+        }
+
+        if (this.facts.Union(node) is IUnionType union)
+        {
+            if (this.facts.Inner(union) is IMistType inner)
+            {
+                return this.Releases(inner);
+            }
+
+            foreach (var member in union.Constituents)
+            {
+                if (this.Droppable(member) || this.facts.IsTask(member))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return Definition(node) is IConcreteType concrete
+            && ((this.facts.Disposable(concrete) && !InheritsDisposal(this.facts, concrete))
+                || Declares(concrete) || this.Synthesizes(concrete) || this.Inherits(concrete));
+    }
+
+    private bool IsDisciplinedParameter(IMistType node)
+    {
+        IMistType? candidate = node;
+        if (!(node is ITypeParameter) && this.facts.Union(node) is IUnionType union)
+        {
+            candidate = this.facts.Inner(union);
+        }
+
+        if (candidate is ITypeParameter parameter)
+        {
+            foreach (var constraint in parameter.Constraints)
+            {
+                var kind = constraint.Kind;
+                if (kind == TypeParameterConstraintKind.Linear || kind == TypeParameterConstraintKind.Affine
+                    || kind == TypeParameterConstraintKind.Relevant || kind == TypeParameterConstraintKind.Owned)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+}

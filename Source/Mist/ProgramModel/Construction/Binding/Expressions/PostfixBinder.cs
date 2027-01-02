@@ -478,8 +478,8 @@ internal static partial class PostfixBinder
 
         if(HiddenOn(constructed, found, ctx.AccessAt(node), node, context)
             || (receiver is TypeReferenceExpression reference && RefinementClosings.Refuse(reference.ReferencedType, found, node, context.Diagnostics))
-            || (found is ExtensionPropertyResult extension && SlotInference.RefuseUncarriedReceiver(extension.Block, extension.BlockClosing,
-                !extension.Property.Modifiers.IsStatic && receiver is not TypeReferenceExpression, node, context)))
+            || (found is ExtensionPropertyResult extension && SlotInference.RefuseUncarried(
+                new SlotUse(extension, receiver, context.ProgramModel.TypeInterner), readsArguments: false, node, context)))
         {
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, member: found, isFailed: true);
         }

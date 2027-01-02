@@ -47,7 +47,7 @@ conditional, so no input reached it. It is not carried over.
 | File | Role | Removed when |
 |---|---|---|
 | `TemplateSegment`, `TemplateParser`, `TemplateName`, `TemplateSlots` and `TemplateExpansion`, each `.ProgramModelSeed.cs` | Seed twins for the default build | The default build starts from a Mist compiler (MIST-1061 and the bootstrap) |
-| `TemplateSyntax.cs` | Gives the C# callers the `out` signature they use. It decides nothing | `DiagnosticFactory` and `RegistryValidator` are Mist's |
+| `TemplateSyntax.cs` | Gives C# tests the `out` signature they use. It decides nothing. The [occurrence](diagnostic-occurrences.md) and [registry](diagnostic-registry.md) rules call the parser directly | The tests call `TemplateParser` |
 | `DescriptorArguments.cs` | `ITemplateArguments` over a descriptor and its values, which are C# records | `MistDiagnostic` and `SlotValue` are Mist's |
 | `DiagnosticRenderer.cs` | The parse cache, the fallback, and the typed text of each slot value | The same |
 

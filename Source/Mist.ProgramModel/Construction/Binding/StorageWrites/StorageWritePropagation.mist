@@ -1,0 +1,261 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
+
+public abstract IStorageWriteMember
+{
+}
+
+internal static class StorageWriteMembers
+{
+    public static bool IsConstructor(unknown member)
+    {
+        return member is IConstructor;
+    }
+
+    public static bool IsMethod(unknown member)
+    {
+        return member is IMethod;
+    }
+}
+
+public abstract IStorageWriteBody
+{
+    IReadOnlyCollection<ITypeParameter> Direct { get; }
+    IReadOnlyCollection<ITypeParameter> Defaulted { get; }
+    IReadOnlyCollection<ITypeParameter> Constructed { get; }
+    int CallCount { get; }
+
+    bool IsInScope(ITypeParameter parameter);
+    (IStorageWriteMember, bool) CalleeOf(int call);
+    IReadOnlyCollection<ITypeParameter> Passed(int call, ITypeParameter parameter);
+    void TakeDefault(int call, ITypeParameter parameter);
+    void Construct(int call, ITypeParameter parameter);
+}
+
+public abstract IStorageWriteSignatures
+{
+    IReadOnlyCollection<ITypeParameter> WritesOf(IStorageWriteMember member, bool isStore);
+}
+
+public sealed class StorageWriteSummary
+{
+    private readonly HashSet<ITypeParameter> writes;
+
+    public IStorageWriteMember Member { get; }
+    public bool IsStore { get; }
+    public IStorageWriteBody Body { get; }
+    public IReadOnlyCollection<ITypeParameter> Writes => this.writes;
+
+    public StorageWriteSummary(IStorageWriteMember member, bool isStore, IStorageWriteBody body)
+    {
+        this.writes = new HashSet<ITypeParameter>();
+        this.Member = member;
+        this.IsStore = isStore;
+        this.Body = body;
+    }
+
+    public bool Absorb(IReadOnlyCollection<ITypeParameter> parameters)
+    {
+        var grew = false;
+        foreach (var parameter in parameters)
+        {
+            if (this.Body.IsInScope(parameter) && this.writes.Add(parameter))
+            {
+                grew = true;
+            }
+        }
+
+        return grew;
+    }
+}
+
+public sealed class StorageWriteSolution
+{
+    private readonly IStorageWriteSignatures signatures;
+    private readonly Dictionary<(IStorageWriteMember, bool), StorageWriteSummary> byMember;
+    private readonly List<StorageWriteSummary> summaries;
+
+    public StorageWriteSolution(IStorageWriteSignatures signatures)
+    {
+        this.signatures = signatures;
+        this.byMember = new Dictionary<(IStorageWriteMember, bool), StorageWriteSummary>();
+        this.summaries = new List<StorageWriteSummary>();
+    }
+
+    public IReadOnlyList<StorageWriteSummary> Summaries => this.summaries;
+
+    public StorageWriteSummary? Find(IStorageWriteMember member, bool isStore)
+    {
+        var key = (member, isStore);
+        if (this.byMember.ContainsKey(key))
+        {
+            return this.byMember[key];
+        }
+
+        return void;
+    }
+
+    public void Add(IStorageWriteMember member, bool isStore, IStorageWriteBody body)
+    {
+        var summary = new StorageWriteSummary(member, isStore, body);
+        this.byMember.Add((member, isStore), summary);
+        this.summaries.Add(summary);
+
+        if (StorageWriteMembers.IsConstructor(member))
+        {
+            summary.Absorb(this.signatures.WritesOf(member, false));
+        }
+    }
+
+    public IReadOnlyCollection<ITypeParameter> WritesOf(IStorageWriteMember member, bool isStore)
+    {
+        if (this.Find(member, isStore) is StorageWriteSummary summary)
+        {
+            return summary.Writes;
+        }
+
+        return this.signatures.WritesOf(member, isStore);
+    }
+
+    public void Solve()
+    {
+        foreach (var summary in this.summaries)
+        {
+            summary.Absorb(summary.Body.Direct);
+        }
+
+        this.CloseParameters();
+
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var summary in this.summaries)
+            {
+                if (this.Inherit(summary))
+                {
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    private bool Inherit(StorageWriteSummary caller)
+    {
+        var grew = false;
+        for (var call = 0; call < caller.Body.CallCount; call = call + 1)
+        {
+            var (callee, isStore) = caller.Body.CalleeOf(call);
+            var written = this.WritesOf(callee, isStore);
+            if (written == caller.Writes)
+            {
+                written = new List<ITypeParameter>(written);
+            }
+
+            foreach (var parameter in written)
+            {
+                if (caller.Absorb(caller.Body.Passed(call, parameter)))
+                {
+                    grew = true;
+                }
+            }
+        }
+
+        return grew;
+    }
+
+    private void CloseParameters()
+    {
+        var closed = new HashSet<(int, int, ITypeParameter, bool)>();
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (var caller = 0; caller < this.summaries.Count; caller = caller + 1)
+            {
+                var body = this.summaries[caller].Body;
+                for (var call = 0; call < body.CallCount; call = call + 1)
+                {
+                    var (member, isStore) = body.CalleeOf(call);
+                    if (this.Find(member, isStore) is StorageWriteSummary callee)
+                    {
+                        foreach (var parameter in new List<ITypeParameter>(callee.Body.Defaulted))
+                        {
+                            if (closed.Add((caller, call, parameter, false)))
+                            {
+                                body.TakeDefault(call, parameter);
+                                changed = true;
+                            }
+                        }
+
+                        foreach (var parameter in new List<ITypeParameter>(callee.Body.Constructed))
+                        {
+                            if (closed.Add((caller, call, parameter, true)))
+                            {
+                                body.Construct(call, parameter);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public sealed class StorageWriteAnswer
+{
+    public IReadOnlyCollection<ITypeParameter>? Writes { get; }
+    public bool IsDeferred => this.Writes is void;
+
+    public StorageWriteAnswer(IReadOnlyCollection<ITypeParameter>? writes)
+    {
+        this.Writes = writes;
+    }
+}
+
+public sealed class StorageWriteLedger
+{
+    private StorageWriteSolution? solution;
+    private bool isSolving;
+
+    public StorageWriteLedger()
+    {
+        this.solution = void;
+        this.isSolving = false;
+    }
+
+    public bool Begin()
+    {
+        if (this.isSolving || this.solution is not void)
+        {
+            return false;
+        }
+
+        this.isSolving = true;
+        return true;
+    }
+
+    public void Settle(StorageWriteSolution solved)
+    {
+        this.solution = solved;
+    }
+
+    public void End()
+    {
+        this.isSolving = false;
+    }
+
+    public StorageWriteAnswer Read(IStorageWriteMember member, bool isStore)
+    {
+        if (!this.isSolving && this.solution is StorageWriteSolution solved)
+        {
+            return new StorageWriteAnswer(solved.WritesOf(member, isStore && !StorageWriteMembers.IsMethod(member)));
+        }
+
+        return new StorageWriteAnswer(void);
+    }
+}

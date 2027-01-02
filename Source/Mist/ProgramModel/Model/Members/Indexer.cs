@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
@@ -8,7 +9,7 @@ namespace Mist.ProgramModel.Model.Members;
 internal sealed class Indexer(
     IMistType type,
     List<Parameter> parameters,
-    MemberModifiers modifiers) : IIndexer, IHasAttributes, IOverload
+    MemberModifiers modifiers) : IIndexer, IHasAttributes, IOverload, IStorageWriteMember
 {
     public IMistType Type { get; } = type;
 

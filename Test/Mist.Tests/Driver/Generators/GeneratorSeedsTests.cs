@@ -9,19 +9,26 @@ namespace Mist.Tests.Driver.Generators;
 [Trait("Tier", "1")]
 public sealed class GeneratorSeedsTests
 {
+    private static readonly string Root = Path.GetFullPath("seed-probe");
+    private static readonly string Capture = Path.Combine(Root, "capture");
+    private static readonly string Source = Path.Combine(Capture, "Gen.mist");
+    private static readonly string Marker = Path.Combine(Capture, SourcePathSelection.GeneratedMarker);
+    private static readonly string Manifest = Path.Combine(Root, "consumer", ProjectFileParser.FileName);
+    private static readonly string Provenance = Path.Combine(Root, "record.json");
+
     [Fact]
     public void ValidDeclaredSourcesSelectTheCapturedSetAndReportOnce()
     {
-        var files = new MemoryFiles();
+        var files = CreateFiles();
         var diagnostics = new DiagnosticBag();
         var prepared = GeneratorSeeds.Prepare(Consumer(), files, diagnostics);
         Assert.NotNull(prepared);
-        Assert.Equal("/capture", prepared.Folder);
+        Assert.Equal(Capture, prepared.Folder);
         Assert.Equal("Gen.mist", Assert.Single(prepared.Provenance.Outputs).Path);
         var diagnostic = Assert.Single(diagnostics.Admitted);
         Assert.Same(DriverDiagnostics.GeneratorSeedUsed, diagnostic.Descriptor);
-        Assert.Equal(new ProjectLocation("/consumer/mist.toml", null), diagnostic.Location);
-        Assert.Equal(new PathValue("/capture"), Assert.Single(diagnostic.Arguments));
+        Assert.Equal(new ProjectLocation(Manifest, null), diagnostic.Location);
+        Assert.Equal(new PathValue(Capture), Assert.Single(diagnostic.Arguments));
     }
 
     [Theory]
@@ -34,16 +41,16 @@ public sealed class GeneratorSeedsTests
     [InlineData("missing-marker")]
     public void UnattributableCapturedSetsAreRefused(string damage)
     {
-        var files = new MemoryFiles();
+        var files = CreateFiles();
         switch(damage)
         {
-            case "tamper": files.Put("/capture/Gen.mist", "edited"); break;
-            case "missing-record": _ = files.Content.Remove("/record.json"); break;
-            case "bad-record": files.Put("/record.json", "{}"); break;
-            case "missing-source": _ = files.Content.Remove("/capture/Gen.mist"); break;
-            case "extra-source": files.Put("/capture/Extra.mist", "extra"); break;
-            case "escape": files.Put("/record.json", GeneratorProvenance.Serialize(Record() with { Outputs = [new ContentHash("../Gen.mist", "hash")] })); break;
-            case "missing-marker": _ = files.Content.Remove("/capture/" + SourcePathSelection.GeneratedMarker); break;
+            case "tamper": files.Put(Source, "edited"); break;
+            case "missing-record": files.Remove(Provenance); break;
+            case "bad-record": files.Put(Provenance, "{}"); break;
+            case "missing-source": files.Remove(Source); break;
+            case "extra-source": files.Put(Path.Combine(Capture, "Extra.mist"), "extra"); break;
+            case "escape": files.Put(Provenance, GeneratorProvenance.Serialize(Record() with { Outputs = [new ContentHash("../Gen.mist", "hash")] })); break;
+            case "missing-marker": files.Remove(Marker); break;
         }
 
         var diagnostics = new DiagnosticBag();
@@ -57,7 +64,7 @@ public sealed class GeneratorSeedsTests
         var consumer = Consumer();
         consumer = consumer with { Configuration = consumer.Configuration with { SeedSources = null } };
         var diagnostics = new DiagnosticBag();
-        Assert.Null(GeneratorSeeds.Prepare(consumer, new MemoryFiles(), diagnostics));
+        Assert.Null(GeneratorSeeds.Prepare(consumer, CreateFiles(), diagnostics));
         Assert.Empty(diagnostics.Admitted);
     }
 
@@ -99,47 +106,21 @@ public sealed class GeneratorSeedsTests
 
     private static GeneratorNode Consumer()
     {
-        return new GeneratorNode("/consumer/mist.toml", new ProjectConfiguration("Consumer", "Consumer", [], SeedSources: new SeedSources("/capture", "/record.json")));
+        return new GeneratorNode(Manifest, new ProjectConfiguration("Consumer", "Consumer", [], SeedSources: new SeedSources(Capture, Provenance)));
     }
 
     private static ProvenanceRecord Record()
     {
-        return new ProvenanceRecord("tool", "generator", "Consumer", "/consumer/mist.toml", [], [], "run",
+        return new ProvenanceRecord("tool", "generator", "Consumer", Manifest, [], [], "run",
             [new ContentHash("Gen.mist", GeneratorProvenance.Hash(Encoding.UTF8.GetBytes("source")))], false);
     }
 
-    private sealed class MemoryFiles : IGeneratorFiles
+    private static MemoryGeneratorFiles CreateFiles()
     {
-        public Dictionary<string, byte[]> Content { get; } = new()
-        {
-            ["/capture/" + SourcePathSelection.GeneratedMarker] = [],
-            ["/capture/Gen.mist"] = Encoding.UTF8.GetBytes("source"),
-            ["/record.json"] = Encoding.UTF8.GetBytes(GeneratorProvenance.Serialize(Record()))
-        };
-
-        public bool Exists(string path)
-        {
-            return Content.ContainsKey(path);
-        }
-
-        public byte[] Read(string path)
-        {
-            return Content[path];
-        }
-
-        public void Write(string path, byte[] content)
-        {
-            Content[path] = content;
-        }
-
-        public IEnumerable<string> Files(string folder)
-        {
-            return Content.Keys.Where(path => path.StartsWith(folder + "/", StringComparison.Ordinal));
-        }
-
-        public void Put(string path, string text)
-        {
-            Write(path, Encoding.UTF8.GetBytes(text));
-        }
+        var files = new MemoryGeneratorFiles();
+        files.Write(Marker, []);
+        files.Put(Source, "source");
+        files.Put(Provenance, GeneratorProvenance.Serialize(Record()));
+        return files;
     }
 }

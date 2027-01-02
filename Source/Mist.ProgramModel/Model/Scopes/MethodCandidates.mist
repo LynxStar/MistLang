@@ -1,0 +1,111 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model.Scopes;
+
+public enum LookupReceiverKind
+{
+    None,
+    Concrete,
+    Open,
+    Other,
+}
+
+public sealed class MethodCandidate
+{
+    public IMethod Method { get; }
+    public IMistType? Owner { get; }
+    public int Depth { get; }
+    public IReadOnlyList<IConstructedType>? Path { get; }
+    public bool HasBody { get; }
+    public bool IsDeclared { get; }
+    public bool IsDerivedClone { get; }
+    public bool HasNativeSlot { get; }
+    public bool HasConstraintName { get; }
+
+    public bool IsAbstractInstance => this.Owner is IAbstractType && !this.Method.Modifiers.IsStatic;
+
+    public MethodCandidate(
+        IMethod method, IMistType? owner, int depth, IReadOnlyList<IConstructedType>? path,
+        bool hasBody, bool isDeclared, bool isDerivedClone, bool hasNativeSlot, bool hasConstraintName)
+    {
+        this.Method = method;
+        this.Owner = owner;
+        this.Depth = depth;
+        this.Path = path;
+        this.HasBody = hasBody;
+        this.IsDeclared = isDeclared;
+        this.IsDerivedClone = isDerivedClone;
+        this.HasNativeSlot = hasNativeSlot;
+        this.HasConstraintName = hasConstraintName;
+    }
+}
+
+public sealed class MethodCandidateGroup
+{
+    private readonly List<MethodCandidate> candidates;
+
+    public int Depth { get; }
+
+    public IReadOnlyList<MethodCandidate> Candidates => this.candidates;
+
+    public MethodCandidateGroup(int depth)
+    {
+        this.Depth = depth;
+        this.candidates = new List<MethodCandidate>();
+    }
+
+    public void Add(
+        IMethod method, IMistType? owner, IReadOnlyList<IConstructedType>? path,
+        bool hasBody, bool isDeclared, bool isDerivedClone, bool hasNativeSlot, bool hasConstraintName)
+    {
+        this.candidates.Add(new MethodCandidate(
+            method, owner, this.Depth, path, hasBody, isDeclared, isDerivedClone, hasNativeSlot, hasConstraintName));
+    }
+}
+
+public sealed class NativeFill
+{
+    public IMethod Filler { get; }
+    public IMethod Slot { get; }
+
+    public NativeFill(IMethod filler, IMethod slot)
+    {
+        this.Filler = filler;
+        this.Slot = slot;
+    }
+}
+
+public sealed class MergedMethod
+{
+    public IMethod Method { get; }
+    public IReadOnlyList<IConstructedType>? Path { get; }
+
+    public MergedMethod(IMethod method, IReadOnlyList<IConstructedType>? path)
+    {
+        this.Method = method;
+        this.Path = path;
+    }
+}
+
+public abstract IMethodGroupFacts
+{
+    string? SignatureOf(MethodCandidate candidate);
+    string? ClosedSignatureOf(MethodCandidate candidate);
+    string? PathSignatureOf(MethodCandidate candidate);
+    IReadOnlyList<string> ConditionsOf(MethodCandidate candidate);
+    IReadOnlyList<string> ConditionsAlongPath(MethodCandidate candidate);
+    bool AreSetApart(MethodCandidate left, MethodCandidate right);
+    bool AreRelated(MethodCandidate left, MethodCandidate right);
+    bool FillsSlot(MethodCandidate candidate);
+    IMistType ClosedOwnerOf(MethodCandidate candidate);
+    bool AreSameClosing(IMistType left, IMistType right);
+    bool HasCompetingAnswers(MethodCandidate candidate);
+    bool NeedsNamedClosing(MethodCandidate candidate, IMistType closing);
+    IReadOnlyList<NativeFill> NativeFillsOf(MethodCandidate candidate);
+    IReadOnlyList<IMethod> HiddenBy(MethodCandidate candidate);
+    IMethod? OverriddenBy(MethodCandidate candidate);
+    IMethod AtClosing(IMethod method, IMistType closing);
+    IMethod ForConstraintPath(IMethod method);
+}

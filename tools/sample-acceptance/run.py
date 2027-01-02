@@ -42,7 +42,11 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import tomllib
+from pathlib import Path
+
+import identity
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
@@ -406,23 +410,7 @@ def read_expectation(entry, expectations_dir):
     return None
 
 
-def _resolve_token(token):
-    # run_project changes cwd for consumer samples, so a path that was relative to the
-    # invocation directory would otherwise resolve under the sample container and vanish.
-    return os.path.abspath(token) if os.path.exists(token) else token
-
-
-def compiler_argv(compiler):
-    """A bare path to an existing executable is used verbatim (it may contain
-    spaces); anything else is a command line split the shell's way. Either way any
-    token that names an existing path is made absolute so the command keeps its
-    meaning after run_project changes the working directory for a consumer sample."""
-    if os.path.exists(compiler):
-        return [os.path.abspath(compiler)]
-    return [_resolve_token(t) for t in shlex.split(compiler)]
-
-
-def run_project(entry, compiler, out_dir, timeout):
+def run_project(entry, base, out_dir, timeout):
     role = ROLES[entry["role"]]
     verb = role["invocation"]
     name = entry["name"]
@@ -431,7 +419,6 @@ def run_project(entry, compiler, out_dir, timeout):
     os.makedirs(work, exist_ok=True)
 
     env = dict(os.environ)
-    base = compiler_argv(compiler)
     env_overrides = {}
     if entry["role"] in ("msbuild-consumer", "ef-consumer"):
         # Documented consumer invocation: run the executable sub-project from the
@@ -440,13 +427,16 @@ def run_project(entry, compiler, out_dir, timeout):
         cwd = os.path.dirname(project_dir)
         sub = os.path.basename(project_dir)
         env_overrides["MistCommand"] = shlex.join(base)
-        env.update(env_overrides)
         argv = base + [verb, sub, "--quiet"]
     else:
         cwd = REPO_ROOT
         argv = base + [verb, entry["path"], "--quiet",
                        "--output", os.path.join(work, "out"),
                        "--bin", os.path.join(work, "bin")]
+
+    if entry["role"] == "generator-consumer":
+        env_overrides["MIST_CACHE_ROOT"] = tempfile.mkdtemp(dir=work)
+    env.update(env_overrides)
 
     # The exact command, working directory and any environment override, recorded
     # per project so the report captures how each sample was actually invoked.
@@ -468,27 +458,11 @@ def run_project(entry, compiler, out_dir, timeout):
         return 127, "", f"[harness] failed to launch: {ex}", invocation
 
 
-def compiler_identity(compiler):
-    for verb in ("version", "--version"):
-        try:
-            proc = subprocess.run(compiler_argv(compiler) + [verb], cwd=REPO_ROOT,
-                                  capture_output=True, text=True, timeout=120)
-            if proc.returncode == 0 and proc.stdout.strip():
-                return proc.stdout.strip()
-        # A bad compiler path/command fails here first (an existing but non-executable
-        # file raises PermissionError, not FileNotFoundError); identity probing must
-        # tolerate any launch error so the per-project launch-failure path still runs
-        # and preserves a failing result and report.json instead of aborting the run.
-        except (subprocess.TimeoutExpired, OSError):
-            pass
-    return "unknown"
-
-
 def git(*args):
     try:
         return subprocess.run(["git", *args], cwd=REPO_ROOT, capture_output=True,
                               text=True, timeout=60).stdout.strip()
-    except (subprocess.TimeoutExpired, FileNotFoundError):
+    except (subprocess.TimeoutExpired, OSError):
         return "unknown"
 
 
@@ -497,18 +471,21 @@ def _dotnet(*args):
         proc = subprocess.run(["dotnet", *args], cwd=REPO_ROOT,
                               capture_output=True, text=True, timeout=120)
         return proc.stdout.strip()
-    except (subprocess.TimeoutExpired, FileNotFoundError):
+    except (subprocess.TimeoutExpired, OSError):
         return "unknown"
 
 
-def provenance(compiler, generation):
+def provenance(compiler, argv, generation):
+    version, files = identity.compiler_files(argv, REPO_ROOT)
     return {
         "generation": generation,
         "capturedAtUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "mistRevision": git("rev-parse", "HEAD"),
         "stormPin": git("-C", "Source/Storm.SourceGenerator", "rev-parse", "HEAD"),
         "compilerCommand": compiler,
-        "compilerIdentity": compiler_identity(compiler),
+        "compilerIdentity": version,
+        "compilerFiles": files,
+        "referencePacks": identity.reference_packs(_dotnet("--list-sdks")),
         "dotnetSdk": _dotnet("--version"),
         # The installed .NET runtimes and the NuGet environment the samples resolve
         # against, so a later generation's package/reference world is comparable.
@@ -601,12 +578,13 @@ def main(argv):
         print("SELECTION FAILED: --only names not in the manifest: " + ", ".join(unknown),
               file=sys.stderr)
         return 2
-    prov = provenance(compiler, args.generation)
+    base = identity.resolve(compiler)
+    prov = provenance(compiler, base, args.generation)
     selected = [e for e in entries if not (only and e["name"] not in only)]
 
     def run_one(entry):
         name, role = entry["name"], entry["role"]
-        exit_code, stdout, stderr, invocation = run_project(entry, compiler, out_dir, args.timeout)
+        exit_code, stdout, stderr, invocation = run_project(entry, base, out_dir, args.timeout)
         # newline="" writes the captured text verbatim: without it text-mode newline
         # translation would drop or rewrite the bare carriage returns R3 preserves, so
         # the saved log would no longer reflect what the program actually emitted.
@@ -635,9 +613,13 @@ def main(argv):
             status, reasons = evaluate(role, exit_code, stdout, stderr,
                                        read_expectation(entry, args.expectations))
         print(f"  [{status}] {name}", flush=True)
-        return {"name": name, "role": role, "path": entry["path"],
-                "exit": exit_code, "status": status, "reasons": reasons,
-                "invocation": invocation}
+        result = {"name": name, "role": role, "path": entry["path"],
+                  "exit": exit_code, "status": status, "reasons": reasons,
+                  "invocation": invocation}
+        if role == "generator-consumer":
+            result["generators"] = identity.generators(invocation["env"]["MIST_CACHE_ROOT"],
+                                                       Path(REPO_ROOT, entry["path"]))
+        return result
 
     results = {}
     runnable = []

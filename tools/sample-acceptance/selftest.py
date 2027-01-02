@@ -13,6 +13,11 @@
 # no pipeline, so each is Tier 1 (Unit). The registry prints and tallies the tier
 # so the classification is discoverable, not just asserted in a comment.
 
+from io import BytesIO
+import shlex
+from pathlib import Path
+
+import identity
 import run
 
 
@@ -234,7 +239,7 @@ def _():
     # A composed-executable is run standalone; with no entry point the compiler exits
     # nonzero with MIST0108, which is recorded as a failure and never substituted by
     # aggregate coverage (F1).
-    stderr = "samples/Tuples/Program.mist: error MIST0108: produces an executable but declares no entry point"
+    stderr = "samples/TypeAliases/Program.mist: error MIST0108: produces an executable but declares no entry point"
     status, reasons = run.evaluate("composed-executable", 1, "", stderr, None)
     assert status == "fail", reasons
     assert any("MIST0108" in r for r in reasons) and any("nonzero exit" in r for r in reasons), reasons
@@ -367,6 +372,49 @@ def _():
     role = "companion-consumer"
     assert run.evaluate(role, 0, "ok\nextra\n", "", "ok\n")[0] == "fail"
     assert not run.capture_verdict(role, 0, "warning CS1234: failure\nok\n", "")[0]
+
+
+@case("same version and path with different compiler bytes give different hashes", tier="1")
+def _():
+    def binary(payload):
+        return identity.fingerprint("/seed/Mist.Core.dll", lambda _: BytesIO(b"mist 1.0" + payload))
+    first, second = binary(b"A"), binary(b"B")
+    assert first["sha256"] and first["sha256"] != second["sha256"]
+
+
+@case("unreadable tools have no digest", tier="1")
+def _():
+    def missing(path):
+        raise FileNotFoundError(path)
+    assert identity.fingerprint("/missing", missing)["sha256"] is None
+    assert identity.fingerprint(None)["sha256"] is None
+
+
+@case("resolved launcher and spaced assembly survive nested shell quoting", tier="1")
+def _():
+    dll = "/seed path/mist.dll"
+    host = "/sdk path/dotnet"
+    for command in (f"dotnet '{dll}'", f"dotnet {dll}", dll):
+        argv = identity.resolve(command, lambda token: token == dll, lambda _: host)
+        assert shlex.split(shlex.join(argv)) == ([dll] if command == dll else [host, dll])
+
+
+@case("host evidence separates entry and implementation and ignores unrelated text", tier="1")
+def _():
+    paths = identity.host_paths(["Adding tpa entry: /a b/mist.dll, AssemblyVersion: 1",
+                                 "Adding tpa entry: /other/Mist.Core.dll, AssemblyVersion: 1",
+                                 "Adding tpa entry: /other/Unknown.dll, AssemblyVersion: 1",
+                                 "unrelated secret"])
+    assert paths == {"mist.dll": Path("/a b/mist.dll"), "mist.core.dll": Path("/other/Mist.Core.dll")}
+
+
+@case("generator identities require the matching consumer and omit arguments", tier="1")
+def _():
+    hashes = {"ToolchainIdentity": "a" * 64, "GeneratorIdentity": "b" * 64, "RunKey": "c" * 64}
+    data = dict(hashes, ConsumerManifestPath="/app", Version=1, Arguments=["secret"])
+    assert identity.generator_record(data, "/app") == hashes
+    assert identity.generator_record(data, "/other") is None
+    assert identity.generator_record(dict(data, RunKey=""), "/app") is None
 
 
 def main():

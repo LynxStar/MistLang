@@ -37,16 +37,8 @@ internal static class StatementBinder
             RefRebindStatementStatementNode rebind => RefRebindBinder.Bind(rebind.RefRebind, ctx, context),
             ExpressionStatementStatementNode exprStatement => BindExpressionStatement(exprStatement, ctx, context),
             BlockStatementStatementNode nestedBlock => BindNestedBlock(nestedBlock.BlockStatement, ctx, context),
-            WithVarBlockStatementStatementNode withVarBlock => BindWithBinding(
-                withVarBlock.WithVarBlockStatement,
-                withVarBlock.WithVarBlockStatement.Name,
-                withVarBlock.WithVarBlockStatement.Initializer,
-                withVarBlock.WithVarBlockStatement.Body,
-                withVarBlock.WithVarBlockStatement.Body.Statements,
-                ctx,
-                context),
-            WithBlockStatementStatementNode withBlock => BindWithBlock(
-                withBlock.WithBlockStatement, ctx, context),
+            WithVarBlockStatementStatementNode withVarBlock => ContextBinder.BindVariableBlock(withVarBlock.WithVarBlockStatement, ctx, context),
+            WithBlockStatementStatementNode withBlock => ContextBinder.BindBlock(withBlock.WithBlockStatement, ctx, context),
             ReadonlyBlockStatementStatementNode readonlyBlock => BindNestedBlock(
                 readonlyBlock.ReadonlyBlock.Body, ctx, context, isReadonly: true),
             LocalFunctionDeclarationStatementStatementNode localFunction => LocalFunctionBinder.BindBody(
@@ -107,112 +99,10 @@ internal static class StatementBinder
         BindingContext ctx,
         BuilderContext context)
     {
-        return (DeclarationBinding.TailForm(node), node) switch
-        {
-            (WithTailForm.Inferred, WithVarDeclarationStatementStatementNode declaration) => BindWithBinding(
-                declaration.WithVarDeclaration,
-                declaration.WithVarDeclaration.Name,
-                declaration.WithVarDeclaration.Initializer,
-                enclosingNode,
-                rest,
-                ctx,
-                context),
-            (WithTailForm.Typed, WithTypedDeclarationStatementStatementNode typed) => BindWithBinding(
-                typed.WithTypedDeclaration,
-                typed.WithTypedDeclaration.Name,
-                typed.WithTypedDeclaration.Initializer,
-                enclosingNode,
-                rest,
-                ctx,
-                context,
-                WrittenKey(typed.WithTypedDeclaration.Type, ctx, context)),
-
-            (WithTailForm.Discard, WithDiscardDeclarationStatementStatementNode discard) => BindWithBinding(
-                discard.WithDiscardDeclaration,
-                name: null,
-                discard.WithDiscardDeclaration.Initializer,
-                enclosingNode,
-                rest,
-                ctx,
-                context,
-                WrittenKey(discard.WithDiscardDeclaration.Type, ctx, context)),
-
-            (WithTailForm.Push, WithPushStatementStatementNode push) => BindWithBinding(
-                push.WithPushStatement,
-                name: null,
-                push.WithPushStatement.Value,
-                enclosingNode,
-                rest,
-                ctx,
-                context),
-
-            _ => null,
-        };
+        return ContextBinder.BindTail(enclosingNode, node, rest, ctx, context);
     }
 
-    /// <summary>
-    /// A null <paramref name="name"/> is the discard and push forms, which scope no name; a null
-    /// <paramref name="written"/> keys on the value's own type. The scope is created either way, because
-    /// the tail is the statement's BODY whether or not anything new is visible in it.
-    /// </summary>
-    private static Statement BindWithBinding(
-        StormSyntaxNode declaration,
-        StormToken? name,
-        ExpressionNode initializer,
-        BlockNode bodyNode,
-        IReadOnlyList<StatementNode> body,
-        BindingContext ctx,
-        BuilderContext context,
-        (TypeResolution Resolution, IReadOnlyList<SlotCapture> Captures)? written = null)
-    {
-        var keyType = written?.Resolution;
-        var value = BindKeyed(initializer, keyType?.Type, ctx, context, keyType?.IsFailed == true);
-        var scope = new BodyScope(ctx.Scope);
-        LocalVariable? local = null;
-
-        if(name is { } named)
-        {
-            local = new LocalVariable(named.Lexeme, keyType?.Type ?? value.Type) { IsFailed = keyType?.IsFailed == true || PriorFailure.Of(value), FailureSource = value, IsContextBound = true };
-            scope.DeclareLocal(local, declaration, context.Diagnostics, named.Span);
-        }
-
-        var block = BodyBinder.BindStatementList(bodyNode, body, scope, ctx, context);
-        return new WithBlockStatement(value, block, local, keyType?.Type) { Captures = written?.Captures ?? [], DeclarationNode = declaration };
-    }
-
-    private static (TypeResolution Resolution, IReadOnlyList<SlotCapture> Captures) WrittenKey(TypeReferenceNode type, BindingContext ctx, BuilderContext context)
-    {
-        var values = new SlotValueBinder(ctx, context);
-
-        return (context.Resolver.ResolveWithFailure(type, ctx.Scope, values), values.Captures);
-    }
-
-    private static Expression BindKeyed(
-        ExpressionNode initializer, IMistType? keyType, BindingContext ctx, BuilderContext context, bool isFailed = false)
-    {
-        Expression value;
-        using(ctx.PushTargetType(keyType, isFailed))
-        {
-            value = ExpressionBinder.BindExpression(initializer, ctx, context);
-        }
-
-        if(keyType is null)
-        {
-            return value;
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        return ImplicitConversions.At(NewtypeLiterals.Admit(value, keyType, interner, (ctx.Scope, context))!, keyType, interner, (ctx.Scope, context));
-    }
-
-    private static Statement BindWithBlock(
-        WithBlockStatementNode node, BindingContext ctx, BuilderContext context)
-    {
-        var value = ExpressionBinder.BindExpression(node.Expression, ctx, context);
-        return new WithBlockStatement(value, BindNestedBlock(node.Body, ctx, context));
-    }
-
-    private static Block BindNestedBlock(
+    internal static Block BindNestedBlock(
         BlockNode node, BindingContext ctx, BuilderContext context, bool isReadonly = false)
     {
         var block = new Block(node) { IsReadonly = isReadonly };
@@ -291,7 +181,7 @@ internal static class StatementBinder
         Expression? initializer = null;
         if(initializerNode is not null)
         {
-            initializer = BindKeyed(initializerNode, declared?.Type, ctx, context, declared?.IsFailed == true);
+            initializer = ContextBinder.BindKeyed(initializerNode, declared?.Type, declared?.IsFailed == true, ctx, context);
         }
 
         var written = MemberTypeBuilder.ResolveOwnership(specifier);

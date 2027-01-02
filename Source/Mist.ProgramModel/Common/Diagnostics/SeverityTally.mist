@@ -1,0 +1,51 @@
+namespace Mist.Common.Diagnostics;
+
+public enum SeverityRank
+{
+    Info,
+    Warning,
+    Error
+}
+
+public sealed class SeverityTally
+{
+    private readonly int minimum;
+
+    public int Admitted { get; private set; }
+    public int Errors { get; private set; }
+    public int Warnings { get; private set; }
+    public int Info { get; private set; }
+    public int Hidden { get; private set; }
+
+    public SeverityTally(int minimum)
+    {
+        this.minimum = minimum;
+    }
+
+    public static bool IsVisible(int severity, int minimum)
+    {
+        return severity == (int)SeverityRank.Error || severity >= minimum;
+    }
+
+    public void Add(int severity)
+    {
+        this.Admitted = this.Admitted + 1;
+        if (severity == (int)SeverityRank.Error)
+        {
+            this.Errors = this.Errors + 1;
+        }
+        else if (severity == (int)SeverityRank.Warning)
+        {
+            this.Warnings = this.Warnings + 1;
+        }
+        else if (severity == (int)SeverityRank.Info)
+        {
+            this.Info = this.Info + 1;
+        }
+
+        if (!SeverityTally.IsVisible(severity, this.minimum))
+        {
+            this.Hidden = this.Hidden + 1;
+        }
+    }
+}

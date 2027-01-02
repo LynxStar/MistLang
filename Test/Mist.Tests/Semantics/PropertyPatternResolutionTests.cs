@@ -4,8 +4,13 @@
 // -- which is what makes the nested pattern's own narrowing correct -- is visible only here. The
 // negatives are compile failures and so exist nowhere else.
 
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -465,6 +470,64 @@ public sealed class PropertyPatternResolutionTests
     public void AnEmptyPropertyPatternOnAnUnknownScrutinee_NarrowsNothing()
     {
         _ = Assert.IsType<UnknownType>(Assert.IsType<PropertyPattern>(f.BindPattern("{ }", UnknownType.Instance)).NarrowedType);
+    }
+
+    [Fact]
+    public void ARefusedMember_LeavesLaterMembersAndTheWholeValueUsable()
+    {
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("{ Tag: var first, Name: var second, Name: var third } whole", animal));
+
+        Assert.True(pattern.IsFailed);
+        _ = Assert.IsType<ErrorType>(pattern.NarrowedType);
+        Assert.Equal([true, false, false], pattern.Subpatterns.Select(subpattern => subpattern.IsMemberFailed));
+        Assert.Equal([true, false, false], pattern.Subpatterns.Select(subpattern => subpattern.Pattern.Binding?.IsFailed));
+        Assert.Same(Assert.IsType<PropertyResult>(pattern.Subpatterns[1].Member).Property,
+            Assert.IsType<PropertyResult>(pattern.Subpatterns[2].Member).Property);
+        Assert.NotNull(pattern.Binding);
+        Assert.Same(animal, pattern.Binding.Type);
+        Assert.False(pattern.Binding.IsFailed);
+        _ = Assert.Single(f.Errors());
+    }
+
+    [Theory]
+    [InlineData("pack", "MIST0406")]
+    [InlineData("alias", null)]
+    public void AFailedLeadingType_FailsTheWholeValueWithoutJudgingMembers(string prefix, string? diagnostic)
+    {
+        if(prefix == "pack")
+        {
+            f.Types.DeclareTopLevelType("Lead", new TypeParameter("Lead", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed });
+        }
+        else
+        {
+            f.Register(new TypeAlias("Lead", "Probe", f.Types, null, new TypeAliasDeclarationNode()) { AliasedType = ErrorType.Instance, IsFailed = true });
+        }
+
+        var pattern = Assert.IsType<PropertyPattern>(f.BindPattern("Lead { Nope: var part } whole", animal));
+
+        Assert.True(pattern.IsFailed);
+        Assert.True(pattern.TypeTest?.IsFailed);
+        Assert.True(pattern.Binding?.IsFailed);
+        Assert.False(Assert.Single(pattern.Subpatterns).IsMemberFailed);
+        Assert.Equal(diagnostic is null ? [] : [diagnostic], f.Errors().Select(error => error.Number.Value));
+    }
+
+    [Fact]
+    public void ALeadingTypeInACloneConversion_TestsForTheOperand()
+    {
+        var conversion = new CastOperator(dog, new Parameter("value", animal), isImplicit: false, DeclarationFragments.Public)
+        {
+            ClonesThrough = BindingFragments.Member(animal, "Clone", animal),
+        };
+        var scope = new BodyScope(new ConversionScope(f.Scope) { Conversion = conversion });
+        var syntax = ParsedSyntax.Parse("Dog { Name: var name } whole", MistParser.WithPositions.ParsePattern);
+
+        var pattern = Assert.IsType<PropertyPattern>(PatternBinder.Bind(syntax, animal, new BindingContext(scope, null), f.Builder));
+
+        Assert.Same(animal, pattern.NarrowedType);
+        Assert.Same(animal, pattern.Binding?.Type);
+        Assert.Same(animal, Assert.IsType<PropertyResult>(Assert.Single(pattern.Subpatterns).Member).DeclaringType);
+        Assert.Empty(f.Errors());
     }
 
     private PropertySubpattern OnlySubpatternOf(string pattern, IMistType type)

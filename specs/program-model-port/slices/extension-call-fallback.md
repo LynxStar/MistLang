@@ -57,8 +57,38 @@ worker file is needed. Concrete helper exports are consumed by the ordinary adap
 
 ## Verification and measured costs
 
-Pending implementation measurements: compare default and Mist assemblies from the same
-commit, focused direct decision/cache tests and existing nested binding/isolation tests,
-full ledger, zero-warning solution builds, format and diff checks. Record actual allocated
-bytes and nested success/failure bind counts here after measurement. Full logs stay in
-session scratch; the session report records commands, revisions and limitations.
+The direct decision/cache cases are Tier 1 (50 cases); the eight added adapter-chain
+cases and existing nested cost/state-isolation cases are Tier 2. Assembly-selection
+checks include all new helpers; existing ranking tests reach them through PostfixBinder.
+A reflection probe of the real consumer's IL resolves its `ExtensionCalls.Bind` call to
+`Mist.Core` in the default build and `MistProgramModel` in the Mist-backed build.
+The collision case re-reads an equal key built from separate storage, rather than merely
+checking that equal keys compute equal hashes.
+
+Allocation measurements use .NET 10 on Darwin arm64, SDK 11.0.101, Debug compiler/test
+assemblies, with the same in-process reflection harness for the pre-port checkout
+`88dd76e04ca4ff6a25671d87a4581ddb9bab241e` and both builds of
+`a503a366b67e81fcbda057769d537fc85f12ad32`. Thirty warmups precede 200 fresh-fixture
+invocations per binding case. Byte counts cover the test invocation, including reflection
+and assertions, but exclude fixture creation; these are allocation measurements, not
+wall-clock performance assertions. Key construction has 100 warmups and 10,000 iterations.
+
+| Probe | Bind count, all builds | Before, bytes | Default twin, bytes | Mist helper, bytes |
+| --- | --- | --- | --- | --- |
+| Specific answer, depth 8 | 8 | 55,376 | 54,416 | 54,416 |
+| Widened answer, depth 8 | 44 | 170,648 | 165,784 | 165,784 |
+| Neither answers, depth 8 | 44 | 155,960 | 151,608 | 151,608 |
+| Two layouts holding the same two locals | 3 | 19,968 | 20,096 | 20,384 |
+| Compatibility key from 13 parts (includes reflection boxing) | n/a | 160 | 440 | 440 |
+
+The key bridge adds wrapper/projection storage, and visible-local selection adds a list.
+The nested path avoids the delegates in the original call/target checks. Null and boolean
+parts are shared. Equal local states reuse the same decision across different physical
+scope layouts; the cost remains bounded rather than doubling at each nested call.
+
+Both target scripts use fresh external output directories. The integrated default and
+Mist-backed solution builds and ledgers use separate checkouts of the implementation
+commit, with both `StormMistArtifacts` and `ProgramModelMistArtifacts` exported for the
+variant. Actual run paths, test counts, build/format outcomes and provenance hashes are
+reported in the session evidence. Sample sources, baselines and the sole aggregate test
+remain unchanged; the overall frontend migration remains the parent's responsibility.

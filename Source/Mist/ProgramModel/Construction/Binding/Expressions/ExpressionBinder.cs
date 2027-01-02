@@ -167,42 +167,10 @@ internal static class ExpressionBinder
         };
     }
 
-    /// <summary>
-    /// Binds a type spelled in value position. For <c>void</c> the target type decides among
-    /// three readings -- the unit value where a void is expected, absence where an optional
-    /// is, and the type literal everywhere else -- so one token never needs three spellings.
-    /// </summary>
     private static Expression BindTypeLiteral(
         TypeLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        var referenced = context.Resolver.Resolve(node.TypeRef, ctx.Scope);
-
-        if(referenced is ErrorType)
-        {
-            return new ErrorExpression(node);
-        }
-
-        if(OptionalUnion.IsVoid(referenced) && ctx.TargetType is { } target)
-        {
-            if(ResultTypes.Of(target) is { } result
-                && (OptionalUnion.IsVoid(result.Success) || OptionalUnion.ContainsVoid(result.Success)
-                    || OptionalUnion.IsVoid(result.Error) || OptionalUnion.ContainsVoid(result.Error)))
-            {
-                return new VoidLiteralExpression(node, VoidReading.Singleton, referenced);
-            }
-
-            if(OptionalUnion.IsVoid(target))
-            {
-                return new VoidLiteralExpression(node, VoidReading.Singleton, target);
-            }
-
-            if(OptionalUnion.ContainsVoid(target))
-            {
-                return new VoidLiteralExpression(node, VoidReading.Absence, target);
-            }
-        }
-
-        return TypeNameValues.Literal(node, referenced, ctx.Scope, context);
+        return TypeNameValues.Bind(node, ctx, context);
     }
 
     private static Expression BindDefault(DefaultExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)

@@ -130,6 +130,25 @@ public sealed class KeywordTypeStaticLookupTests
     }
 
     [Fact]
+    public void AnAmbiguousStaticExtensionPropertyIsReportedOnceAndStopsBeforeReflection()
+    {
+        var f = new BindingFragments();
+        _ = ReflectionName(f);
+        foreach(var rival in new[] { "One", "Two" })
+        {
+            f.Types.DeclareImport(rival);
+            _ = ExtensionProperty(f, "Name", isStatic: true, rival);
+        }
+
+        var access = Assert.IsType<MemberAccessExpression>(Bind(f, "int.Name"));
+
+        Assert.True(access.IsFailed);
+        _ = Assert.IsType<AmbiguousResult>(access.Member);
+        Assert.Same(f.Built.Type("Int32"), Assert.IsType<TypeReferenceExpression>(access.Receiver).ReferencedType);
+        Assert.Equal("MIST0302", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Fact]
     public void AStaticExtensionPropertyIsExcludedFromAnInstanceReceiver()
     {
         var f = new BindingFragments();
@@ -189,12 +208,12 @@ public sealed class KeywordTypeStaticLookupTests
         return property;
     }
 
-    private static ExtensionBlock Extension(BindingFragments f)
+    private static ExtensionBlock Extension(BindingFragments f, string namespaceName = "")
     {
         var represented = f.Built.Type("Int32");
-        var block = new ExtensionBlock("self", "", f.Types, null)
+        var block = new ExtensionBlock("self", namespaceName, f.Types, null)
         { ResolvedReceiverType = represented, CarrierName = "IntExtensions" };
-        var ns = f.Built.Model.GetOrAddNamespace("");
+        var ns = f.Built.Model.GetOrAddNamespace(namespaceName);
         if(!ns.Extensions.TryGetValue(represented, out var blocks))
         {
             blocks = [];
@@ -214,10 +233,10 @@ public sealed class KeywordTypeStaticLookupTests
         return method;
     }
 
-    private static Property ExtensionProperty(BindingFragments f, string name, bool isStatic)
+    private static Property ExtensionProperty(BindingFragments f, string name, bool isStatic, string namespaceName = "")
     {
         var property = new Property(name, f.Built.Type("Int32"), DeclarationFragments.Public with { IsStatic = isStatic });
-        Extension(f).PropertiesList.Add(property);
+        Extension(f, namespaceName).PropertiesList.Add(property);
         return property;
     }
 }

@@ -1,0 +1,108 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract IFailureValue
+{
+    IMistType Type { get; }
+}
+
+public abstract IFailureView
+{
+    BoundOperation Read(IFailureValue value);
+    bool IsSourceRejected(IMistType candidate);
+}
+
+public enum OperationShape
+{
+    Leaf,
+    RetainedError,
+    LocalRead,
+    Lambda,
+    Invocation,
+    MethodGroup,
+    MethodReference,
+    FunctionReference,
+    MemberAccess,
+    Index,
+    Assignment,
+    CompoundAssignment,
+    Replace,
+    Creation,
+    ImplicitConversion,
+    SpreadSource,
+    SpreadSourceRead,
+    ArrayLiteral,
+    FlagsLiteral,
+    FlagRead,
+    FlagChange,
+    Switch,
+    Coalesce,
+    Unary,
+    Binary,
+    Cast,
+    As,
+    AsyncLift,
+    Clone,
+    ExtensionPropertyAccess,
+    ArrayCreation,
+    TupleLiteral,
+    AnonymousObject,
+    Spread,
+    Stackalloc,
+    Range,
+    InterpolatedString
+}
+
+public readonly struct BoundOperation
+{
+    public OperationShape Shape { get; }
+    public IReadOnlyList<IFailureValue> Operands { get; }
+    public int Declarations { get; }
+    public int FailedDeclarations { get; }
+    public bool IsTypeFailed { get; }
+    public IMethod? Called { get; }
+    public IMistType? CalledOn { get; }
+    public LookupResult? Member { get; }
+    public bool IsConditional { get; }
+
+    public BoundOperation(OperationShape shape, IReadOnlyList<IFailureValue> operands, int declarations, int failedDeclarations, bool isTypeFailed)
+        : this(shape, operands, declarations, failedDeclarations, isTypeFailed, void, void, void, false)
+    {
+    }
+
+    private BoundOperation(
+        OperationShape shape, IReadOnlyList<IFailureValue> operands, int declarations, int failedDeclarations, bool isTypeFailed,
+        IMethod? called, IMistType? calledOn, LookupResult? member, bool isConditional)
+    {
+        this.Shape = shape;
+        this.Operands = operands;
+        this.Declarations = declarations;
+        this.FailedDeclarations = failedDeclarations;
+        this.IsTypeFailed = isTypeFailed;
+        this.Called = called;
+        this.CalledOn = calledOn;
+        this.Member = member;
+        this.IsConditional = isConditional;
+    }
+
+    internal bool Is(OperationShape expected)
+    {
+        return (byte)this.Shape == (byte)expected;
+    }
+
+    public BoundOperation Calling(IMethod? called, IMistType? calledOn)
+    {
+        return new BoundOperation(
+            this.Shape, this.Operands, this.Declarations, this.FailedDeclarations, this.IsTypeFailed, called, calledOn, this.Member, this.IsConditional);
+    }
+
+    public BoundOperation Reaching(LookupResult? member, bool isConditional)
+    {
+        return new BoundOperation(
+            this.Shape, this.Operands, this.Declarations, this.FailedDeclarations, this.IsTypeFailed, this.Called, this.CalledOn, member, isConditional);
+    }
+}

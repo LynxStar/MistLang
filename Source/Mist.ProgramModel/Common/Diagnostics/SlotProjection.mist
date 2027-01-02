@@ -1,0 +1,99 @@
+namespace Mist.Common.Diagnostics;
+
+public enum SlotShape
+{
+    Name,
+    Type,
+    Symbol,
+    Path,
+    Quantity,
+    Boolean,
+    Enum,
+    Text,
+    Sequence,
+    Optional
+}
+
+public abstract ISlotContent
+{
+    SlotShape Shape { get; }
+    string? Text { get; }
+    string? Spelling { get; }
+    string? Identity { get; }
+    string Digits { get; }
+    bool Flag { get; }
+    ISlotContent? Present { get; }
+    int ItemCount { get; }
+    ISlotContent? Item(int index);
+}
+
+public static class SlotProjection
+{
+    public static void Write(IJsonSink sink, ISlotContent? content)
+    {
+        if (content is ISlotContent value)
+        {
+            SlotProjection.WriteValue(sink, value);
+        }
+    }
+
+    private static void WriteValue(IJsonSink sink, ISlotContent value)
+    {
+        var shape = value.Shape;
+        if (SlotProjection.Is(shape, SlotShape.Type) || SlotProjection.Is(shape, SlotShape.Symbol))
+        {
+            sink.StartObject();
+            JsonFields.Text(sink, "spelling", value.Spelling);
+            JsonFields.Text(sink, "identity", value.Identity);
+            sink.EndObject();
+        }
+        else if (SlotProjection.Is(shape, SlotShape.Enum))
+        {
+            sink.Text(JsonFields.Token(value.Text));
+        }
+        else if (SlotProjection.Is(shape, SlotShape.Quantity))
+        {
+            sink.Digits(value.Digits);
+        }
+        else if (SlotProjection.Is(shape, SlotShape.Boolean))
+        {
+            sink.Flag(value.Flag);
+        }
+        else if (SlotProjection.Is(shape, SlotShape.Sequence))
+        {
+            SlotProjection.WriteItems(sink, value);
+        }
+        else if (SlotProjection.Is(shape, SlotShape.Optional))
+        {
+            if (value.Present is ISlotContent present)
+            {
+                SlotProjection.WriteValue(sink, present);
+            }
+            else
+            {
+                sink.Nothing();
+            }
+        }
+        else
+        {
+            sink.Text(value.Text);
+        }
+    }
+
+    private static void WriteItems(IJsonSink sink, ISlotContent sequence)
+    {
+        sink.StartArray();
+        var count = sequence.ItemCount;
+        for (var i = 0; i < count; i = i + 1)
+        {
+            SlotProjection.Write(sink, sequence.Item(i));
+        }
+
+        sink.EndArray();
+    }
+
+    private static bool Is(SlotShape shape, SlotShape expected)
+    {
+        return (byte)shape == (byte)expected;
+    }
+}

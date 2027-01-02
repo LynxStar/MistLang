@@ -1,26 +1,19 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Resolution;
 
-internal sealed partial class ScopeResolver
+internal sealed partial class ScopeResolver : IArrayTypes
 {
     private static ArrayRankSuffixNode? GetArrayRank(SingleTypeRefNode singleRef)
     {
-        return singleRef switch
-        {
-            PrimitiveSingleTypeRefSingleTypeRefNode p => p.ArrayRank,
-            NamedSingleTypeRefSingleTypeRefNode n => n.ArrayRank,
-            NestedGenericSingleTypeRefSingleTypeRefNode nested => nested.ArrayRank,
-            ParenthesizedTypeRefSingleTypeRefNode pr => pr.ArrayRank,
-            FuncSingleTypeRefSingleTypeRefNode func => func.ArrayRank,
-            ResultlessFuncSingleTypeRefSingleTypeRefNode func => func.ArrayRank,
-            _ => null,
-        };
+        return ArrayRankResolution.RankOf(singleRef);
     }
 
     /// <summary>
@@ -46,95 +39,79 @@ internal sealed partial class ScopeResolver
             ;
     }
 
-    /// <summary>
-    /// The single place an array type is built. A null <paramref name="length"/> is a length not
-    /// statically known; a known length is lifted into a <see cref="LiftedType"/> so
-    /// <c>ArrayBounds</c> can constrain indexing. The lift is <see cref="LiftInt"/>, as for a written type
-    /// argument, so <c>string[7]</c> and <c>Array</c> closed over <c>string</c> and 7 are one type. Callers
-    /// that hold array syntax report their own diagnostic for the <see cref="ErrorType"/> returned when
-    /// <c>Standard.Array</c> is not registered.
-    /// </summary>
     public IMistType ConstructArray(IMistType elementType, int? length)
     {
-        return ConstructLengthIndexed(WellKnownTypes.Array, elementType, length is { } known ? LiftInt(known) : null);
+        return ArrayRankResolution.ArrayOf(elementType, length, this);
     }
 
-    /// <summary>
-    /// The same construction for any of the length-indexed Standard types, the spans included: they
-    /// differ in where the memory lives and not in how the length is carried.
-    /// </summary>
     public IMistType ConstructLengthIndexed(WellKnownType definition, IMistType elementType, IMistType? length)
     {
-        var arrayDefinition = LookupWellKnown(definition);
-        if(arrayDefinition is ErrorType)
-        {
-            return arrayDefinition;
-        }
-
-        // An unknown length carries its domain rather than being the bare top type, so an
-        // `arr.Length` read can still be emitted as an int. The domain is hardcoded rather than read
-        // off the Length parameter because TypeParameter.Domain may not be resolved yet.
-        var lengthArgument = length
-            ?? context.ProgramModel.TypeInterner.GetOrCreateUnknownValue(LookupWellKnown(WellKnownTypes.Int32));
-
-        return context.ProgramModel.TypeInterner.GetOrCreateConstructedType(arrayDefinition, new IMistType[] { elementType, lengthArgument });
+        return ArrayRankResolution.Construct(LookupWellKnown(definition), elementType, length, this);
     }
 
     private IMistType ResolveArrayType(SingleTypeRefNode singleRef, IMistType elementType, Scope scope)
     {
-        var rank = GetArrayRank(singleRef)!;
-        int? length = null;
-
-        if(rank is NamedSizedArrayRankArrayRankSuffixNode named)
-        {
-            return ResolveNamedLength(named, elementType, scope);
-        }
-
-        if(rank is SizedArrayRankArrayRankSuffixNode sized)
-        {
-            length = IntegerLiterals.Length(sized.Size.Lexeme);
-
-            if(length is null)
-            {
-                ReportResolutionFailure(
-                    ProgramModelDiagnostics.NumericLiteralOutOfRange, sized, null, new TextValue(sized.Size.Lexeme), new TypeValue(WellKnownTypes.Int32.FullyQualifiedName, WellKnownTypes.Int32.Keyword ?? WellKnownTypes.Int32.Name));
-                return ErrorType.Instance;
-            }
-        }
-
-        var arrayType = ConstructArray(elementType, length);
-        if(arrayType is ErrorType)
-        {
-            ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, singleRef, null, new NameValue(WellKnownTypes.Array.FullyQualifiedName));
-        }
-
-        return arrayType;
+        return ArrayRankResolution.Resolve(singleRef, elementType, new ArraySite(this, scope));
     }
 
-    /// <summary>
-    /// The semantics of unpacking are handled at the use site (type alias expansion, for one).
-    /// </summary>
     private IMistType ResolveSpread(SpreadSingleTypeRefSingleTypeRefNode spread, Scope scope)
     {
-        var name = QualifiedNameHelper.Build(spread.Name);
-        var resolved = ResolveNamedType(name, scope, spread);
-
-        if(resolved is ErrorType)
-        {
-            MarkResolutionFailure();
-            return resolved;
-        }
-
-        if(resolved is TypeParameter { IsPack: true } or LiftedType { Value: TypePackValue })
-        {
-            return new SpreadType(resolved);
-        }
-
-        ReportResolutionFailure(ProgramModelDiagnostics.SpreadOperandNotPack, spread, null, new NameValue(name));
-        return ErrorType.Instance;
+        return ArrayRankResolution.Spread(spread, new ArraySite(this, scope));
     }
 
     private IMistType ReportUnsupported(SingleTypeRefNode node)
+    {
+        return ArrayRankResolution.Unsupported(node, this);
+    }
+
+    IMistType IArrayTypes.ArrayDefinition()
+    {
+        return LookupWellKnown(WellKnownTypes.Array);
+    }
+
+    IMistType IArrayTypes.Lift(int length)
+    {
+        return LiftInt(length);
+    }
+
+    IMistType IArrayTypes.UnknownLength()
+    {
+        // The length slot's domain may still be unresolved when an array first needs it.
+        return Interner.GetOrCreateUnknownValue(LookupWellKnown(WellKnownTypes.Int32));
+    }
+
+    IMistType IArrayTypes.Intern(IMistType definition, IMistType element, IMistType length)
+    {
+        return Interner.GetOrCreateConstructedType(definition, new IMistType[] { element, length });
+    }
+
+    bool IArrayTypes.IsError(IMistType type)
+    {
+        return type is ErrorType;
+    }
+
+    IMistType IArrayTypes.IntDomain()
+    {
+        return LookupWellKnown(WellKnownTypes.Int32);
+    }
+
+    IMistType IArrayTypes.Unrefined(IMistType domain)
+    {
+        return ConversionRelation.Unrefined(domain);
+    }
+
+    IMistType IArrayTypes.ParameterLength(IParameter parameter, IMistType domain, QualifiedIdentifierNode name)
+    {
+        return new ParameterValue((Parameter)parameter, domain, name);
+    }
+
+    IMistType IArrayTypes.NotReadonly(IParameter parameter, QualifiedIdentifierNode name)
+    {
+        ReportResolutionFailure(ProgramModelDiagnostics.ReturnLengthNotReadonly, name, null, new NameValue(parameter.Name));
+        return ErrorType.Instance;
+    }
+
+    IMistType IArrayTypes.UnsupportedType(SingleTypeRefNode node)
     {
         ReportResolutionFailure(ProgramModelDiagnostics.UnknownTypeRefNode, node, null, new NameValue(node.GetType().Name));
         return ErrorType.Instance;

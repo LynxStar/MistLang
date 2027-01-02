@@ -10,53 +10,15 @@ internal static class DecimalOperandFacts
 {
     public static RealSet For(BindingContext ctx, Scope scope, Expression operand)
     {
-        if(operand is ImplicitConversionExpression { Operator.Modifiers.IsIntrinsic: true } conversion
-            && RealRequirement.KindOf(conversion.Type) == RealKind.Decimal
-            && (Requirement.IsIntegral(conversion.Operand.Type) || RealRequirement.KindOf(conversion.Operand.Type) == RealKind.Decimal))
-        {
-            return For(ctx, scope, conversion.Operand);
-        }
-
-        if(Requirement.IsIntegral(operand.Type))
-        {
-            if(IntegerOperandValue.Exact(ctx, scope, operand) is { } value)
-            {
-                return RealSet.Exactly(RealKind.Decimal, new LiteralValue((decimal)value, "Standard.Decimal"))!;
-            }
-
-            return RealSet.Everything(RealKind.Decimal);
-        }
-
-        var values = RealRequirement.OfType(operand.Type) ?? RealSet.Everything(RealKind.Decimal);
-        if(RealRequirement.LiteralOf(operand) is { } literal && RealSet.Exactly(RealKind.Decimal, literal) is { } exact)
-        {
-            values = values.And(exact);
-        }
-
-        if(operand is LocalReferenceExpression local && !OperandFacts.IsMutable(ctx, local.Local))
-        {
-            foreach(var held in Held(ctx, scope, local.Local))
-            {
-                values = values.And(held);
-            }
-        }
-
-        if(operand is BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } binary
-            && DecimalArithmeticProof.Exact(For(ctx, scope, binary.Left)) is { } left
-            && DecimalArithmeticProof.Exact(For(ctx, scope, binary.Right)) is { } right
-            && DecimalArithmeticProof.Calculate(binary.OperatorKind, left, right) is { } result)
-        {
-            values = values.And(RealSet.Exactly(RealKind.Decimal, new LiteralValue(result, "Standard.Decimal"))!);
-        }
-
-        return values;
+        return (RealSet)ScopedOperandFacts.DecimalValues(new OperandSite(ctx, scope), operand);
     }
 
     public static IEnumerable<RealSet> Held(BindingContext ctx, Scope scope, LocalVariable local)
     {
-        for(var current = scope; current is not null; current = current.Parent)
+        var site = new OperandSite(ctx, scope);
+        for(var body = ScopedOperandFacts.FirstBody(site); body is not null; body = body.Enclosing)
         {
-            if(current is BodyScope body && ctx.DecimalFacts.TryGetValue((body.Identity, local), out var held))
+            if(site.DecimalAt(body, local) is RealSet held)
             {
                 yield return held;
             }
@@ -65,23 +27,11 @@ internal static class DecimalOperandFacts
 
     public static void Declared(BindingContext ctx, BodyScope scope, LocalVariable local, Expression? initializer)
     {
-        if(initializer is not null && RealRequirement.KindOf(local.Type) == RealKind.Decimal && !OperandFacts.IsMutable(ctx, local))
-        {
-            ctx.DecimalFacts.Set((scope.Identity, local), For(ctx, scope, initializer));
-        }
+        ScopedOperandFacts.DeclareDecimal(new OperandSite(ctx, scope), local, initializer);
     }
 
     public static void Narrow(BindingContext ctx, BodyScope scope, LocalVariable local, ComparisonKind kind, Expression bound, bool holds)
     {
-        if(OperandFacts.IsMutable(ctx, local) || RealRequirement.KindOf(local.Type) != RealKind.Decimal
-            || DecimalArithmeticProof.Exact(For(ctx, scope, bound)) is not { } constant
-            || RealSet.Compare(RealKind.Decimal, kind, new LiteralValue(constant, "Standard.Decimal")) is not { } narrowed)
-        {
-            return;
-        }
-
-        var facts = ctx.DecimalFacts;
-        var values = holds ? narrowed : narrowed.Not();
-        facts.Set((scope.Identity, local), facts.TryGetValue((scope.Identity, local), out var existing) ? existing.And(values) : values);
+        ScopedOperandFacts.NarrowDecimal(new OperandSite(ctx, scope), local, OperandSite.Relation(kind), bound, holds);
     }
 }

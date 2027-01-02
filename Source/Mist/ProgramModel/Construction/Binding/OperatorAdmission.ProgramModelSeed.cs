@@ -1,4 +1,3 @@
-using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -217,7 +216,7 @@ internal sealed class OperatorAdmission(IOperandTypeFacts facts)
         if(OperatorForms.IsEquality(op))
         {
             return Truth(
-                NumericOperands.Promoted(first, second) is string || AreBoth(first, second, "Standard.Boolean")
+                NumericOperands.Promoted(first, second) is not null || AreBoth(first, second, "Standard.Boolean")
                     || AreBoth(first, second, "Standard.String") || ComparesStorage(first, second)
                     || SameEnum(first, second) || SameForeignOrAnonymous(first, second),
                 operators);
@@ -226,7 +225,7 @@ internal sealed class OperatorAdmission(IOperandTypeFacts facts)
         if(OperatorForms.IsOrdering(op))
         {
             return Truth(
-                NumericOperands.Promoted(first, second) is string || (SameEnum(first, second) && OrdersAsANumber(first)),
+                NumericOperands.Promoted(first, second) is not null || (SameEnum(first, second) && OrdersAsANumber(first)),
                 operators);
         }
 
@@ -348,7 +347,7 @@ internal sealed class OperatorAdmission(IOperandTypeFacts facts)
     private bool IsUnresolved(IMistType operand)
     {
         var form = facts.FormOf(operand);
-        return form == OperandForm.Failed || form == OperandForm.Unplaced;
+        return form is OperandForm.Failed or OperandForm.Unplaced;
     }
 
     private bool AdmitsNothing(IMistType operand)
@@ -368,7 +367,7 @@ internal sealed class OperatorAdmission(IOperandTypeFacts facts)
 
     private bool SameEnum(IMistType first, IMistType second)
     {
-        return facts.DeclaredEnum(first) is IEnumType && facts.DeclaredEnum(second) is IEnumType
+        return facts.DeclaredEnum(first) is not null && facts.DeclaredEnum(second) is not null
             && first.FullyQualifiedName == second.FullyQualifiedName;
     }
 
@@ -433,7 +432,7 @@ internal sealed class OperatorAdmission(IOperandTypeFacts facts)
 
     private static bool IsFound(OperatorOutcome outcome)
     {
-        return outcome.Winner is IOperatorCandidate || outcome.Tied.Count > 0;
+        return outcome.Winner is not null || outcome.Tied.Count > 0;
     }
 
     private static bool HasIntrinsic(OperatorOutcome outcome)

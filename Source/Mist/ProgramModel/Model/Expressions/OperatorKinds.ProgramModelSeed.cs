@@ -43,7 +43,7 @@ internal static class OperatorForms
 {
     public static bool IsShift(BinaryOperatorKind kind)
     {
-        return kind == BinaryOperatorKind.LeftShift || kind == BinaryOperatorKind.RightShift;
+        return kind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift;
     }
 
     public static bool IsBitwise(BinaryOperatorKind kind)
@@ -54,18 +54,18 @@ internal static class OperatorForms
 
     public static bool IsEquality(BinaryOperatorKind kind)
     {
-        return kind == BinaryOperatorKind.Equal || kind == BinaryOperatorKind.NotEqual;
+        return kind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual;
     }
 
     public static bool IsOrdering(BinaryOperatorKind kind)
     {
-        return kind == BinaryOperatorKind.LessThan || kind == BinaryOperatorKind.GreaterThan
-            || kind == BinaryOperatorKind.LessThanOrEqual || kind == BinaryOperatorKind.GreaterThanOrEqual;
+        return kind is BinaryOperatorKind.LessThan or BinaryOperatorKind.GreaterThan
+            or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThanOrEqual;
     }
 
     public static bool IsLogical(BinaryOperatorKind kind)
     {
-        return kind == BinaryOperatorKind.LogicalAnd || kind == BinaryOperatorKind.LogicalOr;
+        return kind is BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr;
     }
 
     public static OperatorKind? Declared(BinaryOperatorKind kind)

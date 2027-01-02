@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Storm.Runtime;
@@ -8,7 +9,7 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// An expression within a resolved body. Its <see cref="Node"/> is kept as a convenience, never on a
 /// contract; concrete kinds are matched by type.
 /// </summary>
-internal abstract class Expression(SyntaxNode node)
+internal abstract class Expression(SyntaxNode node) : IFailureValue
 {
     public virtual SequenceOperation? Sequence => null;
 

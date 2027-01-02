@@ -28,7 +28,8 @@ members are C# types of the lexer and the diagnostics. It stays as the parser's 
 
 `Report` calls the host in this order. A call that does not apply is skipped.
 
-1. `ReportEntry(entry)` for each entry of the generated parser, in the order it was added.
+1. `ReportEntry(entry)` for each entry of the generated parser, in the order it was added. The current grammar has no
+   rule that adds one, so no test reaches this call.
 2. `ScanTokens(stream, root)`, with or without a root.
 3. With a root, when its end is before the last content token: `RecoverIncomplete(farthest)`, and
    `ReportIncomplete(token, described)` when that answers false. The end-of-file token is not content. The farthest
@@ -46,7 +47,20 @@ members are C# types of the lexer and the diagnostics. It stays as the parser's 
 
 ## Cost
 
-To be measured with the implementation.
+Apple arm64, .NET 10, a Release harness over Debug compiler assemblies, best or mean after warm-up. The token counts
+are a generated file of 100 `using` directives and classes, 3,201 tokens with its whitespace.
+
+| Operation | Before | Seed twin | Mist slice |
+|---|---|---|---|
+| `Prepare`, no keyword in a name | 19.3 us, 0 B | 17.3 us, 0 B | 20.7 us, 0 B |
+| `Prepare`, a keyword in every name | 36.0 us, 128,150 B | 33.7 us, 128,110 B | 35.8 us, 128,159 B |
+| `MistParser.Parse` over the 40 files of `Source/Standard` | 83.3 ms, 108,639 KB | 78.1 ms, 108,643 KB | 141.1 ms, 118,824 KB |
+
+The last column of the last row also runs the parser Storm renders in Mist, so it does not measure this slice alone.
+
+The Mist `Prepare` differs in form in two places. It reads the keyword kinds into one static set, because a cast from
+`int` to an enum in Mist compares every member in turn and boxes each, and it compares channels as integers, because
+`==` on an enum boxes too.
 
 ## The bridge
 
@@ -55,3 +69,17 @@ To be measured with the implementation.
 | `Source/Mist/Parsing/QualifiedNameTokens.ProgramModelSeed.cs`, `Source/Mist/Parsing/CompilationUnitParse.ProgramModelSeed.cs` | Seed twins for the default build | The default build starts from a Mist compiler |
 | `Source/Mist/Parsing/MistParser.CompilationUnitHost.cs` | Gives the slice the C# diagnostic bag, recovery and validation | Those are Mist's |
 | `MistParser.Parse` | Keeps `IParser`, sets the stage and turns a `NotImplementedException` from `Read` into the stub finding. Mist has no exception handling, and `Report` still runs after the failure, as before | The lexer and diagnostic contracts are Mist's and the stub finding is retired or stays at a host boundary |
+
+The emitter spelled no non-generic nested .NET type, so Mist could not name `MistParser.WithPositions`. It does now
+(`SuppliedTypes.Nested`).
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| Which tokens become names, and what they keep | `QualifiedNameTokensTests`, Tier 1 |
+| The order, the anchor, the recovery entry and a parse that did not return | `CompilationUnitParseTests`, Tier 2 |
+| The selected assembly holds the slice, and `Mist.Core` holds no twin beside it | `CompilationUnitParseTests.TheParserRunsOnTheSelectedTarget` |
+| A nested .NET type is spelled through its owner | `SuppliedTypeStorageTests`, Tier 1 |
+| Origins, locations and completeness are unchanged | The existing parser tests, on both builds |
+| Everything else is unchanged | The full suite on both builds |

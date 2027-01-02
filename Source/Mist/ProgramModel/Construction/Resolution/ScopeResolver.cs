@@ -315,7 +315,7 @@ internal sealed partial class ScopeResolver
         if(AssociatedReceiver(name, scope) is { } receiver)
         {
             var slotName = name.IDENTIFIERs[0].Lexeme;
-            var slot = ResolveAssociatedType(receiver, slotName, arity, typeArguments, scope, node, out var foundName);
+            var (slot, foundName) = ResolveAssociatedType(receiver, slotName, arity, typeArguments, scope, node);
             if(slot is not null)
             {
                 return slot;

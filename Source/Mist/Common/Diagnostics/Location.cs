@@ -16,22 +16,24 @@ public abstract record Location
 
     public bool Contains(Location inner)
     {
-        if(Extent(this) is not { } outer || Extent(inner) is not { } within)
-        {
-            return Equals(inner);
-        }
-
-        return outer.File.Equals(within.File) && outer.Start <= within.Start && within.End <= outer.End;
+        return LocationRules.Contains(Reading(), inner.Reading()) ?? Equals(inner);
     }
 
-    private static (SourceIdentity File, long Start, long End)? Extent(Location location)
+    internal LocationReading Reading()
     {
-        return location switch
+        return this switch
         {
-            SourceRange range => (range.File, range.Offset, (long)range.Offset + range.Length),
-            SourcePoint point => (point.File, point.Offset, point.Offset),
-            _ => null,
+            SourceRange range => Reading(LocationShape.Range, range),
+            SourcePoint point => new LocationReading(LocationShape.Point, point.File, point.Offset, 0),
+            ProjectLocation { KeySpan: { } key } => Reading(LocationShape.ManifestKey, key),
+            GeneratedLocation { Mapped: { } mapped } => Reading(LocationShape.MappedOutput, mapped),
+            _ => new LocationReading(LocationShape.Unplaced, null, 0, 0),
         };
+    }
+
+    private static LocationReading Reading(LocationShape shape, SourceRange range)
+    {
+        return new LocationReading(shape, range.File, range.Offset, range.Length);
     }
 }
 

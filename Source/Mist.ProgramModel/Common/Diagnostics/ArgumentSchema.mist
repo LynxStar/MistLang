@@ -1,0 +1,180 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+
+namespace Mist.Common.Diagnostics;
+
+public enum PayloadForm
+{
+    Single,
+    Optional,
+    Sequence
+}
+
+public abstract ISlotValueReading
+{
+    int Kind { get; }
+    PayloadForm Form { get; }
+    int? ElementKind { get; }
+    int? ItemCount { get; }
+    ISlotValueReading? Item(int index);
+}
+
+public abstract ISchemaArguments : ITemplateArguments
+{
+    string Template { get; }
+    int SlotKind(int slot);
+    int? SlotElementKind(int slot);
+    ISlotValueReading? Argument(int argument);
+    string KindName(int kind);
+}
+
+public static class ArgumentSchema
+{
+    public static string? Breach(ISchemaArguments arguments)
+    {
+        var parse = TemplateParser.Parse(arguments.Template);
+        if (parse.Segments is ImmutableArray<TemplateSegment> segments)
+        {
+            var placeholders = TemplateSlots.Placeholders(segments);
+            if (placeholders.Count == 0)
+            {
+                return void;
+            }
+
+            if (TemplateSlots.ArePositional(segments))
+            {
+                return ArgumentSchema.PositionalBreach(placeholders, arguments);
+            }
+
+            return ArgumentSchema.NamedBreach(arguments);
+        }
+
+        return $"the template does not parse: {parse.Error ?? ""}";
+    }
+
+    private static string? PositionalBreach(IReadOnlyList<string> placeholders, ISchemaArguments arguments)
+    {
+        var highest = 0;
+        foreach (var name in placeholders)
+        {
+            if (TemplateName.IndexOf(name) is int index && index > highest)
+            {
+                highest = index;
+            }
+        }
+
+        if (highest >= arguments.ArgumentCount)
+        {
+            return "placeholder {" + $"{highest}" + "} has no argument " + $"({arguments.ArgumentCount} supplied)";
+        }
+
+        for (var i = 0; i < arguments.ArgumentCount; i = i + 1)
+        {
+            if (ArgumentSchema.Malformed($"argument {i}", arguments.Argument(i), arguments) is string reason)
+            {
+                return reason;
+            }
+        }
+
+        return void;
+    }
+
+    private static string? NamedBreach(ISchemaArguments arguments)
+    {
+        if (arguments.ArgumentCount != arguments.SlotCount)
+        {
+            return $"{arguments.SlotCount} slots declared but {arguments.ArgumentCount} arguments supplied";
+        }
+
+        for (var i = 0; i < arguments.SlotCount; i = i + 1)
+        {
+            if (ArgumentSchema.SlotBreach(i, arguments) is string reason)
+            {
+                return reason;
+            }
+        }
+
+        return void;
+    }
+
+    private static string? SlotBreach(int slot, ISchemaArguments arguments)
+    {
+        var subject = $"slot '{arguments.SlotName(slot)}'";
+        if (arguments.Argument(slot) is ISlotValueReading value)
+        {
+            var declared = arguments.SlotKind(slot);
+            if (value.Kind != declared)
+            {
+                return $"{subject} is {arguments.KindName(declared)} but the argument is {arguments.KindName(value.Kind)}";
+            }
+
+            if (arguments.SlotElementKind(slot) is int expected)
+            {
+                if (value.ElementKind is int element)
+                {
+                    if (element != expected)
+                    {
+                        return $"{subject} carries {arguments.KindName(expected)} but the argument carries {arguments.KindName(element)}";
+                    }
+                }
+                else
+                {
+                    return $"{subject} carries {arguments.KindName(expected)} but the argument carries ";
+                }
+            }
+
+            return ArgumentSchema.Malformed(subject, value, arguments);
+        }
+
+        return $"{subject} is null";
+    }
+
+    private static string? Malformed(string subject, ISlotValueReading? argument, ISchemaArguments names)
+    {
+        if (argument is ISlotValueReading value)
+        {
+            if (value.ElementKind is int expected)
+            {
+                if (value.ItemCount is int count)
+                {
+                    for (var i = 0; i < count; i = i + 1)
+                    {
+                        if (ArgumentSchema.Payload(subject, expected, value, i, names) is string reason)
+                        {
+                            return reason;
+                        }
+                    }
+
+                    return void;
+                }
+
+                return $"{subject} has no item list";
+            }
+
+            return void;
+        }
+
+        return $"{subject} is null";
+    }
+
+    private static string? Payload(string subject, int expected, ISlotValueReading composite, int index, ISchemaArguments names)
+    {
+        var position = $"item {index}";
+        if ((byte)composite.Form == (byte)PayloadForm.Optional)
+        {
+            position = "its value";
+        }
+
+        if (composite.Item(index) is ISlotValueReading item)
+        {
+            if (item.Kind != expected)
+            {
+                return $"{subject} carries {names.KindName(expected)} but {position} is {names.KindName(item.Kind)}";
+            }
+
+            return ArgumentSchema.Malformed($"{subject} {position}", item, names);
+        }
+
+        return $"{subject} has a null {position}";
+    }
+}

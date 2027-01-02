@@ -7,146 +7,82 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-internal enum ResultCase
-{
-    Success,
-    Failure,
-}
-
 internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMistType Error)
 {
+    private static readonly ITypeReading Reading = TypeReading.Instance;
+
+    private ResultShape Shape => new(Type, Success, Error);
+
     public static ResultTypes? Of(IMistType? type)
     {
-        return type is ConstructedType { TypeArguments: [var success, var error] } result && IsResult(result.Definition)
-            ? new ResultTypes(result, success, error)
-            : null;
+        return ResultRecognition.ShapeOf(type, Reading) is { } shape ? new ResultTypes((ConstructedType)shape.Type, shape.Success, shape.Error) : null;
     }
 
     public static bool IsResult(IMistType definition)
     {
-        return Declared(definition).FullyQualifiedName == "Standard.Result<,>";
+        return ResultRecognition.IsResult(definition, Reading);
     }
 
     public static bool IsProjection(IMistType definition)
     {
-        return Case(definition) is not null;
-    }
-
-    private static ResultCase? Case(IMistType definition)
-    {
-        return Declared(definition).FullyQualifiedName switch
-        {
-            "Standard.ResultSuccess<>" => ResultCase.Success,
-            "Standard.ResultFailure<>" => ResultCase.Failure,
-            _ => null,
-        };
-    }
-
-    private static IMistType Declared(IMistType definition)
-    {
-        return definition is ClassType { ProjectionSource: { } source } ? source : definition;
+        return ResultRecognition.CaseOf(definition, Reading) is not null;
     }
 
     public static bool IsTag(LookupResult? member)
     {
-        return IsProperty(member, "IsSuccess");
+        return ResultRecognition.IsTag(member, Declaring(member), Reading);
     }
 
     public static bool IsPayload(LookupResult? member)
     {
-        return IsProperty(member, "Value");
+        return ResultRecognition.IsPayload(member, Declaring(member), Reading);
     }
 
-    private static bool IsProperty(LookupResult? member, string name)
+    private static MemberType? Declaring(LookupResult? member)
     {
-        return member is PropertyResult { Property: { DeclaringType: { } declaring } property } && property.Name == name && IsResult(declaring);
+        return (member as PropertyResult)?.Property.DeclaringType;
     }
 
     public static (ResultCase Case, IMistType Payload)? Projection(IMistType type)
     {
-        return type is ConstructedType { TypeArguments: [var payload] } projection && Case(projection.Definition) is { } selected
-            ? (selected, payload) : null;
+        return ResultRecognition.ProjectionOf(type, Reading) is { } projection ? (projection.Case, projection.Payload) : null;
     }
 
     public static Expression Formed(InvocationExpression call, TypeInterner interner)
     {
-        return ResultTransfers.Projected(call) is { } payload && OwnedDeclarations.IsOwned(call.Type)
-            && call.Type is ConstructedType { Definition: ClassType { ConstructorsList: [var constructor] } } projection
-            ? new NewExpression(call.Node, projection, [payload], constructor, [],
-                [TypeSubstitution.ForReceiver(projection).Apply(constructor.ParametersList[0].Type, interner)])
-            : call;
+        return (Expression)ResultConstruction.Formed(call, new ResultConstructionSteps(null, interner, null));
     }
 
     public ResultCase? Select(IMistType from, TypeInterner? interner, Int128? constant = null)
     {
-        if(Projection(from) is { } projection)
-        {
-            return Fits(projection.Payload, projection.Case == ResultCase.Success ? Success : Error, interner) ? projection.Case : null;
-        }
-
-        if(Of(from) is not null)
-        {
-            return null;
-        }
-
-        return SelectCases(Fits(from, Success, interner, constant), Fits(from, Error, interner, constant));
+        return ResultSelection.Select(Shape, from, new ResultConversions(interner, constant), Reading);
     }
 
     public ResultCase? Select(TupleLiteralExpression tuple, TypeInterner interner, TupleArgumentConversion.Trials trials = default)
     {
-        return SelectCases(FitsPayload(tuple, Success, interner, trials), FitsPayload(tuple, Error, interner, trials));
-    }
-
-    private static ResultCase? SelectCases(bool success, bool failure)
-    {
-        return success == failure ? null : success ? ResultCase.Success : ResultCase.Failure;
-    }
-
-    private static bool FitsPayload(TupleLiteralExpression tuple, IMistType target, TypeInterner interner, TupleArgumentConversion.Trials trials)
-    {
-        return Fits(tuple.Type, target, interner)
-            || (Of(target) is null && TupleArgumentConversion.Accepts(tuple, target, interner, trials));
+        return ResultSelection.SelectTuple(Shape, tuple.Type, new ResultConversions(interner, null, tuple, trials), Reading);
     }
 
     public static bool Fits(IMistType from, IMistType to, TypeInterner? interner, Int128? constant = null)
     {
-        if(Of(to) is not null && !ConversionRelation.IsIdentity(from, to))
-        {
-            return false;
-        }
-
-        return ConversionClassifier.Classify(from, to, interner) is ConversionKind.Identity or ConversionKind.Implicit
-            || (constant is { } value && ConstantConversion.Fits(value, from, to));
+        return ResultSelection.Fits(from, to, readsConstant: true, new ResultConversions(interner, constant), Reading);
     }
 
     public Expression? Construct(Expression value, TypeInterner interner, (Scope Scope, BuilderContext Context)? site)
     {
         var selected = value is TupleLiteralExpression tuple ? Select(tuple, interner)
             : Select(value.Type, interner, ConstantConversion.IntegerConstant(value));
-        if(selected is null)
-        {
-            return null;
-        }
-
-        return Construct(value, selected.Value, interner, site);
+        return selected is { } chosen ? Construct(value, chosen, interner, site) : null;
     }
 
     public IMistType PayloadType(ResultCase selected)
     {
-        return selected == ResultCase.Success ? Success : Error;
+        return Shape.PayloadType(selected);
     }
 
     public Expression Construct(Expression value, ResultCase selected, TypeInterner interner, (Scope Scope, BuilderContext Context)? site)
     {
-        var payload = ResultTransfers.Projected(value) ?? value;
-        if(ReferenceEquals(payload, value) && Projection(value.Type) is { } projection && value.Type is ConstructedType { Definition: ConcreteType definition })
-        {
-            payload = new MemberAccessExpression(value.Node, value, "Payload", projection.Payload,
-                member: new FieldResult(definition.FieldsList.Single(field => field.Name == "Payload"), definition, []))
-            { MovesReceiver = OwnedDeclarations.IsOwned(value.Type) };
-        }
-
-        return new ResultConstructionExpression(value.Node, ImplicitConversions.At(payload, PayloadType(selected), interner, site), Type, selected);
+        return (Expression)ResultConstruction.Construct(value, Shape, selected, new ResultConstructionSteps(Type, interner, site), Reading);
     }
 
     public Property ValueProperty => ((ConcreteType)Type.Definition).PropertiesList.Single(property => property.Name == "Value");

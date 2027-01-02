@@ -1,3 +1,5 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -16,6 +18,24 @@ public sealed class FlagsLiteralOverloadTests
     public FlagsLiteralOverloadTests()
     {
         _ = f.Fragments.Local("api", api);
+    }
+
+    [Fact]
+    public void AnEnclosingTrialReceivesTheRequestWithoutCommittingTheRetry()
+    {
+        var one = Declare(f.Access);
+        _ = Declare(f.Text);
+        var flags = f.Fragments.Binding.Flags;
+
+        var (trial, wanted) = flags.Withhold(() => f.Fragments.Binding.Attempt(f.Fragments.Builder,
+            (child, builder) => ExpressionBinder.BindExpression(
+                ParsedSyntax.Expression("api.Pick([read])"), child, builder)));
+
+        Assert.True(trial.Failed);
+        Assert.True(wanted);
+        Assert.False(flags.WasWanted);
+        Assert.Same(one, Pick("[read]").Method);
+        Assert.Empty(f.Errors);
     }
 
     [Fact]

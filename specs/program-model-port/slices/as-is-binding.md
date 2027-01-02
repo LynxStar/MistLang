@@ -73,10 +73,13 @@ the constituent and the diagnostics of each input were the same on all four buil
 
 `AsIsBindingTests` carries a tier on each test. At Tier 1 it checks the selected
 assembly, the order of every step and every relation, and the closings that differ in
-enclosing type, definition, argument count or literal. At Tier 2 it checks the
-restored target, the exact refusal and the refinement of an extraction through the
-real binder. `AsConversionClassificationTests` and `ClosingAsDecisionTests` check the
-real relations, the constituent that holds the target, overlapping and disjoint
-intervals and the abstract exception. `NewtypeConversionBindingTests`,
-`SlotReadBindingTests` and `PatternFailureRecoveryTests` cover clones, captures and
-failed patterns. All of them run unchanged on both builds.
+enclosing type, definition, argument count or literal, or whose dependent slot is a
+pack. At Tier 2 it checks the restored target, the exact refusal and the refinement of
+an extraction through the real binder. A bare `new()` operand under a pushed class
+proves there that the operand never sees the enclosing target.
+`AsConversionClassificationTests` checks the real relations. Its union of `long` and an
+abstract that `int` declares matches `long` first, so it reaches the constituent that
+holds the target. `ClosingAsDecisionTests` checks overlapping and disjoint intervals
+and the abstract exception. `NewtypeConversionBindingTests`, `SlotReadBindingTests` and
+`PatternFailureRecoveryTests` cover clones, captures and failed patterns. All of them
+run on both builds.

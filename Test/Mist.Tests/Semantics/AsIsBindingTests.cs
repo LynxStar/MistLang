@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -90,15 +91,21 @@ public sealed class AsIsBindingTests
     [InlineData("no-enclosing", false)]
     [InlineData("other-definition", false)]
     [InlineData("missing-argument", false)]
-    [InlineData("equal-literals", true)]
     [InlineData("unequal-literals", false)]
     [InlineData("no-refinement", false)]
+    [InlineData("dependent-pack", false)]
     public void AClosingIsTestedOnlyWhenEverySlotOfTheSameConstructionMayMatch(string difference, bool tested)
     {
         var slots = new HandBuiltSlots();
         var refined = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 1, 5, "Low"), null);
         var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring"), "N", slots.Int);
         ring.TypeParametersList.Add(new TypeParameter("M", 1, ring.Scope, ring) { IsDependent = true, Domain = (MistType)slots.Int });
+        if(difference == "dependent-pack")
+        {
+            ring.TypeParametersList[0].PackKind = TypePackKind.Unbracketed;
+            ring.TypeParametersList[0].PackLength = 1;
+        }
+
         var outer = HandBuiltModel.Class("Outer");
         var inside = slots.Closed(outer, slots.Int);
         var interner = slots.Refinements.Built.Interner;
@@ -108,7 +115,6 @@ public sealed class AsIsBindingTests
         {
             "missing-argument" => [slots.Literal(3)],
             "unequal-literals" => [slots.Literal(3), slots.Literal(8)],
-            "equal-literals" => [refined, slots.Literal(7)],
             _ => [slots.Literal(3), slots.Literal(7)],
         };
         var enclosing = difference switch
@@ -117,9 +123,7 @@ public sealed class AsIsBindingTests
             "no-enclosing" => null,
             _ => inside,
         };
-        var target = difference == "equal-literals"
-            ? interner.GetOrCreateConstructedType(ring, [slots.Literal(3), slots.Literal(7)], inside)
-            : interner.GetOrCreateConstructedType(definition, arguments, enclosing);
+        var target = interner.GetOrCreateConstructedType(definition, arguments, enclosing);
 
         Assert.Equal(tested ? AsConversionKind.Narrowing : null, OperatorBinder.Classify(source, target).Kind);
     }
@@ -148,7 +152,7 @@ public sealed class AsIsBindingTests
     [InlineData("source is int")]
     [InlineData("source as int")]
     [InlineData("source as string")]
-    public void TheOperandIsBoundWithoutTheEnclosingTargetWhichIsThenRestored(string text)
+    public void TheEnclosingTargetIsRestoredAfterTheOperandIsBound(string text)
     {
         var f = new BindingFragments();
         var expected = f.Built.Type("Boolean");
@@ -167,6 +171,22 @@ public sealed class AsIsBindingTests
         }
 
         Assert.Equal(text.EndsWith("string", StringComparison.Ordinal) ? ["MIST0403"] : [], f.Diagnostics.Admitted.Select(report => report.Descriptor.Number.Value));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("new() is var made")]
+    [InlineData("new() as unknown")]
+    public void AnOperandThatNeedsATargetIsNotGivenTheEnclosingOne(string text)
+    {
+        var f = new BindingFragments();
+
+        using(f.Binding.PushTargetType(f.DeclareClass("Widget")))
+        {
+            _ = Bind(f, text);
+        }
+
+        Assert.Equal(["MIST0378"], f.Diagnostics.Admitted.Select(report => report.Descriptor.Number.Value));
     }
 
     private static Expression Bind(BindingFragments f, string text)

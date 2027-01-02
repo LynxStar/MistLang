@@ -75,6 +75,8 @@ public sealed class StorageArgumentsTests
         "Other Last Plain Last Plain", "Last|Plain|Borrowed(Other)|Frozen(Last)|Plain")]
     [InlineData("Plain | owned Owner", nameof(StoragePosition.ProjectedArgument), "Owner complete:Owner Plain", "Plain|Owner")]
     [InlineData("owned Owner | Plain | owned Open", nameof(StoragePosition.ProjectedArgument), "Owner complete:Owner Plain Open", "Owner|Plain|Open")]
+    [InlineData("owned Owner | Plain | owned Other", nameof(StoragePosition.ProjectedArgument),
+        "Owner complete:Owner Plain Other complete:Other refuse-owned", "Owner|Plain|error")]
     [InlineData("Plain | owned Other | owned Owner", nameof(StoragePosition.ArrayElement), "Other refuse-owned Plain Owner", "Plain|error|Owner")]
     public void AlternativesUniteInWrittenOrderAfterTheFirstQualifiedOneResolves(string written, string position, string log, string expected)
     {

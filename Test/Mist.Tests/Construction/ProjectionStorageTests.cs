@@ -41,6 +41,17 @@ public sealed class ProjectionStorageTests
     }
 
     [Fact]
+    public void ACycleThroughABaseIsCompletedOnce()
+    {
+        var root = Declare("struct", "Root");
+        root.BaseType = Declare("struct", "Parent", root);
+
+        ProjectionStorage.Prepare(root, storage);
+
+        Assert.Equal(["Root", "Parent"], storage.Completed);
+    }
+
+    [Fact]
     public void AConstructionIsCompletedThroughItsDefinitionAndOtherTypesAreNot()
     {
         var field = new ConstructedType(Declare("struct", "Box<>"), [HandBuiltModel.Class("Argument")]);

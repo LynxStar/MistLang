@@ -47,3 +47,29 @@ The adapter states facts and interns. It decides nothing about placement.
 |---|---|---|
 | `Construction/Resolution/PackPlacement.ProgramModelSeed.cs` | Twin for the default build. The selected build excludes it | The default build starts from a Mist compiler |
 | `Construction/Resolution/PackBinding.cs` | States slot kinds and lifted values, and calls `LiftPack` | Type parameters, lifted types and the interner are Mist's |
+
+## Cost
+
+macOS arm64, .NET 10, Release harness over the Debug compiler assemblies, 200,000 warm-up calls. Each row is the best of
+five rounds of 500,000 calls, with the allocation of the calling thread. Binding uses one fixed slot on each side of the pack and includes
+`LiftPack` on a value already interned. The seed twin is within 6 ns of the Mist slice and allocates the same.
+
+| Operation | LINQ, before | This contract, in Mist |
+|---|---:|---:|
+| Search three slots without a pack | 8.6 ns, 0 B | 18.2 ns, 0 B |
+| Bind four flat arguments | 198.6 ns, 560 B | 160.0 ns, 256 B |
+| Adopt a bracketed pack | 138.3 ns, 392 B | 118.7 ns, 200 B |
+| Splice a bound pack of two | 194.5 ns, 440 B | 170.4 ns, 312 B |
+| Refuse a short list | 4.4 ns, 0 B | 12.3 ns, 32 B |
+
+The search pays one interface call for each slot. A refusal pays for the adapter object.
+
+## Proof
+
+| Claim | Where |
+|---|---|
+| Every pack position, empty, bracketed, spliced, nested and symbolic packs, and short lists, by reference | `PackPlacementTests`, Tier 1 |
+| The fixed slot a written position reads, and the spread positions | `PackPlacementTests` and `SpreadTypeArgumentTests`, Tier 1 |
+| An alias binds its pack before it expands | `AliasTransparencyTests`, Tier 1 |
+| Type identity, anchors, MIST0411 and MIST0421 through the resolver | `PackBindingTests`, `BracketedPackSlotIdentityTests` and `ScopeResolverSpreadArgumentTests`, Tier 2 |
+| The selected assembly holds the rule | `PackPlacementTests` compares it with the one the build selected |

@@ -1,14 +1,13 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
-using System.Text;
 
 namespace Mist.Common.Diagnostics;
 
 /// Uses invariant culture and slot-free fallback text so rendering failures still yield a stable message.
 public static class DiagnosticRenderer
 {
-    private static readonly ConcurrentDictionary<MistDiagnostic, ImmutableArray<TemplateSyntax.Segment>?> Parsed =
+    private static readonly ConcurrentDictionary<MistDiagnostic, TemplateParse> Parsed =
         new(ReferenceEqualityComparer.Instance);
 
     public static string Render(Diagnostic diagnostic)
@@ -27,14 +26,10 @@ public static class DiagnosticRenderer
     {
         try
         {
-            var segments = Parsed.GetOrAdd(descriptor, Parse);
-            if(segments is null)
-            {
-                return Fallback(descriptor);
-            }
-
-            var text = new StringBuilder();
-            return Append(text, segments.Value, descriptor, arguments) ? text.ToString() : Fallback(descriptor);
+            return Parsed.GetOrAdd(descriptor, Parse).Segments is { } segments
+                && TemplateExpansion.Expand(segments, new DescriptorArguments(descriptor, arguments)) is { } text
+                ? text
+                : Fallback(descriptor);
         }
         catch(Exception exception) when(exception is not OutOfMemoryException)
         {
@@ -65,73 +60,8 @@ public static class DiagnosticRenderer
         };
     }
 
-    private static ImmutableArray<TemplateSyntax.Segment>? Parse(MistDiagnostic descriptor)
+    private static TemplateParse Parse(MistDiagnostic descriptor)
     {
-        return TemplateSyntax.TryParse(descriptor.Template, out var segments, out _) ? segments : null;
-    }
-
-    private static bool Append(
-        StringBuilder text,
-        ImmutableArray<TemplateSyntax.Segment> segments,
-        MistDiagnostic descriptor,
-        ImmutableArray<SlotValue> arguments)
-    {
-        foreach(var segment in segments)
-        {
-            switch(segment)
-            {
-                case TemplateSyntax.Literal literal:
-                    _ = text.Append(literal.Text);
-                    break;
-
-                case TemplateSyntax.Placeholder placeholder:
-                    if(Argument(placeholder.Name, descriptor, arguments) is not { } value)
-                    {
-                        return false;
-                    }
-
-                    _ = text.Append(Render(value));
-                    break;
-
-                case TemplateSyntax.Conditional conditional:
-                    if(Argument(conditional.Name, descriptor, arguments) is not { } carrier)
-                    {
-                        return false;
-                    }
-
-                    if(carrier is OptionalValue { Value: null })
-                    {
-                        break;
-                    }
-
-                    if(!Append(text, conditional.Body, descriptor, arguments))
-                    {
-                        return false;
-                    }
-
-                    break;
-            }
-        }
-
-        return true;
-    }
-
-    private static SlotValue? Argument(string name, MistDiagnostic descriptor, ImmutableArray<SlotValue> arguments)
-    {
-        if(name.All(char.IsAsciiDigit))
-        {
-            var index = int.Parse(name, CultureInfo.InvariantCulture);
-            return index < arguments.Length ? arguments[index] : null;
-        }
-
-        for(var i = 0; i < descriptor.Slots.Length; i++)
-        {
-            if(descriptor.Slots[i].Name == name)
-            {
-                return i < arguments.Length ? arguments[i] : null;
-            }
-        }
-
-        return null;
+        return TemplateParser.Parse(descriptor.Template);
     }
 }

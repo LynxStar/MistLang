@@ -26,7 +26,8 @@ internal static class StatementBinder
 
         return statement switch
         {
-            VariableDeclarationStatementStatementNode declaration => BindVariableDeclaration(declaration, ctx, context),
+            VariableDeclarationStatementStatementNode or UninitializedVariableStatementStatementNode =>
+                BindVariableDeclaration(statement, ctx, context),
             ReturnStatementStatementNode returnStatement => BindReturn(returnStatement.ReturnStatement, ctx, context),
             IfStatementStatementNode ifStatement => BindIf(ifStatement.IfStatement, ctx, context),
             WhileStatementStatementNode whileStatement => BindWhile(whileStatement.WhileStatement, ctx, context),
@@ -36,8 +37,6 @@ internal static class StatementBinder
             RefRebindStatementStatementNode rebind => RefRebindBinder.Bind(rebind.RefRebind, ctx, context),
             ExpressionStatementStatementNode exprStatement => BindExpressionStatement(exprStatement, ctx, context),
             BlockStatementStatementNode nestedBlock => BindNestedBlock(nestedBlock.BlockStatement, ctx, context),
-            UninitializedVariableStatementStatementNode uninitialized => BindUninitialized(
-                uninitialized.UninitializedVariable, ctx, context),
             WithVarBlockStatementStatementNode withVarBlock => BindWithBinding(
                 withVarBlock.WithVarBlockStatement,
                 withVarBlock.WithVarBlockStatement.Name,
@@ -81,7 +80,7 @@ internal static class StatementBinder
             TypeIsFailed = resolution.IsFailed,
             IsFailed = isRef,
             IsRef = isRef,
-            IsReadonly = IsReadonlyBinding(hasReadonlyModifier: false, node.OwnershipSpecifier),
+            IsReadonly = DeclarationBinding.IsReadonlyBinding(hasReadonlyModifier: false, node.OwnershipSpecifier),
             Ownership = ownership,
             WrittenOwnership = ownership,
             DeclarationNode = node,
@@ -93,10 +92,7 @@ internal static class StatementBinder
 
     internal static bool ScopesTheTail(StatementNode node)
     {
-        return node is WithVarDeclarationStatementStatementNode
-            or WithTypedDeclarationStatementStatementNode
-            or WithDiscardDeclarationStatementStatementNode
-            or WithPushStatementStatementNode;
+        return DeclarationBinding.TailForm(node) != WithTailForm.None;
     }
 
     /// <summary>
@@ -111,9 +107,9 @@ internal static class StatementBinder
         BindingContext ctx,
         BuilderContext context)
     {
-        return node switch
+        return (DeclarationBinding.TailForm(node), node) switch
         {
-            WithVarDeclarationStatementStatementNode declaration => BindWithBinding(
+            (WithTailForm.Inferred, WithVarDeclarationStatementStatementNode declaration) => BindWithBinding(
                 declaration.WithVarDeclaration,
                 declaration.WithVarDeclaration.Name,
                 declaration.WithVarDeclaration.Initializer,
@@ -121,7 +117,7 @@ internal static class StatementBinder
                 rest,
                 ctx,
                 context),
-            WithTypedDeclarationStatementStatementNode typed => BindWithBinding(
+            (WithTailForm.Typed, WithTypedDeclarationStatementStatementNode typed) => BindWithBinding(
                 typed.WithTypedDeclaration,
                 typed.WithTypedDeclaration.Name,
                 typed.WithTypedDeclaration.Initializer,
@@ -131,7 +127,7 @@ internal static class StatementBinder
                 context,
                 WrittenKey(typed.WithTypedDeclaration.Type, ctx, context)),
 
-            WithDiscardDeclarationStatementStatementNode discard => BindWithBinding(
+            (WithTailForm.Discard, WithDiscardDeclarationStatementStatementNode discard) => BindWithBinding(
                 discard.WithDiscardDeclaration,
                 name: null,
                 discard.WithDiscardDeclaration.Initializer,
@@ -141,7 +137,7 @@ internal static class StatementBinder
                 context,
                 WrittenKey(discard.WithDiscardDeclaration.Type, ctx, context)),
 
-            WithPushStatementStatementNode push => BindWithBinding(
+            (WithTailForm.Push, WithPushStatementStatementNode push) => BindWithBinding(
                 push.WithPushStatement,
                 name: null,
                 push.WithPushStatement.Value,
@@ -258,21 +254,21 @@ internal static class StatementBinder
         return new ExpressionStatement(expression) { IsExplicitDiscard = statement.ExpressionStatement.Discard is not null };
     }
 
-    private static bool IsReadonlyBinding(bool hasReadonlyModifier, OwnershipSpecifierNode? specifier)
+    private static Statement BindVariableDeclaration(StatementNode statement, BindingContext ctx, BuilderContext context)
     {
-        return hasReadonlyModifier || specifier is ReadonlyRefSpecifierOwnershipSpecifierNode;
-    }
-
-    private static Statement BindVariableDeclaration(VariableDeclarationStatementStatementNode statement, BindingContext ctx, BuilderContext context)
-    {
-        return statement.VariableDeclaration switch
+        return (DeclarationBinding.LocalForm(statement), statement) switch
         {
-            TypedVariableDeclarationVariableDeclarationStatementNode typed => BindTypedDeclaration(typed, ctx, context),
-            InferredVariableDeclarationVariableDeclarationStatementNode inferred => BindLocalDeclaration(
-                                inferred, inferred.Name, inferred.Initializer, null,
-                                inferred.OwnershipSpecifier, inferred.ReadonlyModifier is not null, ctx, context),
-            VarTupleDeconstructionVariableDeclarationStatementNode inferredTuple => BindInferredDeconstruction(inferredTuple, ctx, context),
-            TypedTupleDeconstructionVariableDeclarationStatementNode typedTuple => BindTypedDeconstruction(typedTuple, ctx, context),
+            (LocalDeclarationForm.Typed, VariableDeclarationStatementStatementNode { VariableDeclaration: TypedVariableDeclarationVariableDeclarationStatementNode typed }) =>
+                BindTypedDeclaration(typed, ctx, context),
+            (LocalDeclarationForm.Inferred, VariableDeclarationStatementStatementNode { VariableDeclaration: InferredVariableDeclarationVariableDeclarationStatementNode inferred }) =>
+                BindLocalDeclaration(inferred, inferred.Name, inferred.Initializer, null,
+                    inferred.OwnershipSpecifier, inferred.ReadonlyModifier is not null, ctx, context),
+            (LocalDeclarationForm.InferredTuple, VariableDeclarationStatementStatementNode { VariableDeclaration: VarTupleDeconstructionVariableDeclarationStatementNode inferredTuple }) =>
+                BindInferredDeconstruction(inferredTuple, ctx, context),
+            (LocalDeclarationForm.TypedTuple, VariableDeclarationStatementStatementNode { VariableDeclaration: TypedTupleDeconstructionVariableDeclarationStatementNode typedTuple }) =>
+                BindTypedDeconstruction(typedTuple, ctx, context),
+            (LocalDeclarationForm.Uninitialized, UninitializedVariableStatementStatementNode uninitialized) =>
+                BindUninitialized(uninitialized.UninitializedVariable, ctx, context),
             _ => new UnsupportedStatement(statement),
         };
     }
@@ -309,9 +305,9 @@ internal static class StatementBinder
 
         var local = new LocalVariable(name.Lexeme, declared?.Type ?? initializer!.Type)
         {
-            IsDiscard = name.Lexeme == "_",
+            IsDiscard = DeclarationBinding.IsDiscard(name.Lexeme),
             IsRef = MemberTypeBuilder.IsRefSpecifier(specifier),
-            IsReadonly = IsReadonlyBinding(hasReadonlyModifier, specifier),
+            IsReadonly = DeclarationBinding.IsReadonlyBinding(hasReadonlyModifier, specifier),
             Ownership = ownership,
             WrittenOwnership = written,
             DeclarationNode = node,
@@ -349,25 +345,25 @@ internal static class StatementBinder
         var initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);
         var names = GrammarRepetition.LeadAndRepeated(node.FirstName, node.RestNames);
 
-        var elementTypes = ElementTypesFor(initializer, names.Count, node, context);
+        var source = CheckDeconstructionSource(initializer, names.Count, node, context);
+        var isReadonly = DeclarationBinding.IsReadonlyBinding(node.ReadonlyModifier is not null, specifier: null);
         var targets = new List<LocalVariable>(names.Count);
 
         for(var i = 0; i < names.Count; i++)
         {
-            var type = elementTypes?[i] ?? ErrorType.Instance;
-            var local = new LocalVariable(names[i].Lexeme, type)
+            var plan = PlanDeconstructionTarget(initializer, source.Elements, i);
+            var local = new LocalVariable(names[i].Lexeme, plan.Type)
             {
-                IsReadonly = node.ReadonlyModifier is not null,
-                IsFailed = elementTypes is null
-                    || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
+                IsReadonly = isReadonly,
+                IsFailed = plan.IsFailed,
             };
             ctx.Scope.DeclareLocal(local, node, context.Diagnostics, names[i].Span);
             targets.Add(local);
         }
 
-        return elementTypes is null
-            ? new UnsupportedStatement(node)
-            : new TupleDeconstructionStatement(targets, initializer);
+        return DeclarationBinding.Complete(source.Status, [], initializer is TupleLiteralExpression) == DeconstructionResult.Inferred
+            ? new TupleDeconstructionStatement(targets, initializer)
+            : new UnsupportedStatement(node);
     }
 
     /// <summary>
@@ -394,66 +390,65 @@ internal static class StatementBinder
             initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);
         }
 
-        var elementTypes = ElementTypesFor(initializer, elementNodes.Count, node, context);
+        var source = CheckDeconstructionSource(initializer, elementNodes.Count, node, context);
+        var isReadonly = DeclarationBinding.IsReadonlyBinding(node.ReadonlyModifier is not null, specifier: null);
         var targets = new List<LocalVariable>(elementNodes.Count);
 
         for(var i = 0; i < elementNodes.Count; i++)
         {
-            var local = new LocalVariable(elementNodes[i].Name.Lexeme, declaredTypes[i])
+            var plan = PlanDeconstructionTarget(initializer, source.Elements, i, resolutions[i]);
+            var local = new LocalVariable(elementNodes[i].Name.Lexeme, plan.Type)
             {
                 DeclarationNode = elementNodes[i],
-                IsReadonly = node.ReadonlyModifier is not null,
-                TypeIsFailed = resolutions[i].IsFailed,
-                IsFailed = elementTypes is null
-                    || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
+                IsReadonly = isReadonly,
+                TypeIsFailed = plan.TypeIsFailed,
+                IsFailed = plan.IsFailed,
             };
             ctx.Scope.DeclareLocal(local, elementNodes[i], context.Diagnostics, elementNodes[i].Name.Span);
             targets.Add(local);
         }
 
-        if(elementTypes is null || resolutions.Any(resolution => resolution.IsFailed))
+        var result = DeclarationBinding.Complete(source.Status, resolutions, initializer is TupleLiteralExpression);
+        if(result == DeconstructionResult.Unsupported)
         {
             return new UnsupportedStatement(node);
         }
 
-        if(initializer is TupleLiteralExpression tuple)
+        if(result == DeconstructionResult.TypedLiteral)
         {
-            var converted = ImplicitConversions.AtTupleElements(tuple, targetType, interner, (ctx.Scope, context));
+            var converted = ImplicitConversions.AtTupleElements((TupleLiteralExpression)initializer, targetType, interner, (ctx.Scope, context));
             return new TupleDeconstructionStatement(targets, converted) { HasExplicitTypes = true, Captures = values.Captures };
         }
 
-        var conversions = elementTypes.Select((element, i) => ImplicitConversions.At(
+        var conversions = source.Elements!.Select((element, i) => ImplicitConversions.At(
             new ElementReadExpression(node.Initializer, element), declaredTypes[i], interner, (ctx.Scope, context)) as ImplicitConversionExpression).ToList();
 
         return new TupleDeconstructionStatement(targets, initializer, conversions) { HasExplicitTypes = true, Captures = values.Captures };
     }
 
-    /// <summary>
-    /// Null carries a reported source or shape failure; ErrorType alone does not prove one.
-    /// </summary>
-    private static IReadOnlyList<IMistType>? ElementTypesFor(
+    private static DeconstructionSource CheckDeconstructionSource(
         Expression initializer, int targetCount, StormSyntaxNode node, BuilderContext context)
     {
-        if(PriorFailure.Of(initializer))
-        {
-            return null;
-        }
-
-        if(initializer.Type is not ITupleType tuple)
+        var source = DeclarationBinding.CheckSource(initializer.Type, PriorFailure.Of(initializer), targetCount);
+        if(source.Status == DeconstructionSourceStatus.NotTuple)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionSourceNotATuple, node, null, DiagnosticSnapshot.Type(initializer.Type));
-
-            return null;
         }
-
-        if(tuple.ElementTypes.Count != targetCount)
+        else if(source.Status == DeconstructionSourceStatus.WrongArity)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionArityMismatch, node, null, DiagnosticSnapshot.Type(initializer.Type), new QuantityValue(tuple.ElementTypes.Count), new QuantityValue(targetCount));
-
-            return null;
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionArityMismatch, node, null, DiagnosticSnapshot.Type(initializer.Type),
+                new QuantityValue(source.ActualCount), new QuantityValue(targetCount));
         }
 
-        return tuple.ElementTypes;
+        return source;
+    }
+
+    private static DeconstructionTarget PlanDeconstructionTarget(
+        Expression initializer, IReadOnlyList<IMistType>? elementTypes, int index, TypeResolution? declared = null)
+    {
+        var elementFailed = elementTypes is not null
+            && initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[index]);
+        return DeclarationBinding.PlanTarget(elementTypes?[index], ErrorType.Instance, declared?.Type, declared?.IsFailed == true, elementFailed);
     }
 
     private static Statement BindReturn(ReturnStatementNode returnStatement, BindingContext ctx, BuilderContext context)

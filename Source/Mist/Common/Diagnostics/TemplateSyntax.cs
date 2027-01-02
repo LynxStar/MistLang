@@ -23,9 +23,4 @@ internal static class TemplateSyntax
     {
         return TemplateSlots.Placeholders(segments);
     }
-
-    public static IEnumerable<string> ConditionalNames(ImmutableArray<TemplateSegment> segments)
-    {
-        return TemplateSlots.Conditionals(segments);
-    }
 }

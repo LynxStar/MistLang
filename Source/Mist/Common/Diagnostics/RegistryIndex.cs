@@ -4,17 +4,13 @@ namespace Mist.Common.Diagnostics;
 
 public sealed class RegistryIndex
 {
-    private readonly Dictionary<string, MistDiagnostic> byNumber;
+    private readonly RegistryNumbers numbers;
 
     internal RegistryIndex(ImmutableArray<RegistryEntry> entries, ImmutableArray<Tombstone> tombstones)
     {
         Entries = entries;
         Tombstones = tombstones;
-        byNumber = new Dictionary<string, MistDiagnostic>(StringComparer.Ordinal);
-        foreach(var entry in entries)
-        {
-            _ = byNumber.TryAdd(entry.Descriptor.Number.Value, entry.Descriptor);
-        }
+        numbers = new RegistryNumbers([.. entries.Select(entry => entry.Descriptor.Number.Value)]);
     }
 
     public ImmutableArray<RegistryEntry> Entries { get; }
@@ -25,21 +21,29 @@ public sealed class RegistryIndex
 
     public bool TryGet(DiagnosticNumber number, out MistDiagnostic descriptor)
     {
-        return byNumber.TryGetValue(number.Value ?? "", out descriptor!);
+        var position = numbers.PositionOf(number.Value);
+        descriptor = DescriptorAt(position)!;
+        return position is not null;
     }
 
     public MistDiagnostic? Find(string code)
     {
-        return byNumber.GetValueOrDefault(code);
+        return DescriptorAt(numbers.Find(code));
     }
 
     public IEnumerable<MistDiagnostic> InCategory(DiagnosticCategory category)
     {
-        return Descriptors.Where(descriptor => descriptor.Category == category);
+        var wanted = category.ToString();
+        return Descriptors.Where(descriptor => RegistryVocabulary.IsSameCategory(descriptor.Category.ToString(), wanted));
     }
 
     public ImmutableArray<string> Validate()
     {
         return RegistryValidator.Validate(Entries, Tombstones);
+    }
+
+    private MistDiagnostic? DescriptorAt(int? position)
+    {
+        return position is { } found ? Entries[found].Descriptor : null;
     }
 }

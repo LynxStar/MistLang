@@ -60,6 +60,7 @@ public sealed class CommonTypeDecisionTests
 
     [Theory]
     [InlineData("unique", "First")]
+    [InlineData("narrower", "First")]
     [InlineData("incomparable", null)]
     [InlineData("equivalent", null)]
     [InlineData("cycle", null)]
@@ -80,6 +81,10 @@ public sealed class CommonTypeDecisionTests
         if(relation == "unique")
         {
             context.Free.UnionWith([(first, second), (first, third)]);
+        }
+        else if(relation == "narrower")
+        {
+            context.Narrower.UnionWith([(first, second), (first, third)]);
         }
         else if(relation == "equivalent")
         {
@@ -102,10 +107,12 @@ public sealed class CommonTypeDecisionTests
         var right = HandBuiltModel.Class("Right");
         var target = HandBuiltModel.Class("Target");
         var chained = HandBuiltModel.Class("Chained");
-        var context = new Context([left, right]);
+        var alias = HandBuiltModel.Class("Alias");
+        var context = new Context([alias, right]);
+        context.NormalizedTypes.Add(alias, left);
         context.Declarations.Add(left, [new CommonTypeTarget(target, implicitOperator)]);
         context.Declarations.Add(target, [new CommonTypeTarget(chained, true)]);
-        context.Implicit.UnionWith([(left, target), (right, target), (left, chained), (right, chained)]);
+        context.Implicit.UnionWith([(alias, target), (right, target), (alias, chained), (right, chained)]);
 
         Assert.Same(implicitOperator ? target : null, CommonTypeDecision.Infer(context));
         Assert.Equal([left, right], context.DeclaredSources);
@@ -132,6 +139,7 @@ public sealed class CommonTypeDecisionTests
     public void SpecialSourcesExpandBeforeNominalBases(string shape)
     {
         var target = HandBuiltModel.Class("Target");
+        var other = HandBuiltModel.Class("Other");
         IMistType source;
         if(shape == "constraint")
         {
@@ -145,13 +153,14 @@ public sealed class CommonTypeDecisionTests
             source = shape == "refined" ? new RefinedType(target, HandBuiltModel.Node()) : HandBuiltModel.Class("Enum");
         }
 
-        var context = new Context([source, target]);
+        var context = new Context([source, other]);
         if(shape == "enum")
         {
             context.EnumTypes.Add(source, target);
         }
 
-        _ = context.Implicit.Add((source, target));
+        context.Implicit.UnionWith([(source, target), (other, target)]);
+
         Assert.Same(target, CommonTypeDecision.Infer(context));
         Assert.DoesNotContain(source, context.Expanded);
     }
@@ -286,7 +295,6 @@ public sealed class CommonTypeDecisionTests
         {
             return Numeric.Contains((source, primitive));
         }
-
 
         public bool AcceptsTuple(int index, IMistType target)
         {

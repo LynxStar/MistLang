@@ -3,7 +3,6 @@ using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Scaffolding;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using DriverUnit = Mist.Driver.Contracts.CompilationUnit;
 using Model = Mist.ProgramModel.Model.ProgramModel;

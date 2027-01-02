@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -17,35 +19,11 @@ namespace Mist.ProgramModel.Model;
 /// </summary>
 internal sealed class VariadicUseRegistry
 {
-    private readonly Dictionary<Method, SortedDictionary<string, IReadOnlyList<int>>> widths = [];
+    private readonly VariadicUseLog log = new(BoundPacks.Instance);
 
     public void Record(Method method, IReadOnlyList<IMistType> typeArguments)
     {
-        var observed = new List<int>();
-
-        for(var i = 0; i < method.TypeParametersList.Count && i < typeArguments.Count; i++)
-        {
-            if(!method.TypeParametersList[i].IsPack)
-            {
-                continue;
-            }
-
-            // One call fixes EVERY pack the method declares or none of them, which is why the
-            // widths are recorded together rather than one per pack: a method with two packs used
-            // at (2, 1) needs that declaration, not the four the cross product would name.
-            if(typeArguments[i] is not LiftedType { Value: TypePackValue pack }
-                || pack.Elements.Any(element => element is SpreadType))
-            {
-                return;
-            }
-
-            observed.Add(pack.Elements.Length);
-        }
-
-        if(observed.Count > 0)
-        {
-            _ = Record(method, observed);
-        }
+        log.Record(method, typeArguments);
     }
 
     /// <summary>
@@ -53,38 +31,52 @@ internal sealed class VariadicUseRegistry
     /// </summary>
     public bool Record(Method method, IReadOnlyList<int> observed)
     {
-        method = method.SourceDeclaration ?? method;
-        if(!widths.TryGetValue(method, out var recorded))
-        {
-            recorded = new(StringComparer.Ordinal);
-            widths[method] = recorded;
-        }
-
-        return recorded.TryAdd(string.Join("_", observed), observed);
+        return log.RecordWidths(method, observed);
     }
 
     public void Absorb(VariadicUseRegistry attempted)
     {
-        foreach(var (method, observed) in attempted.All())
-        {
-            _ = Record(method, observed);
-        }
+        log.Absorb(attempted.log);
     }
 
     public IEnumerable<(Method Method, IReadOnlyList<int> Widths)> All()
     {
-        foreach(var (method, recorded) in widths)
+        foreach(var group in log.Uses)
         {
-            foreach(var observed in recorded.Values)
+            foreach(var observed in group.Widths)
             {
-                yield return (method, observed);
+                yield return ((Method)group.Method, observed);
             }
         }
     }
 
     public IReadOnlyCollection<IReadOnlyList<int>> WidthsOf(Method method)
     {
-        method = method.SourceDeclaration ?? method;
-        return widths.TryGetValue(method, out var recorded) ? recorded.Values : [];
+        return log.WidthsOf(method);
+    }
+
+    private sealed class BoundPacks : IVariadicUseFacts
+    {
+        public static readonly BoundPacks Instance = new();
+
+        public IMethod? SourceOf(IMethod method)
+        {
+            return ((Method)method).SourceDeclaration;
+        }
+
+        public bool IsPack(ITypeParameter parameter)
+        {
+            return ((TypeParameter)parameter).IsPack;
+        }
+
+        public ImmutableArray<IMistType>? ElementsOf(IMistType argument)
+        {
+            return argument is LiftedType { Value: TypePackValue pack } ? pack.Elements : null;
+        }
+
+        public bool IsSpread(IMistType element)
+        {
+            return element is SpreadType;
+        }
     }
 }

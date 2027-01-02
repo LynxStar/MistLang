@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -11,42 +12,16 @@ namespace Mist.ProgramModel.Model;
 /// </summary>
 internal sealed class GenericCallRegistry
 {
-    private readonly Dictionary<Method, List<IReadOnlyList<IMistType>>> calls = [];
-
-    private readonly List<Method> blockCalls = [];
-
-    private readonly List<ExtensionPropertyAccessExpression> blockReads = [];
+    private readonly GenericCallLog log = new(DeclaredBlocks.Instance);
 
     public void Record(Method method, IReadOnlyList<IMistType> typeArguments)
     {
-        if(method.TypeParametersList.Count == 0)
-        {
-            if(method.DeclaringBlock is { TypeParametersList.Count: > 0 })
-            {
-                blockCalls.Add(method);
-            }
-
-            return;
-        }
-
-        if(!calls.TryGetValue(method, out var recorded))
-        {
-            recorded = [];
-            calls[method] = recorded;
-        }
-
-        recorded.Add(typeArguments);
+        log.Record(method, typeArguments);
     }
 
     public void Absorb(GenericCallRegistry attempted)
     {
-        foreach(var (method, typeArguments) in attempted.All())
-        {
-            Record(method, typeArguments);
-        }
-
-        blockCalls.AddRange(attempted.blockCalls);
-        blockReads.AddRange(attempted.blockReads);
+        log.Absorb(attempted.log);
     }
 
     /// <summary>
@@ -55,30 +30,37 @@ internal sealed class GenericCallRegistry
     /// </summary>
     public IReadOnlyList<Method> OfBlocks()
     {
-        return blockCalls;
+        return new RecordedView<Method>(log.BlockCalls);
     }
 
     public void Record(ExtensionPropertyAccessExpression read)
     {
-        if(read.Block is { TypeParametersList.Count: > 0 })
-        {
-            blockReads.Add(read);
-        }
+        log.RecordRead(read);
     }
 
     public IReadOnlyList<ExtensionPropertyAccessExpression> Reads()
     {
-        return blockReads;
+        return new RecordedView<ExtensionPropertyAccessExpression>(log.BlockReads);
     }
 
     public IEnumerable<(Method Method, IReadOnlyList<IMistType> TypeArguments)> All()
     {
-        foreach(var (method, recorded) in calls)
+        foreach(var group in log.Calls)
         {
-            foreach(var typeArguments in recorded)
+            foreach(var typeArguments in group.Arguments)
             {
-                yield return (method, typeArguments);
+                yield return ((Method)group.Method, typeArguments);
             }
+        }
+    }
+
+    private sealed class DeclaredBlocks : IGenericCallFacts
+    {
+        public static readonly DeclaredBlocks Instance = new();
+
+        public IExtensionBlock? BlockOf(IMethod method)
+        {
+            return ((Method)method).DeclaringBlock;
         }
     }
 }

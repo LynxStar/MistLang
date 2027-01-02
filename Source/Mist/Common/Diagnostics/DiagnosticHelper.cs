@@ -3,92 +3,57 @@ using Mist.Common.Source;
 
 namespace Mist.Common.Diagnostics;
 
-/// Hand-built and origin-derived spans share bounds checks; 64-bit ends prevent overflow from admitting an invalid range.
+/// Converts the verdicts of <see cref="OriginChain"/> and <see cref="LocationRules"/> into locations and frames.
 public static class DiagnosticHelper
 {
-    private const int MaxChainDepth = 100;
-
     public static OriginResolution ResolveLocation(Storm.Runtime.SyntaxNode node, Storm.Runtime.SourceSpan? span = null)
     {
         var sourceSpan = span ?? node.Span;
+        var trace = OriginChain.Resolve(node.Origin, sourceSpan.Start, sourceSpan.Length, OriginReader.Instance);
+        Location location = trace.File is SourceIdentity file
+            ? new SourceRange(file, sourceSpan.Start, sourceSpan.Length)
+            : new Absent(Reason(trace.Absence));
 
-        return node.Origin switch
-        {
-            null => new OriginResolution(new Absent(AbsenceReason.NotYetAttached), []),
-            TestOrigin => new OriginResolution(new Absent(AbsenceReason.TestOrigin), []),
-            ParsedOrigin parsed => Place(parsed.Source, sourceSpan, []),
-            SyntheticOrigin synthetic => ResolveSyntheticChain(synthetic, sourceSpan),
-            _ => new OriginResolution(new Absent(AbsenceReason.Unavailable), []),
-        };
+        return new OriginResolution(location, Frames(trace), trace.Fault);
     }
 
     public static OriginResolution Place(Location location, ImmutableArray<Frame> frames = default)
     {
-        var fault = location switch
-        {
-            SourceRange range => Fault(range.File.Text, range.Offset, range.Length),
-            SourcePoint point => Fault(point.File.Text, point.Offset, 0),
-            ProjectLocation { KeySpan: { } range } => Fault(range.File.Text, range.Offset, range.Length),
-            GeneratedLocation { Mapped: { } range } => Fault(range.File.Text, range.Offset, range.Length),
-            _ => null,
-        };
-
-        return fault is null
-            ? new OriginResolution(location, frames)
-            : new OriginResolution(new Absent(AbsenceReason.OutOfBounds), frames, fault);
+        return LocationRules.Fault(location.Reading()) is { } fault
+            ? new OriginResolution(new Absent(AbsenceReason.OutOfBounds), frames, fault)
+            : new OriginResolution(location, frames);
     }
 
-    private static OriginResolution ResolveSyntheticChain(SyntheticOrigin synthetic, Storm.Runtime.SourceSpan span)
+    private static ImmutableArray<Frame> Frames(OriginTrace trace)
     {
-        var frames = ImmutableArray.CreateBuilder<Frame>();
-        var visited = new HashSet<NodeOrigin>(ReferenceEqualityComparer.Instance) { synthetic };
-        frames.Add(new SynthesisFrame(synthetic.Reason));
-        var current = synthetic.DerivedFrom;
-
-        for(var depth = 1; depth <= MaxChainDepth; depth++)
+        if(trace.Reasons.Count == 0)
         {
-            switch(current)
-            {
-                case ParsedOrigin parsed:
-                    return Place(parsed.Source, span, frames.ToImmutable());
-
-                case TestOrigin:
-                    return new OriginResolution(new Absent(AbsenceReason.TestOrigin), frames.ToImmutable());
-
-                case null:
-                    return new OriginResolution(new Absent(AbsenceReason.SyntheticWithoutRoot), frames.ToImmutable());
-
-                case SyntheticOrigin next when !visited.Add(next):
-                    frames.Add(new TruncatedFrame(depth, Cyclic: true));
-                    return new OriginResolution(new Absent(AbsenceReason.SyntheticWithoutRoot), frames.ToImmutable());
-
-                case SyntheticOrigin next:
-                    frames.Add(new SynthesisFrame(next.Reason));
-                    current = next.DerivedFrom;
-                    break;
-
-                default:
-                    return new OriginResolution(new Absent(AbsenceReason.Unavailable), frames.ToImmutable());
-            }
+            return [];
         }
 
-        frames.Add(new TruncatedFrame(MaxChainDepth, Cyclic: false));
-        return new OriginResolution(new Absent(AbsenceReason.SyntheticWithoutRoot), frames.ToImmutable());
+        var frames = ImmutableArray.CreateBuilder<Frame>(trace.Reasons.Count + 1);
+        foreach(var reason in trace.Reasons)
+        {
+            frames.Add(new SynthesisFrame(reason));
+        }
+
+        if(trace.CutDepth is { } depth)
+        {
+            frames.Add(new TruncatedFrame(depth, trace.IsCyclic));
+        }
+
+        return frames.ToImmutable();
     }
 
-    private static OriginResolution Place(SourceText source, Storm.Runtime.SourceSpan span, ImmutableArray<Frame> frames)
+    private static AbsenceReason Reason(OriginAbsence absence)
     {
-        return Fault(source, span.Start, span.Length) is { } fault
-            ? new OriginResolution(new Absent(AbsenceReason.OutOfBounds), frames, fault)
-            : new OriginResolution(new SourceRange(new SourceIdentity(source), span.Start, span.Length), frames);
-    }
-
-    private static string? Fault(SourceText source, int start, int length)
-    {
-        var end = (long)start + length;
-
-        return start < 0 || length < 0 || end > source.Contents.Length
-            ? $"span [{start}, +{length}) does not fit '{source.Path}' ({source.Contents.Length} characters)"
-            : null;
+        return absence switch
+        {
+            OriginAbsence.NotYetAttached => AbsenceReason.NotYetAttached,
+            OriginAbsence.TestOrigin => AbsenceReason.TestOrigin,
+            OriginAbsence.SyntheticWithoutRoot => AbsenceReason.SyntheticWithoutRoot,
+            OriginAbsence.OutOfBounds => AbsenceReason.OutOfBounds,
+            _ => AbsenceReason.Unavailable,
+        };
     }
 }

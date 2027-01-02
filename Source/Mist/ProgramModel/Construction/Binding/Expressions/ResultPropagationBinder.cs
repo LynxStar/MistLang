@@ -2,6 +2,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -10,40 +11,40 @@ internal static class ResultPropagationBinder
 {
     public static Expression Bind(SyntaxNode node, Expression operand, BindingContext ctx, BuilderContext context)
     {
-        if(ResultTypes.Of(operand.Type) is not { } result)
-        {
-            return new ResultIdentityExpression(node, operand);
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var error = new ElementReadExpression(node, result.Error, operand);
-        var target = ResultTypes.Of(ctx.ReturnType);
-        var returned = target is null ? ImplicitConversions.At(error, ctx.ReturnType, interner, (ctx.Scope, context)) : new ResultConstructionExpression(node,
-            ImplicitConversions.At(error, target.Error, interner, (ctx.Scope, context)), target.Type, ResultCase.Failure);
-
-        return new ResultPropagationExpression(node, operand, result, error, new ReturnStatement(returned, ctx.ReturnType));
+        return (Expression)ResultPropagation.Bind(operand, ctx.ReturnType, new Steps(node, operand, ctx, context), TypeReading.Instance);
     }
 
     public static IMistType? ProjectionTarget(PostfixNode node, BindingContext ctx)
     {
-        if(node.Target is TypeLiteralExpressionPrimaryNode or ParenthesizedExpressionPrimaryNode
-            && node.Suffix is [PropagationSuffixPostfixSuffixNode])
+        return ResultPropagation.ProjectionTarget(node, ctx.TargetType, TypeReading.Instance);
+    }
+
+    private sealed class Steps(SyntaxNode node, Expression operand, BindingContext ctx, BuilderContext context) : IResultPropagationSteps
+    {
+        public IFailureValue Keep()
         {
-            return ctx.TargetType;
+            return new ResultIdentityExpression(node, operand);
         }
 
-        if(node.Target is not (TypeLiteralExpressionPrimaryNode or ParenthesizedExpressionPrimaryNode)
-            || node.Suffix is not [MethodCallSuffixPostfixSuffixNode { Arguments: null, TypeArgs: null } projection]
-            || ResultTypes.Of(ctx.TargetType) is not { } target)
+        public IFailureValue ReadError(IMistType error)
         {
-            return null;
+            return new ElementReadExpression(node, error, operand);
         }
 
-        return projection.Name.Lexeme switch
+        public IFailureValue Convert(IFailureValue value, IMistType? target)
         {
-            "AsSuccess" => target.Success,
-            "AsFailure" => target.Error,
-            _ => null,
-        };
+            return ImplicitConversions.At((Expression)value, target, context.ProgramModel.TypeInterner, (ctx.Scope, context));
+        }
+
+        public IFailureValue Construct(IFailureValue payload, IConstructedType result, ResultCase selected)
+        {
+            return new ResultConstructionExpression(node, (Expression)payload, (ConstructedType)result, selected);
+        }
+
+        public IFailureValue Propagate(ResultShape result, IFailureValue error, IFailureValue returned)
+        {
+            return new ResultPropagationExpression(node, operand, new ResultTypes((ConstructedType)result.Type, result.Success, result.Error),
+                (ElementReadExpression)error, new ReturnStatement((Expression)returned, ctx.ReturnType));
+        }
     }
 }

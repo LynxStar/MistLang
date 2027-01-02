@@ -78,6 +78,63 @@ public sealed class TypeAliasResolutionTests
         Assert.Equal("MIST0300", error.Number.Value);
     }
 
+    [Theory]
+    [InlineData("type Loop = GenericBox<Loop>;")]
+    [InlineData("type Loop = Loop | int;")]
+    [InlineData("type Loop = Loop > 1;")]
+    [InlineData("type Loop = GenericBox<Inner>;")]
+    public void ACyclicAliasIsTheErrorTypeAndIsReportedAtItsDeclaration(string declaration)
+    {
+        var f = new TypeResolutionFragments();
+        _ = Box(f);
+        var loop = f.RegisterAlias("Loop", declaration);
+        var inner = f.RegisterAlias("Inner", "type Inner = Loop;");
+
+        f.ResolveAliasesOnDemand().Build(loop);
+
+        var error = Assert.Single(f.Binding.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0300", error.Number.Value);
+        Assert.Equal(new SlotValue[] { new NameValue("Loop") }, error.Arguments);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(loop.DeclarationNode).Location, error.Location);
+        Assert.Same(ErrorType.Instance, loop.AliasedType);
+        Assert.True(loop.IsFailed);
+        Assert.Equal(declaration.Contains("Inner"), inner.IsFailed);
+    }
+
+    [Theory]
+    [InlineData("type Broken = Missing;")]
+    [InlineData("type Broken = int | Missing;")]
+    public void AnUnresolvedTargetFailsTheAliasAndEveryAliasOfIt(string declaration)
+    {
+        var f = new TypeResolutionFragments();
+        var outer = f.RegisterAlias("Outer", "type Outer = Broken;");
+        var broken = f.RegisterAlias("Broken", declaration);
+
+        f.ResolveAliasesOnDemand().Build(outer);
+
+        _ = Assert.Single(f.Binding.Diagnostics.ToImmutableArray());
+        Assert.True(broken.IsFailed);
+        Assert.True(outer.IsFailed);
+    }
+
+    [Fact]
+    public void AnAliasWhoseResolutionThrewIsNotACycleWhenBuiltAgain()
+    {
+        var f = new TypeResolutionFragments();
+        var outer = f.RegisterAlias("Outer", "type Outer = Middle;");
+        _ = f.RegisterAlias("Middle", "type Middle = int;");
+        var builder = f.ResolveAliasesOnDemand();
+        var target = f.Resolver.AliasTarget;
+        f.Resolver.AliasTarget = _ => throw new InvalidOperationException();
+        _ = Assert.Throws<InvalidOperationException>(() => builder.Build(outer));
+        f.Resolver.AliasTarget = target;
+
+        builder.Build(outer);
+
+        Assert.Empty(f.Binding.Diagnostics.ToImmutableArray());
+        Assert.Same(f.Binding.Built.Type("Int32"), outer.AliasedType);
+    }
+
     [Fact]
     public void AGenericAliasReference_IsTheSameConstructedTypeAsTheTarget()
     {

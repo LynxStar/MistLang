@@ -1,0 +1,218 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract IExtensionSite
+{
+    int Count { get; }
+    IExtensionBlock? Block(int index);
+    IMistType? Pattern(int index);
+    IMistType Close(int index, IMistType pattern);
+    IMistType? Instantiate(int index, IMistType pattern);
+    bool Admits(int index);
+    bool IsUnknown(IMistType written);
+    IMistType? Unsized(IMistType written);
+    bool IsWithin(IMistType source, IMistType target);
+    bool IsNarrower(IMistType source, IMistType target);
+    bool IsIdentity(IMistType left, IMistType right);
+    bool SameParameters(int left, int right);
+    bool SameConditions(int left, int right);
+    bool IsUnconditional(int index);
+    bool Encloses(int index);
+    int FirstPosition(int index);
+    bool IsFallback(int index);
+}
+
+public sealed class ExtensionOrder
+{
+    private readonly IExtensionSite site;
+
+    public ExtensionOrder(IExtensionSite site)
+    {
+        this.site = site;
+    }
+
+    public List<int> SpecificBlocks()
+    {
+        return this.Maximal(this.DeclaredNarrower);
+    }
+
+    private bool DeclaredNarrower(int candidate, int incumbent)
+    {
+        if (!Object.ReferenceEquals(this.site.Block(candidate), this.site.Block(incumbent))
+            && this.site.Pattern(candidate) is IMistType mine && this.site.Pattern(incumbent) is IMistType theirs)
+        {
+            return !this.site.IsUnknown(mine) && (this.site.IsUnknown(theirs)
+                || (this.Narrower(mine, theirs) && !this.Narrower(theirs, mine)));
+        }
+
+        return false;
+    }
+
+    private bool Narrower(IMistType source, IMistType target)
+    {
+        return this.site.IsNarrower(source, target)
+            || (this.site.Unsized(source) is IMistType erased && this.site.IsNarrower(erased, target));
+    }
+
+    private bool Within(IMistType source, IMistType target)
+    {
+        return this.site.IsWithin(source, target)
+            || (this.site.Unsized(source) is IMistType erased && this.site.IsWithin(erased, target));
+    }
+
+    public bool Beats(int candidate, int incumbent)
+    {
+        if (!Object.ReferenceEquals(this.site.Block(candidate), this.site.Block(incumbent))
+            && this.site.Pattern(candidate) is IMistType mine && this.site.Pattern(incumbent) is IMistType theirs)
+        {
+            var first = this.site.Close(candidate, mine);
+            var second = this.site.Close(incumbent, theirs);
+            if (!this.Within(first, second))
+            {
+                return false;
+            }
+
+            // A bare parameter closes to the actual receiver regardless of how general its declaration is.
+            var narrower = !(mine is ITypeParameter);
+            if (this.Within(second, first))
+            {
+                narrower = this.IsInstance(mine, incumbent) && !this.IsInstance(theirs, candidate);
+            }
+
+            return narrower && this.site.Admits(candidate);
+        }
+
+        return false;
+    }
+
+    private bool IsInstance(IMistType pattern, int general)
+    {
+        return this.site.Instantiate(general, pattern) is IMistType receiver
+            && (Object.ReferenceEquals(receiver, pattern) || this.site.IsIdentity(receiver, pattern));
+    }
+
+    public bool CloseAlike(int left, int right)
+    {
+        if (this.site.Pattern(left) is IMistType mine && this.site.Pattern(right) is IMistType theirs)
+        {
+            var first = this.site.Close(left, mine);
+            var second = this.site.Close(right, theirs);
+            return this.site.IsWithin(first, second) && this.site.IsWithin(second, first);
+        }
+
+        return false;
+    }
+
+    public static bool InDifferentNamespaces(IExtensionBlock? left, IExtensionBlock? right)
+    {
+        return left is IExtensionBlock first && right is IExtensionBlock second
+            && first.NamespaceName != second.NamespaceName;
+    }
+
+    public bool AreRivals(int left, int right)
+    {
+        return InDifferentNamespaces(this.site.Block(left), this.site.Block(right)) && this.CloseAlike(left, right);
+    }
+
+    public bool HasRival()
+    {
+        for (var i = 0; i < this.site.Count; i = i + 1)
+        {
+            for (var j = 0; j < this.site.Count; j = j + 1)
+            {
+                if (this.AreRivals(i, j) && this.site.SameParameters(i, j))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public List<int> MostSpecific()
+    {
+        return this.Maximal(this.Beats);
+    }
+
+    private List<int> Maximal(func<int, int, bool> defeats)
+    {
+        var kept = new List<int>();
+        for (var i = 0; i < this.site.Count; i = i + 1)
+        {
+            var beaten = false;
+            for (var j = 0; j < this.site.Count; j = j + 1)
+            {
+                if (defeats(j, i))
+                {
+                    beaten = true;
+                    break;
+                }
+            }
+
+            if (!beaten)
+            {
+                kept.Add(i);
+            }
+        }
+
+        return kept;
+    }
+
+    private bool Outranks(int other, int method)
+    {
+        var closer = InDifferentNamespaces(this.site.Block(other), this.site.Block(method))
+            && this.site.Encloses(other) && this.site.FirstPosition(other) < this.site.FirstPosition(method)
+            && !this.Beats(method, other);
+        return (closer || this.Beats(other, method)) && this.site.SameParameters(other, method)
+            && (this.site.SameConditions(other, method) || (closer && this.site.IsUnconditional(other)));
+    }
+
+    public List<int> WithoutOutranked(bool fallbackOnly)
+    {
+        var kept = this.Maximal(this.Outranks);
+        if (!fallbackOnly)
+        {
+            return kept;
+        }
+
+        var fallback = new List<int>();
+        foreach (var index in kept)
+        {
+            if (this.site.IsFallback(index))
+            {
+                fallback.Add(index);
+            }
+        }
+
+        return fallback;
+    }
+
+    public List<int> Properties()
+    {
+        var tied = this.MostSpecific();
+        if (tied.Count < 2)
+        {
+            return tied;
+        }
+
+        var chosen = tied[0];
+        if (!this.site.Encloses(chosen))
+        {
+            for (var i = 1; i < tied.Count; i = i + 1)
+            {
+                if (this.AreRivals(chosen, tied[i]))
+                {
+                    return tied;
+                }
+            }
+        }
+
+        tied.RemoveRange(1, tied.Count - 1);
+        return tied;
+    }
+}

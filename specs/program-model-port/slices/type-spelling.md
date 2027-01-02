@@ -41,7 +41,8 @@ argument text inside `string.Join`, which visited every argument anyway.
 
 | Helper | Why it stays |
 |---|---|
-| `DiagnosticSnapshot.TypeIdentity`, `TypeIdentity`, `CandidateSet` | Identity. They do not read a spelling |
+| `TypeIdentity`, `CandidateSet` | Identity. They do not read a spelling |
+| `DiagnosticSnapshot` | [Its own slice](diagnostic-model-snapshots.md). It asks for spellings and forms identities |
 | `OverloadFailure.PrintAlike` and descriptor rendering | Consumers of the text |
 | `MistType.Name` and its builders | The structural name identity uses |
 

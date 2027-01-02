@@ -11,7 +11,7 @@ public sealed class ExtensionCallDecisionTests
     {
         var target = GetType().Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(attribute => attribute.Key == "ProgramModelTarget").Value;
-        Assert.All(new[] { typeof(ExtensionCalls), typeof(ExtensionDecision), typeof(ExtensionReuse), typeof(ExtensionWords), typeof(ExtensionMeeting), typeof(ExtensionDecisionCache) },
+        Assert.All(new[] { typeof(ExtensionCalls), typeof(ExtensionDecision), typeof(ExtensionReuse), typeof(ExtensionWords), typeof(ExtensionMeeting), typeof(ExtensionMeetings), typeof(ExtensionDecisionCache) },
             type => Assert.Equal(target, type.Assembly.GetName().Name));
     }
 

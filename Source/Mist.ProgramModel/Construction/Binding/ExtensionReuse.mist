@@ -93,13 +93,26 @@ public struct ExtensionMeeting : IEquatable<ExtensionMeeting>
     }
 }
 
+public sealed class ExtensionMeetings : IEqualityComparer<ExtensionMeeting>
+{
+    public bool Equals(ExtensionMeeting left, ExtensionMeeting right)
+    {
+        return left.Equals(right);
+    }
+
+    public int GetHashCode(ExtensionMeeting key)
+    {
+        return key.GetHashCode();
+    }
+}
+
 public sealed class ExtensionDecisionCache
 {
     private readonly Dictionary<ExtensionMeeting, bool> answers;
 
     public ExtensionDecisionCache()
     {
-        this.answers = new Dictionary<ExtensionMeeting, bool>();
+        this.answers = new Dictionary<ExtensionMeeting, bool>(new ExtensionMeetings());
     }
 
     public bool? Known(ExtensionMeeting key)

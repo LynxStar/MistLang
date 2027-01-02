@@ -47,6 +47,11 @@ Regex matches are indexed in order rather than enumerated through CLR's nongener
 collection view. Match values, word boundaries, ordinal equality and unknown-origin behavior
 are unchanged. This materializes precisely the same word set.
 
+The dictionary takes `ExtensionMeetings`, an explicit comparer that calls the key's typed
+comparison and stored hash. Mist struct methods do not fill `ValueType` virtual slots, so
+using the BCL's default comparer would hash boxed storage rather than the stored parts.
+The existing C# `Meeting` wrapper retains its object equality override for its consumers.
+
 The Mist variant excludes the twins. No central build configuration or neighboring
 worker file is needed. Concrete helper exports are consumed by the ordinary adapters.
 

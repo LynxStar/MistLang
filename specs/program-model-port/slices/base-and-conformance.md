@@ -81,7 +81,16 @@ entity, whose dispatch interns, is made as soon as its slot has one match, and a
 
 ## Cost
 
-To be measured.
+Measured on an Apple arm64 machine with .NET 10, Release harness over the Debug compiler assemblies, other work on the
+machine. Each time is the best of eight batches after warm-up, in the best of three runs.
+
+| Operation | C# before | Seed twin | This contract, in Mist |
+|---|---|---|---|
+| A class with a base and two abstracts | 6.2 us, 8,558 B | 6.2 us, 8,518 B | 6.6 us, 8,806 B |
+| A `with` block that maps three methods through a generic abstract | 17.2 us, 42,664 B | 16.9 us, 40,040 B | 17.0 us, 40,328 B |
+
+The figures include resolving the names and searching the members. Nothing that was lazy is materialized now: the
+reached abstracts and the slots were lists before. Each reached abstract adds one object and its closing.
 
 ## The bridge
 

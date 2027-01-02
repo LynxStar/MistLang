@@ -1,6 +1,5 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,12 +9,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-/// <summary>
-/// The result of a call to a method whose returned array names a parameter in its length
-/// (runtime-dependent-values Requirement 8.10): the length is closed with a capture whose initializer is the
-/// argument bound to that parameter, the same expression the call passes, so it is evaluated once, as the
-/// argument, and the invocation owns the capture as it owns one an inference made.
-/// </summary>
 internal static class ReturnLengths
 {
     private const TypePart LengthParts = TypePart.Arguments | TypePart.Constituent;
@@ -23,51 +16,82 @@ internal static class ReturnLengths
     public static (IMistType Type, IReadOnlyList<SlotCapture> Captures) Close(
         IMistType returnType, IReadOnlyList<Expression> arguments, Method selected, IReadOnlyList<ExpressionNode> written, BuilderContext context)
     {
-        if(!Holds(returnType))
-        {
-            return (returnType, []);
-        }
-
-        var captures = new List<SlotCapture>();
-        var made = new Dictionary<ParameterValue, IMistType>(ReferenceEqualityComparer.Instance);
-        var closed = Replace(
-            returnType,
-            held => made.TryGetValue(held, out var once) ? once : made[held] = Captured(held, arguments, selected, written, context, captures),
-            context.ProgramModel.TypeInterner);
-
-        return (closed, captures);
+        var steps = new ReturnSteps(arguments, selected, written, context);
+        var closed = ReturnLengthSelection.Close(returnType, steps);
+        return (closed, steps.Captures);
     }
 
-    private static IMistType Captured(
-        ParameterValue held, IReadOnlyList<Expression> arguments, Method selected, IReadOnlyList<ExpressionNode> written, BuilderContext context, List<SlotCapture> captures)
+    private sealed class ReturnSteps(
+        IReadOnlyList<Expression> arguments, Method selected, IReadOnlyList<ExpressionNode> written, BuilderContext context) : IReturnLengthSteps
     {
-        var position = selected.ParametersList.FindIndex(parameter => string.Equals(parameter.Name, held.Parameter.Name, StringComparison.Ordinal));
-        var unknown = context.ProgramModel.TypeInterner.GetOrCreateUnknownValue(held.Domain);
+        private List<SlotCapture>? captures;
 
-        if(position < 0 || position >= arguments.Count)
+        public IReadOnlyList<SlotCapture> Captures => captures is { } made ? made : [];
+        public IEqualityComparer<IMistType> Identity => ReferenceEqualityComparer.Instance;
+        public int ParameterCount => selected.ParametersList.Count;
+        public int ArgumentCount => arguments.Count;
+        public int WrittenCount => written.Count;
+
+        public bool AnyHeld(IMistType type)
         {
-            return unknown;
+            return TypeParts.Any(type, LengthParts, static part => part is ParameterValue);
         }
 
-        var spelled = position < written.Count ? SlotValueBinder.Written(written[position], held.Parameter.Name) : held.Parameter.Name;
-
-        if(context.Resolver.LookupWellKnown(WellKnownTypes.Array) is not IHasTypeParameters { TypeParametersList: [_, { IsDependent: true } length] }
-            || SlotValueBinder.Capture(arguments[position], length, spelled, context.ProgramModel.TypeInterner, converted: true) is not { } capture)
+        public IMistType Rewrite(IMistType type, Func<IMistType, IMistType> replace)
         {
-            return unknown;
+            return TypeParts.Rewrite(type, LengthParts, context.ProgramModel.TypeInterner, replace);
         }
 
-        captures.Add(capture);
-        return capture.Value;
-    }
+        public bool IsHeld(IMistType type)
+        {
+            return type is ParameterValue;
+        }
 
-    private static bool Holds(IMistType type)
-    {
-        return TypeParts.Any(type, LengthParts, static part => part is ParameterValue);
-    }
+        public string HeldName(IMistType held)
+        {
+            return ((ParameterValue)held).Parameter.Name;
+        }
 
-    private static IMistType Replace(IMistType type, Func<ParameterValue, IMistType> closing, TypeInterner interner)
-    {
-        return TypeParts.Rewrite(type, LengthParts, interner, part => part is ParameterValue held ? closing(held) : part);
+        public IMistType HeldDomain(IMistType held)
+        {
+            return ((ParameterValue)held).Domain;
+        }
+
+        public string ParameterName(int position)
+        {
+            return selected.ParametersList[position].Name;
+        }
+
+        public string Written(int position, string fallback)
+        {
+            return SlotValueBinder.Written(written[position], fallback);
+        }
+
+        public IMistType Unknown(IMistType domain)
+        {
+            return context.ProgramModel.TypeInterner.GetOrCreateUnknownValue(domain);
+        }
+
+        public IReadOnlyList<ITypeParameter>? ArraySlots()
+        {
+            return (context.Resolver.LookupWellKnown(WellKnownTypes.Array) as IHasTypeParameters)?.TypeParametersList;
+        }
+
+        public bool IsDependent(ITypeParameter slot)
+        {
+            return ((TypeParameter)slot).IsDependent;
+        }
+
+        public IMistType? Capture(int position, ITypeParameter slot, string spelled)
+        {
+            var capture = SlotValueBinder.Capture(arguments[position], (TypeParameter)slot, spelled, context.ProgramModel.TypeInterner, converted: true);
+            if(capture is null)
+            {
+                return null;
+            }
+
+            (captures ??= []).Add(capture);
+            return capture.Value;
+        }
     }
 }

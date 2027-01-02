@@ -12,19 +12,25 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// </summary>
 internal sealed class OptionalApplicationRegistry
 {
-    private readonly List<OptionalApplication> applications = [];
+    private readonly OptionalApplicationLog log = new();
 
-    public IReadOnlyList<OptionalApplication> Applications => applications;
+    public IReadOnlyList<OptionalApplication> Applications => log.Applications;
 
     public void Absorb(OptionalApplicationRegistry attempted)
     {
-        applications.AddRange(attempted.applications);
+        log.Absorb(attempted.log);
     }
 
     public void Record(IMistType inner, SyntaxNode node, Scope? boundIn = null)
     {
-        applications.Add(new OptionalApplication(inner, node, boundIn));
+        log.Record(inner, node, boundIn);
     }
 }
 
-internal sealed record OptionalApplication(IMistType Inner, SyntaxNode Node, Scope? BoundIn = null);
+internal static class OptionalApplicationScope
+{
+    extension(OptionalApplication application)
+    {
+        public Scope? BoundIn => (Scope?)application.WrittenIn;
+    }
+}

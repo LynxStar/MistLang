@@ -1,10 +1,12 @@
+using Mist.ProgramModel.Construction.Resolution;
+
 namespace Mist.ProgramModel.Model.Scopes;
 
 /// <summary>
 /// Concrete rather than abstract because a scope that declares nothing is a useful thing to have --
 /// it is what a synthetic type gets.
 /// </summary>
-internal class Scope
+internal class Scope : IApplicationScope
 {
     public Scope(Scope? parent)
     {

@@ -1,0 +1,41 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public sealed class OptionalApplication
+{
+    public IMistType Inner { get; }
+    public SyntaxNode Node { get; }
+    public IApplicationScope? WrittenIn { get; }
+
+    public OptionalApplication(IMistType inner, SyntaxNode node, IApplicationScope? writtenIn)
+    {
+        this.Inner = inner;
+        this.Node = node;
+        this.WrittenIn = writtenIn;
+    }
+}
+
+public sealed class OptionalApplicationLog
+{
+    private readonly List<OptionalApplication> applications;
+
+    public OptionalApplicationLog()
+    {
+        this.applications = new List<OptionalApplication>();
+    }
+
+    public IReadOnlyList<OptionalApplication> Applications => this.applications;
+
+    public void Absorb(OptionalApplicationLog attempted)
+    {
+        this.applications.AddRange(attempted.applications);
+    }
+
+    public void Record(IMistType inner, SyntaxNode node, IApplicationScope? writtenIn)
+    {
+        this.applications.Add(new OptionalApplication(inner, node, writtenIn));
+    }
+}

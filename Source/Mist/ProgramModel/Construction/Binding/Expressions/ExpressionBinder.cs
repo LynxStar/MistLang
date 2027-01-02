@@ -2,8 +2,6 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -13,9 +11,6 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 internal static class ExpressionBinder
 {
-    private static readonly HashSet<string> Scalars = [.. WellKnownTypes.PrimitiveTypes
-        .Except([WellKnownTypes.Decimal, WellKnownTypes.String, WellKnownTypes.Regex]).Select(type => type.FullyQualifiedName)];
-
     public static Expression BindExpression(ExpressionNode expression, BindingContext ctx, BuilderContext context)
     {
         // Ahead of the assignment unwrap because a lambda is an Expression ALTERNATIVE rather than
@@ -244,197 +239,26 @@ internal static class ExpressionBinder
 
     private static Expression BindObjectCreation(ObjectCreationExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        return BindNamedCreation(node, node.Type, node.TypeArgs, node.Arguments, node.Initializer, ctx, context, node.Nested);
+        return (Expression)ObjectCreationBinding.Named(node.Type, node.TypeArgs, node.Nested,
+            new ObjectCreationSite(node, node.Arguments, node.Initializer, ctx, context, values: new SlotValueBinder(ctx, context)));
     }
 
-    /// <summary>
-    /// Binds <c>new T { ... }</c>, whose omitted argument list is a separate grammar alternative
-    /// rather than an empty one, so the two forms cannot share a node type.
-    /// </summary>
-    private static Expression BindObjectCreationNoArgs(
-        ObjectCreationExpressionNoArgsPrimaryNode node, BindingContext ctx, BuilderContext context)
+    private static Expression BindObjectCreationNoArgs(ObjectCreationExpressionNoArgsPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        return BindNamedCreation(node, node.Type, node.TypeArgs, null, node.Initializer, ctx, context, node.Nested);
-    }
-
-    private static Expression BindNamedCreation(
-        Storm.Runtime.SyntaxNode node,
-        QualifiedIdentifierNode typeNode,
-        TypeArgumentListNode? typeArgList,
-        ArgumentListNode? argumentList,
-        PropertyInitializerBlockNode? initializer,
-        BindingContext ctx,
-        BuilderContext context,
-        ObjectCreationNestedNode? nested = null)
-    {
-        IMistType type;
-        var values = new SlotValueBinder(ctx, context);
-        if(nested is not null && typeArgList is not null)
-        {
-            type = context.Resolver.WithValues(values,
-                () => context.Resolver.ResolveNestedGeneric(typeNode, typeArgList, nested, ctx.Scope, node));
-        }
-        else if(typeArgList is not null)
-        {
-            var typeName = QualifiedNameHelper.Build(typeNode);
-            var definition = context.Resolver.WithValues(values,
-                () => context.Resolver.ResolveGenericDefinition(typeName, typeArgList, ctx.Scope, node));
-            if(definition is ErrorType)
-            {
-                return new ErrorExpression(node);
-            }
-
-            var typeArgs = context.Resolver.BindPack(
-                definition, context.Resolver.ResolveTypeArguments(typeArgList, ctx.Scope, definition, values), node);
-
-            if(definition is TypeAlias alias)
-            {
-                type = context.Resolver.ExpandAlias(alias, typeArgs, node, ctx.Scope);
-            }
-            else
-            {
-                var enclosing = context.Resolver.EnclosingConstruction(definition, ctx.Scope);
-                context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, enclosing, ctx.Scope);
-                type = context.Resolver.Construct(definition, typeArgs, ctx.Scope, enclosing);
-            }
-        }
-        else
-        {
-            var resolved = context.Resolver.ResolveNamed(typeNode, typeArguments: null, ctx.Scope, node);
-            type = PackPosition.AsSingleType(resolved, ctx.Scope, node, context.Diagnostics);
-        }
-
-        if((type as ConstructedType)?.Definition is AbstractType || type is AbstractType)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AbstractConstructed, node, null, DiagnosticSnapshot.Type(type));
-            return new ErrorExpression(node);
-        }
-
-        if(RefinementClosings.RefuseCreation(type, node, context.Diagnostics))
-        {
-            return new ErrorExpression(node);
-        }
-
-        var creation = BindConstruction(node, type, argumentList, initializer, ctx, context, values.Captures);
-
-        return creation is NewExpression built && !ShapeConstruction.Admits(type, built.Arguments, context.ProgramModel.TypeInterner)
-            ? RefuseTarget(type, node, context, built, DiagnosticSnapshot.Type(type))
-            : creation;
+        return (Expression)ObjectCreationBinding.Named(node.Type, node.TypeArgs, node.Nested,
+            new ObjectCreationSite(node, null, node.Initializer, ctx, context, values: new SlotValueBinder(ctx, context)));
     }
 
     private static Expression BindTargetTypedNew(
-        Storm.Runtime.SyntaxNode node,
-        ArgumentListNode? arguments,
-        PropertyInitializerBlockNode? initializer,
-        BindingContext ctx,
-        BuilderContext context)
+        Storm.Runtime.SyntaxNode node, ArgumentListNode? arguments, PropertyInitializerBlockNode? initializer, BindingContext ctx, BuilderContext context)
     {
-        if(ctx.TargetTypeIsFailed || (ctx.TargetType is { } expected && PriorFailure.RejectedNewtype(expected)))
-        {
-            return new ErrorExpression(node, [BindConstruction(node, ctx.TargetType ?? ErrorType.Instance, arguments, initializer, ctx, context)]);
-        }
-
-        if(ctx.TargetType is not { } target || target is ErrorType)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TargetTypedNewNeedsTargetType, node, null);
-            return new ErrorExpression(node);
-        }
-
-        if(target is TypeParameter parameter)
-        {
-            var creation = BindConstruction(node, parameter, arguments, initializer, ctx, context);
-            return creation is NewExpression built && built.ParameterTypes is null
-                ? RefuseTarget(target, node, context, built)
-                : creation;
-        }
-
-        if(Definition(target) is not ConcreteType)
-        {
-            return RefuseTarget(target, node, context);
-        }
-
-        if(RefinementClosings.RefuseCreation(target, node, context.Diagnostics))
-        {
-            return new ErrorExpression(node);
-        }
-
-        return BindConstruction(node, target, arguments, initializer, ctx, context);
-    }
-
-    private static ErrorExpression RefuseTarget(
-        IMistType target, Storm.Runtime.SyntaxNode node, BuilderContext context, NewExpression? built = null, TypeValue? shown = null)
-    {
-        if(built is null || !built.Arguments.Any(PriorFailure.Of))
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, shown ?? DiagnosticSnapshot.Type(target));
-        }
-
-        return new ErrorExpression(node, built is null ? [] : [built]);
+        return (Expression)ObjectCreationBinding.Contextual(new ObjectCreationSite(node, arguments, initializer, ctx, context));
     }
 
     private static Expression BindConstruction(
-        Storm.Runtime.SyntaxNode node,
-        IMistType type,
-        ArgumentListNode? argumentList,
-        PropertyInitializerBlockNode? initializer,
-        BindingContext ctx,
-        BuilderContext context,
-        IReadOnlyList<SlotCapture>? captures = null)
+        Storm.Runtime.SyntaxNode node, IMistType type, ArgumentListNode? arguments, PropertyInitializerBlockNode? initializer, BindingContext ctx, BuilderContext context)
     {
-        var ((settled, writtenRef, emptySpreads), choice) = BindConstructorCall(
-            type, argumentList, node, ctx, context, ReceiverAccess.Creatable(ConstructorsOf(type), ctx.Scope));
-
-        if(initializer is null && settled is [var only] && LiteralBinder.AsRegexLiteral(only, type) is { } pattern)
-        {
-            return pattern;
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var parameterTypes = choice.Selected?.ParametersList.ConvertAll(
-            parameter => choice.Substitution.Apply(parameter.Type, interner));
-
-        var constructor = type is TypeParameter ? null : choice.Selected;
-
-        var creation = new NewExpression(
-            node,
-            type,
-            OwnedProvenance.AtParameters(
-                context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(settled, choice.Form, interner, (ctx.Scope, context)), constructor?.ParametersList),
-            constructor,
-            ObjectInitializerBinder.Bind(initializer, type, ctx, context),
-            parameterTypes, choice.Form)
-        {
-            ContextTypes = ContextBinding.TypesOf(constructor, contextType => choice.Substitution.Apply(contextType, interner)),
-            Captures = captures ?? [],
-            WrittenRef = writtenRef,
-            EmptySpreads = emptySpreads,
-        };
-
-        return choice.FailureExpression is { } failure
-            ? new ErrorExpression(node, [creation], failure.DeferredDiagnostic)
-            : creation;
-    }
-
-    private static IMistType Definition(IMistType type)
-    {
-        return (type as ConstructedType)?.Definition ?? type;
-    }
-
-    /// <summary>
-    /// The type whose constructors a construction selects from: a newtype declares none of its
-    /// own, so construction reaches through to its source's. The expression's type stays the newtype.
-    /// </summary>
-    private static IMistType ConstructionTarget(IMistType type)
-    {
-        var definition = Definition(type);
-
-        if(definition is Newtype { SourceRejected: false, SourceType: { } newtypeSource })
-        {
-            return Definition(newtypeSource);
-        }
-
-        return definition;
+        return (Expression)ObjectCreationBinding.Construct(type, new ObjectCreationSite(node, arguments, initializer, ctx, context));
     }
 
     internal static (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) BindConstructorCall(
@@ -445,112 +269,17 @@ internal static class ExpressionBinder
         BuilderContext context,
         IReadOnlyList<Constructor>? candidates = null)
     {
-        if(type is TypeParameter parameter)
-        {
-            return TypeParameterConstruction.Bind(parameter, argumentList, node, ctx, context);
-        }
-
-        candidates ??= ConstructorsOf(type);
-
-        var bound = ArgumentBinder.Bind(
-            argumentList, candidates, ctx, context, type as ConstructedType);
-
-        (var arguments, var choice) = SelectConstructor(type, candidates, bound.Arguments, bound.WrittenRef, argumentList, node, ctx, context);
-
-        var settled = choice.FailureExpression is not null
-            ? arguments
-            : ArgumentBinder.Settle(arguments, choice.Form, choice.Substitution, ctx, context);
-
-        return (bound with { Arguments = settled }, choice);
+        var site = new ObjectCreationSite(node, argumentList, null, ctx, context, candidates);
+        ObjectCreationBinding.Call(type, site);
+        return site.Result;
     }
 
     internal static List<Constructor> ConstructorsOf(IMistType type)
     {
-        return ConstructionTarget(type) is ConcreteType concrete
-            ? concrete.ConstructorsList.FindAll(candidate => !candidate.Modifiers.IsStatic)
+        var definition = ObjectCreationBinding.Definition(type);
+        return ObjectCreationBinding.Target(definition, definition is Newtype { SourceRejected: true }) is ConcreteType concrete
+            ? concrete.ConstructorsList.FindAll(ObjectCreationBinding.Instance)
             : [];
-    }
-
-    /// <summary>
-    /// Selects nothing, and reports nothing, for a type that is neither concrete nor a refined scalar: a type
-    /// parameter goes to <see cref="TypeParameterConstruction"/>, and any other such construction is reported elsewhere.
-    /// </summary>
-    private static (IReadOnlyList<Expression> Arguments, OverloadChoice<Constructor> Choice) SelectConstructor(
-        IMistType type,
-        IReadOnlyList<Constructor> declared,
-        IReadOnlyList<Expression> arguments,
-        IReadOnlyList<bool> argumentIsRef,
-        ArgumentListNode? written,
-        Storm.Runtime.SyntaxNode node,
-        BindingContext ctx,
-        BuilderContext context)
-    {
-        var constructed = type as ConstructedType;
-
-        if(type is RefinedType && ConversionRelation.Unrefined(type) is ConcreteType scalar && Scalars.Contains(scalar.FullyQualifiedName))
-        {
-            return (arguments, ImplicitConstruction(scalar, arguments, node, context, scalar));
-        }
-
-        if(ConstructionTarget(type) is not ConcreteType definition)
-        {
-            return (arguments, new OverloadChoice<Constructor> { Selected = null });
-        }
-
-        if(declared.Count == 0)
-        {
-            return RuntimeConstructorJudgment.Select(type, definition, arguments, argumentIsRef, written, node, ctx, context)
-                ?? (arguments, ImplicitConstruction(definition, arguments, node, context, Definition(type)));
-        }
-
-        (arguments, var choice) = ArrayArguments.Choose(arguments, written, ctx, context, (tried, retypesArrays) => OverloadResolution.Select(
-            declared, tried, constructed, null, context.ProgramModel.TypeInterner,
-            argumentIsRef, lambdas: new LambdaTrials(ctx, context), contextual: new ContextualExpressionTrials(ctx, context),
-            constructTask: context.Resolver.ConstructTask, retypesArrays: retypesArrays, readsEnums: !ctx.Enums.IsWithheld));
-
-        if(choice.Selected is null)
-        {
-            var name = MistType.StripArity(definition.Name);
-
-            choice.FailureExpression = OverloadFailure.Retain(
-                choice, declared, arguments,
-                $"constructor '{name}'", node, context.Diagnostics);
-        }
-
-        return (arguments, choice);
-    }
-
-    private static OverloadChoice<Constructor> ImplicitConstruction(
-        ConcreteType definition, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node, BuilderContext context, IMistType written)
-    {
-        var wrapped = written is Newtype ? definition : definition.CloneSource;
-        var takesValue = wrapped is { IsIntrinsic: true } && arguments is [var value]
-            && context.ProgramModel.TypeInterner.Describe(value).To(wrapped).IsProven;
-        var lacksParameterless = LacksParameterlessConstructor(definition);
-        var choice = new OverloadChoice<Constructor> { Selected = null, NoArityMatch = arguments.Count > 0 ? !takesValue : lacksParameterless };
-
-        if(choice.NoArityMatch)
-        {
-            var implicitConstructor = new Constructor(definition.Name, definition, [], new MemberModifiers { Accessibility = Accessibility.Public })
-            {
-                DeclaringType = definition,
-            };
-
-            choice.FailureExpression = OverloadFailure.Retain(
-                choice, lacksParameterless ? [] : [implicitConstructor], arguments,
-                $"constructor '{MistType.StripArity(definition.Name)}'", node, context.Diagnostics);
-        }
-
-        return choice;
-    }
-
-    /// <summary>
-    /// Standard declares the constructors an intrinsic class has, except that <c>ValueTask</c>, a Mist class over a
-    /// CLR struct, keeps the struct's own parameterless one. Asked only of a type that declares none.
-    /// </summary>
-    private static bool LacksParameterlessConstructor(ConcreteType definition)
-    {
-        return definition is ClassType { IsIntrinsic: true } && definition.FullyQualifiedName != WellKnownTypes.ValueTaskGeneric.FullyQualifiedName;
     }
 
     private static Expression BindInterpolatedString(InterpolatedStringExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)

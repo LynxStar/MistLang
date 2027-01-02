@@ -43,11 +43,3 @@ internal sealed class AsExpression(
 
     public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 }
-
-internal enum AsConversionKind
-{
-    Identity,
-    Widening,
-    Narrowing,
-    UnionExtraction,
-}

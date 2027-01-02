@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -13,14 +14,13 @@ internal static partial class OverloadResolution
     {
         return CallForm.Close(
             candidate.ParametersList, substitution, arguments, interner,
-            (argument, collection) => TakesElements(argument, collection, interner, retypesArrays)
-                || (retypesArrays && ErasesLength(argument.Type, collection, interner)));
+            (argument, collection) => ArrayLiteralTargeting.TakesWhole(
+                argument, collection, retypesArrays, () => ErasesLength(argument.Type, collection, interner), new ArrayLiteralFacts(interner)));
     }
 
     private static bool TakesElements(Expression argument, IMistType parameter, TypeInterner interner, bool retypesArrays)
     {
-        return argument is ArrayLiteralExpression literal
-            && (retypesArrays || literal.HasNoCommonType)
-            && ArrayLiteralConversion.Fits(literal, parameter, interner);
+        return argument is ArrayLiteralExpression
+            && ArrayLiteralTargeting.Takes(argument, parameter, retypesArrays, new ArrayLiteralFacts(interner));
     }
 }

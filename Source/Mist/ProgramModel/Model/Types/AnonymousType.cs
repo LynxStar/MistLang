@@ -1,5 +1,4 @@
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
@@ -19,8 +18,8 @@ internal sealed class AnonymousType : MistType
 {
     public AnonymousType(IReadOnlyList<string> memberNames, IReadOnlyList<IMistType> memberTypes)
         : base(
-            BuildName(memberNames, memberTypes, qualify: false),
-            BuildName(memberNames, memberTypes, qualify: true),
+            AnonymousTypePlan.Spell(memberNames, memberTypes, qualify: false),
+            AnonymousTypePlan.Spell(memberNames, memberTypes, qualify: true),
             new Scope(null),
             declaringType: null)
     {
@@ -37,29 +36,12 @@ internal sealed class AnonymousType : MistType
     {
         var fields = new List<Field>(memberNames.Count);
 
-        for(var i = 0; i < memberNames.Count; i++)
+        foreach(var plan in AnonymousTypePlan.Fields(memberNames, memberTypes))
         {
             fields.Add(new Field(
-                memberNames[i],
-                memberTypes[i],
-                OwnershipKind.Unrestricted,
-                new MemberModifiers { Accessibility = Accessibility.Public }));
+                plan.Name, plan.Type, plan.Ownership, new MemberModifiers { Accessibility = plan.Access }));
         }
 
         return fields;
-    }
-
-    private static string BuildName(
-        IReadOnlyList<string> memberNames, IReadOnlyList<IMistType> memberTypes, bool qualify)
-    {
-        var parts = new string[memberNames.Count];
-
-        for(var i = 0; i < memberNames.Count; i++)
-        {
-            var typeName = qualify ? memberTypes[i].FullyQualifiedName : memberTypes[i].Name;
-            parts[i] = $"{memberNames[i]}: {typeName}";
-        }
-
-        return $"{{ {string.Join(", ", parts)} }}";
     }
 }

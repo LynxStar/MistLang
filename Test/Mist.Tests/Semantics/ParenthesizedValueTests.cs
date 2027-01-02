@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,18 +11,84 @@ namespace Mist.Tests.Semantics;
 
 public sealed class ParenthesizedValueTests
 {
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("x | (y)", true)]
+    [InlineData("x | int", false)]
+    [InlineData("x | y[]", false)]
+    [InlineData("pure X", false)]
+    [InlineData("x | (y | z?)", false)]
+    [InlineData("(x)[]", false)]
+    [InlineData("Outer<T>.Inner<U>.Leaf[Count]", true)]
+    [InlineData("Outer<T>.Inner<U>.Leaf<V>", false)]
+    [InlineData("Outer<T>.Leaf[]", false)]
+    public void EveryUnionArmMustHaveAnExpressionSpelling(string text, bool expected)
+    {
+        var target = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseTypeReference);
+        Assert.Equal(expected, ParenthesizedValue.CanBeValue(target));
+    }
+
     [Fact]
     [Trait("Tier", "1")]
-    public void EveryUnionArmMustHaveAnExpressionSpelling()
+    public void OrIsOutsideThePendingOperatorStack()
     {
-        var target = ParsedSyntax.Parse("x | (y)", MistParser.WithPositions.ParseTypeReference);
-        Assert.True(ParenthesizedValue.CanBeValue(target));
+        Assert.Throws<ArgumentOutOfRangeException>(() => OperatorBinder.Precedence(BinaryOperatorKind.BitwiseOr));
+    }
 
-        target = ParsedSyntax.Parse("x | int", MistParser.WithPositions.ParseTypeReference);
-        Assert.False(ParenthesizedValue.CanBeValue(target));
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("x < < y", "<<")]
+    [InlineData("x > > y", ">>")]
+    public void SeparatedBracketsReportAtTheShift(string text, string spelling)
+    {
+        var fragments = Locals();
+        var node = ParsedSyntax.Parse(text, MistParser.WithPositions.ParseBitwiseXor);
+        var op = Assert.Single(node.Left.Left.Group0).Operator;
+        _ = OperatorBinder.BindBitwiseXor(node, fragments.Binding, fragments.Builder);
 
-        target = ParsedSyntax.Parse("x | y[]", MistParser.WithPositions.ParseTypeReference);
-        Assert.False(ParenthesizedValue.CanBeValue(target));
+        var error = Assert.Single(fragments.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0122", error.Number.Value);
+        Assert.Equal($"Write '{spelling}' with nothing between the two brackets.", error.Message);
+        var location = Assert.IsType<SourceRange>(error.Location);
+        Assert.Equal((op.Span.Start, op.Span.Length), (location.Offset, location.Length));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void RecoveredXorFollowsTheRangeAndPrecedesAnotherRecoveredSubtraction()
+    {
+        var fragments = Locals();
+        var node = ParsedSyntax.Parse("x..(y) ^ (z) - w", MistParser.WithPositions.ParseBitwiseXor);
+
+        var xor = Assert.IsType<BinaryExpression>(OperatorBinder.BindBitwiseXor(node, fragments.Binding, fragments.Builder));
+        Assert.Equal(BinaryOperatorKind.ExclusiveOr, xor.OperatorKind);
+        var range = Assert.IsType<RangeExpression>(xor.Left);
+        Assert.NotNull(range.Start);
+        Assert.NotNull(range.End);
+        Assert.Equal(BinaryOperatorKind.Subtract, Assert.IsType<BinaryExpression>(xor.Right).OperatorKind);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void SyntaxOnlyRecoveryKeepsThePrefixAndQualifiedIndexAnchors()
+    {
+        var node = ParsedSyntax.Parse("~-(x.y[z.w] | q) ^ w", MistParser.WithPositions.ParseUnary);
+        var split = Assert.IsType<ParenthesizedValue.Infix>(ParenthesizedValue.Split(node, null));
+        var prefix = Assert.IsType<BitwiseNotUnaryNode>(split.Left);
+        var left = Assert.IsType<PostfixExpressionUnaryNode>(Assert.IsType<NegateUnaryNode>(prefix.Operand).Operand);
+        Assert.Same(node.Origin, prefix.Origin);
+        Assert.Equal((node.Span.Start, left.Span.End), (prefix.Span.Start, prefix.Span.End));
+
+        var group = Assert.IsType<ParenthesizedExpressionPrimaryNode>(left.Primary.Target);
+        var chain = BitwiseSyntax.Bound(group.Inner.AsAssignment().Target);
+        var unary = Assert.IsType<NonRangeRangeNode>(chain.Left.Left.Left.Left.Left).Operand;
+        var suffixes = Assert.IsType<PostfixExpressionUnaryNode>(unary).Primary.Suffix;
+        var member = Assert.IsType<MemberAccessSuffixPostfixSuffixNode>(suffixes[0]);
+        var index = Assert.IsType<IndexSuffixPostfixSuffixNode>(suffixes[1]);
+        Assert.Same(node.Origin, member.Origin);
+        Assert.Same(node.Origin, index.Origin);
+        Assert.Equal((5, 1), (member.Span.Start, member.Span.Length));
+        Assert.Equal((6, 5), (index.Span.Start, index.Span.Length));
     }
 
     [Fact]

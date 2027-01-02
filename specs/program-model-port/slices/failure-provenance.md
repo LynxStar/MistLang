@@ -57,7 +57,7 @@ found, and whether the access is conditional. `FailureProvenance` decides what t
 
 | File | Role | Removed when |
 |---|---|---|
-| `Construction/Binding/FailureProvenance.ProgramModelSeed.cs` | Seed twin for the default build | The default build starts from a Mist compiler |
+| `Construction/Binding/FailureProvenance.ProgramModelSeed.cs`, `BoundOperation.ProgramModelSeed.cs` | Seed twins for the default build | The default build starts from a Mist compiler |
 | `Construction/Binding/BoundFailureView.cs` | Reads an expression class as a `BoundOperation` | The bound expressions are Mist's |
 | `Construction/Binding/PriorFailure.cs`, `FailureDependency.cs` | Keep the binder and Stage 5 call sites, and hand each question to the slice | Their callers are Mist's |
 | `Expression : IFailureValue` | Lets the slice hold a node | `Expression` is Mist's |

@@ -25,7 +25,9 @@ The pair/list lives for one normalization call. Entities are borrowed for the mo
 no source anchor, diagnostic, mutable construction state or finished model is created or changed.
 No eager list replaces an observable lazy result. The removal list is private to its caller.
 The interner alone owns flattening, canonical order, duplicate removal, single-member collapse
-and canonical identity. The adapters keep every existing caller signature, including backend
+and canonical identity. Mist has no throw statement. `MissingPresent()` transports the existing CLR invariant exception;
+Mist decides when it is needed, with no predicate or search in that adapter.
+The adapters keep every existing caller signature, including backend
 callers. No consumer, interner, comparison, analyzer, emitter or shared fixture changes.
 
 ## Bridge
@@ -33,7 +35,7 @@ callers. No consumer, interner, comparison, analyzer, emitter or shared fixture 
 | File | Purpose | Removal condition |
 |---|---|---|
 | `ProgramModel/OptionalUnion.cs` | Stable internal API forwarding to selected decisions | Consumers can call Mist directly after entity migration |
-| `ProgramModel/OptionalTypeFacts.cs` | Ordinary adapter for concrete union membership, special C# entity forms and constructed/declared definition facts | Entity contracts expose those same facts after their migration |
+| `ProgramModel/OptionalTypeFacts.cs` | Ordinary adapter for concrete union membership, special C# entity forms, constructed/declared definition facts and CLR exception transport | Entity contracts expose those same facts after their migration and Mist can throw directly |
 | `Construction/Binding/OptionalLifting.cs` | Applies the selected constituent decision through the existing interner | Interner is accessible directly from Mist |
 | `ProgramModel/OptionalDecisions.ProgramModelSeed.cs` | Default-build twin, discovered by existing seed glob | Default compiler starts from Mist; never compiled in Mist-backed build |
 

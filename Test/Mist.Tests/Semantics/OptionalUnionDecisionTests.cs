@@ -220,6 +220,11 @@ public sealed class OptionalUnionDecisionTests
             Calls.Add("form");
             return OptionalTypeFacts.Instance.Form(type);
         }
+
+        public IMistType MissingPresent()
+        {
+            return OptionalTypeFacts.Instance.MissingPresent();
+        }
     }
 
     private sealed class ContractUnion : IUnionType

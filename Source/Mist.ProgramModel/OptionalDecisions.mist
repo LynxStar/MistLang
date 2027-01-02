@@ -21,6 +21,7 @@ public abstract IOptionalTypeFacts
     IMistType Definition(IMistType entity);
     bool IsNonSourceDeclared(IMistType definition);
     OptionalReceiverForm Form(IMistType entity);
+    IMistType MissingPresent();
 }
 
 public static class OptionalDecisions
@@ -64,7 +65,7 @@ public static class OptionalDecisions
             }
         }
 
-        throw new InvalidOperationException("Sequence contains no matching element");
+        return facts.MissingPresent();
     }
 
     public static IReadOnlyList<IMistType>? LiftConstituents(IMistType entity, IMistType voidType, IOptionalTypeFacts facts)

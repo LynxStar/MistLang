@@ -35,4 +35,9 @@ internal sealed class OptionalTypeFacts : IOptionalTypeFacts
             _ => OptionalReceiverForm.Ordinary,
         };
     }
+
+    public IMistType MissingPresent()
+    {
+        throw new InvalidOperationException("Sequence contains no matching element");
+    }
 }

@@ -3,7 +3,7 @@
 This slice follows the [port requirements](../requirements.md) and [design](../design.md). It covers
 [generic discipline 1-3](../../generic-discipline-and-borrow-contracts/requirements.md) and the storage
 choices of [ownership](../../ownership-v3/requirements.md) where a class is closed over its discipline slot.
-It starts at `ClassType.Project`, which `TypeInterner`, `TypeSubstitution` and `ConstraintClosureRegistry`
+It starts at `ClassType.Project`, which `TypeInterner`, `TypeSubstitution` and `ClosingEntities`
 call before they form a construction, and ends at the chosen definition and arguments. Creating the
 projections, interner keys, constraint checking and ownership proofs are outside it.
 

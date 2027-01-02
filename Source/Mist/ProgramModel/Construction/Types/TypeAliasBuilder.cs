@@ -7,17 +7,9 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Types;
 
-internal sealed class TypeAliasBuilder
+internal sealed class TypeAliasBuilder(BuilderContext context, ScopeResolver scopeResolver)
 {
-    private readonly ScopeResolver scopeResolver;
-    private readonly BuilderContext context;
-    private readonly HashSet<TypeAlias> building = [];
-
-    public TypeAliasBuilder(BuilderContext context, ScopeResolver scopeResolver)
-    {
-        this.context = context;
-        this.scopeResolver = scopeResolver;
-    }
+    private readonly TypeAliasConstruction construction = new(new AliasEntities(context, scopeResolver));
 
     /// <summary>
     /// Re-entrant: an alias whose target names a later-declared alias is completed on demand from
@@ -28,100 +20,83 @@ internal sealed class TypeAliasBuilder
     /// </summary>
     public void Build(TypeAlias typeDef)
     {
-        if(typeDef.AliasedType is not null)
+        if(!construction.Begin(typeDef))
         {
-            return;
-        }
-
-        if(!building.Add(typeDef))
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.CyclicTypeAlias, typeDef.DeclarationNode, null, new NameValue(MistType.StripArity(typeDef.Name)));
-            typeDef.AliasedType = ErrorType.Instance;
-            typeDef.IsFailed = true;
             return;
         }
 
         try
         {
-            BuildCore(typeDef);
+            construction.Build(typeDef);
         }
         finally
         {
-            _ = building.Remove(typeDef);
+            construction.End(typeDef);
         }
     }
 
-    private void BuildCore(TypeAlias typeDef)
+    private sealed class AliasEntities(BuilderContext context, ScopeResolver scopeResolver) : ITypeAliasEntities
     {
-        var decl = typeDef.DeclarationNode;
-        var modifiers = ModifierBuilder.Build(decl, context.Diagnostics, typeDef.DeclaringType);
-
-        typeDef.Modifiers = modifiers;
-
-        new ConstraintResolver(context, scopeResolver).Resolve(decl.Constraints, typeDef.TypeParametersList, typeDef.Scope);
-
-        var target = decl.Type is { RefinableSingleTypeExprs.Length: 0, First.Refinement: null }
-            ? TargetName(decl.Type.First.Type) : null;
-        var resolved = context.ProgramModel.ConstructorConstraintClosures.BindSubstitutionTarget(typeDef, typeDef.Scope, target, () => ResolveTarget(typeDef));
-        SetAliasedType(typeDef, resolved);
-    }
-
-    private IMistType ResolveTarget(TypeAlias typeDef)
-    {
-        var refinableExpr = typeDef.DeclarationNode.Type;
-
-        if(refinableExpr.RefinableSingleTypeExprs.Length > 0)
+        public TypeAliasDeclarationNode Declaration(ITypeAlias alias)
         {
-            var constituents = new List<IMistType>(refinableExpr.RefinableSingleTypeExprs.Length + 1)
-            {
-                ResolvePossiblyRefined(refinableExpr.First, typeDef)
-            };
+            return ((TypeAlias)alias).DeclarationNode;
+        }
 
-            foreach(var constituent in refinableExpr.RefinableSingleTypeExprs)
-            {
-                constituents.Add(ResolvePossiblyRefined(constituent, typeDef));
-            }
+        public IMistType FailureType()
+        {
+            return ErrorType.Instance;
+        }
 
-            context.ProgramModel.CompositeApplications.Record(CompositeKind.Union, constituents, refinableExpr, typeDef.Scope);
+        public void ReportCycle(ITypeAlias alias)
+        {
+            context.Diagnostics.ReportAtNodeTyped(
+                ProgramModelDiagnostics.CyclicTypeAlias, Declaration(alias), null, new NameValue(MistType.StripArity(alias.Name)));
+        }
+
+        public void Complete(ITypeAlias alias, IMistType target)
+        {
+            ((TypeAlias)alias).AliasedType = target;
+        }
+
+        public void MarkFailed(ITypeAlias alias)
+        {
+            ((TypeAlias)alias).IsFailed = true;
+        }
+
+        public void ResolveModifiers(ITypeAlias alias)
+        {
+            var declared = (TypeAlias)alias;
+            declared.Modifiers = ModifierBuilder.Build(declared.DeclarationNode, context.Diagnostics, declared.DeclaringType);
+        }
+
+        public void ResolveConstraints(ITypeAlias alias)
+        {
+            var declared = (TypeAlias)alias;
+            new ConstraintResolver(context, scopeResolver).Resolve(
+                declared.DeclarationNode.Constraints, declared.TypeParametersList, declared.Scope);
+        }
+
+        public IMistType BindTarget(ITypeAlias alias, SingleTypeRefNode? target, Func<IMistType> resolve)
+        {
+            var declared = (TypeAlias)alias;
+            return context.ProgramModel.ConstructorConstraintClosures.BindSubstitutionTarget(declared, declared.Scope, target, resolve);
+        }
+
+        public TypeResolution Resolve(ITypeAlias alias, SingleTypeRefNode written)
+        {
+            return scopeResolver.ResolveWithFailure(written, ((TypeAlias)alias).Scope);
+        }
+
+        public IMistType Refine(ITypeAlias alias, IMistType baseType, RefinementPredicateNode refinement)
+        {
+            return TypeInterner.CreateRefinedType(
+                baseType, refinement, alias.Name, PredicateParameters.Of(refinement, (TypeAlias)alias));
+        }
+
+        public IMistType Unite(ITypeAlias alias, IReadOnlyList<IMistType> constituents, RefinableTypeExpressionNode written)
+        {
+            context.ProgramModel.CompositeApplications.Record(CompositeKind.Union, constituents, written, ((TypeAlias)alias).Scope);
             return context.ProgramModel.TypeInterner.GetOrCreateUnionType(constituents);
         }
-
-        return ResolvePossiblyRefined(refinableExpr.First, typeDef);
-    }
-
-    private static SingleTypeRefNode? TargetName(SingleTypeRefNode type)
-    {
-        return type switch
-        {
-            NamedSingleTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null } => type,
-            NestedGenericSingleTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null } => type,
-            ParenthesizedTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null, Inner: { SingleTypeRefs.Length: 0 } inner }
-                => TargetName(inner.First),
-            _ => null,
-        };
-    }
-
-    /// <summary>
-    /// A cycle detected while resolving the target has already assigned <see cref="ErrorType"/>
-    /// to THIS alias and reported it; overwriting that with the resolution result would let the
-    /// cyclic alias masquerade as its (error-tainted) target.
-    /// </summary>
-    private static void SetAliasedType(TypeAlias typeDef, IMistType resolved)
-    {
-        typeDef.AliasedType ??= resolved;
-    }
-
-    private IMistType ResolvePossiblyRefined(RefinableSingleTypeExprNode node, TypeAlias alias)
-    {
-        var resolution = scopeResolver.ResolveWithFailure(node.Type, alias.Scope);
-        alias.IsFailed |= resolution.IsFailed;
-        var baseType = resolution.Type;
-
-        if(node.Refinement is not null)
-        {
-            return TypeInterner.CreateRefinedType(baseType, node.Refinement, alias.Name, PredicateParameters.Of(node.Refinement, alias));
-        }
-
-        return baseType;
     }
 }

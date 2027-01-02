@@ -44,29 +44,29 @@ public static class WriteTargets
     public static bool HasFailedType(IFailureValue value, IAssignmentTargetFacts facts)
     {
         var kind = facts.Kind(value);
-        if(kind == AssignmentValueKind.Local)
+        if((int)kind == (int)AssignmentValueKind.Local)
         {
             return facts.DeclaredTypeFailed(value) || (facts.IsError(value.Type) && facts.InitializerFailed(value));
         }
 
-        if(kind == AssignmentValueKind.Field || kind == AssignmentValueKind.Property
-            || kind == AssignmentValueKind.BackingField || kind == AssignmentValueKind.ExtensionProperty
-            || kind == AssignmentValueKind.Index || kind == AssignmentValueKind.Array)
+        if((int)kind == (int)AssignmentValueKind.Field || (int)kind == (int)AssignmentValueKind.Property
+            || (int)kind == (int)AssignmentValueKind.BackingField || (int)kind == (int)AssignmentValueKind.ExtensionProperty
+            || (int)kind == (int)AssignmentValueKind.Index || (int)kind == (int)AssignmentValueKind.Array)
         {
             return facts.DeclaredTypeFailed(value);
         }
 
-        if(kind == AssignmentValueKind.Error)
+        if((int)kind == (int)AssignmentValueKind.Error)
         {
             return facts.FailedStorageType(value) is not void;
         }
 
-        return kind == AssignmentValueKind.Member && HasFailedMemberType(facts.Member(value), facts);
+        return (int)kind == (int)AssignmentValueKind.Member && HasFailedMemberType(facts.Member(value), facts);
     }
 
     public static IMistType ContextualType(IFailureValue value, IAssignmentTargetFacts facts)
     {
-        if(facts.Kind(value) == AssignmentValueKind.Error && facts.FailedStorageType(value) is IMistType storage)
+        if((int)facts.Kind(value) == (int)AssignmentValueKind.Error && facts.FailedStorageType(value) is IMistType storage)
         {
             return storage;
         }
@@ -90,24 +90,24 @@ public static class WriteTargets
         while(true)
         {
             var kind = facts.Kind(current);
-            if(kind == AssignmentSyntaxKind.Postfix)
+            if((int)kind == (int)AssignmentSyntaxKind.Postfix)
             {
                 return current;
             }
 
-            if(kind == AssignmentSyntaxKind.VoidCoalescing || kind == AssignmentSyntaxKind.LogicalOr
-                || kind == AssignmentSyntaxKind.LogicalAnd || kind == AssignmentSyntaxKind.Equality
-                || kind == AssignmentSyntaxKind.Comparison || kind == AssignmentSyntaxKind.BitwiseOr
-                || kind == AssignmentSyntaxKind.BitwiseXor || kind == AssignmentSyntaxKind.BitwiseAnd
-                || kind == AssignmentSyntaxKind.Shift || kind == AssignmentSyntaxKind.Additive
-                || kind == AssignmentSyntaxKind.Multiplicative)
+            if((int)kind == (int)AssignmentSyntaxKind.VoidCoalescing || (int)kind == (int)AssignmentSyntaxKind.LogicalOr
+                || (int)kind == (int)AssignmentSyntaxKind.LogicalAnd || (int)kind == (int)AssignmentSyntaxKind.Equality
+                || (int)kind == (int)AssignmentSyntaxKind.Comparison || (int)kind == (int)AssignmentSyntaxKind.BitwiseOr
+                || (int)kind == (int)AssignmentSyntaxKind.BitwiseXor || (int)kind == (int)AssignmentSyntaxKind.BitwiseAnd
+                || (int)kind == (int)AssignmentSyntaxKind.Shift || (int)kind == (int)AssignmentSyntaxKind.Additive
+                || (int)kind == (int)AssignmentSyntaxKind.Multiplicative)
             {
                 if(facts.TailCount(current) != 0)
                 {
                     return void;
                 }
             }
-            else if(kind != AssignmentSyntaxKind.NonRange && kind != AssignmentSyntaxKind.PostfixUnary)
+            else if((int)kind != (int)AssignmentSyntaxKind.NonRange && (int)kind != (int)AssignmentSyntaxKind.PostfixUnary)
             {
                 return void;
             }
@@ -135,10 +135,10 @@ public static class WriteTargets
         }
 
         var target = facts.Left(postfix);
-        if(facts.Kind(target) == AssignmentSyntaxKind.Parenthesized)
+        if((int)facts.Kind(target) == (int)AssignmentSyntaxKind.Parenthesized)
         {
             var inner = facts.Left(target);
-            if(facts.Kind(inner) != AssignmentSyntaxKind.AssignmentExpression)
+            if((int)facts.Kind(inner) != (int)AssignmentSyntaxKind.AssignmentExpression)
             {
                 return void;
             }

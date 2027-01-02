@@ -13,7 +13,21 @@ fi
 storm="$(cd "$1" && pwd -P)"
 mkdir -p "$2"
 folder="$(cd "$2" && pwd -P)"
+marker="$folder/.program-model-target"
+contents="$(ls -A "$folder")"
+if [ -n "$contents" ] && [ ! -f "$marker" ]; then
+    printf '%s: not empty and not an earlier output of this script; name a new or empty folder\n' "$folder" >&2
+    exit 2
+fi
+case "$storm/" in
+    "$folder"/*)
+        printf '%s: holds the Storm target this build reads; name another folder\n' "$folder" >&2
+        exit 2
+        ;;
+esac
+
 cli="${MIST_CLI:-$(find "$repo/Source/Mist.CLI/bin/Debug/net10.0" -name mist.dll -not -path '*/publish/*' -print -quit)}"
+touch "$marker"
 rm -rf "$folder/source" "$folder/bin" "$folder/csharp"
 mkdir -p "$folder/source"
 cp -R "$repo/Source/Mist.ProgramModel/." "$folder/source"

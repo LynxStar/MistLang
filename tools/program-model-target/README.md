@@ -13,6 +13,9 @@ tools/storm-target/build.sh /tmp/storm-target
 tools/program-model-target/build.sh /tmp/storm-target/bin /tmp/program-model
 ```
 
+The output folder must be new, empty or an earlier output of this script, which a `.program-model-target` file marks.
+The script refuses any other folder before it removes anything.
+
 Then build and test a second checkout on both. They must be environment variables, since the test ledger builds too.
 
 ```bash

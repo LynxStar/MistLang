@@ -137,6 +137,16 @@ public sealed class AttributeClassResolutionTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    [Fact]
+    public void AFailedDeclarationPassStopsDeferringTheAttributesAfterIt()
+    {
+        var mark = Declare(Class("MarkAttribute", attributeBase));
+
+        _ = Assert.Throws<InvalidOperationException>(() => f.Builder.Attributes.Defer(() => throw new InvalidOperationException()));
+
+        Assert.Same(mark, Apply("[Mark]").AttributeType);
+    }
+
     private void AssertTypeValue(ClassType definition, string argument, Expression value)
     {
         var literal = Assert.IsType<TypeLiteralExpression>(value);

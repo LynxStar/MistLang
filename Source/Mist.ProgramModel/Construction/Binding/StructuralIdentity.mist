@@ -1,0 +1,347 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public sealed class StructuralIdentity
+{
+    private readonly ITypeRelationFacts facts;
+    private readonly func<IMistType, IMistType, bool> same;
+    private readonly func<IMistType, IMistType, bool> ignoringNames;
+    private readonly func<IConstructedType, bool> selfClosed;
+
+    public StructuralIdentity(ITypeRelationFacts facts)
+    {
+        this.facts = facts;
+        this.same = this.Same;
+        this.ignoringNames = this.DiffersAtMostInTupleNames;
+        this.selfClosed = owner => this.IsSelfClosed(owner);
+    }
+
+    public bool Same(IMistType left, IMistType right)
+    {
+        var first = this.AsItsBodyNamesIt(left);
+        var second = this.AsItsBodyNamesIt(right);
+        if (Object.ReferenceEquals(first, second))
+        {
+            return true;
+        }
+
+        if (this.facts.AsAlias(first) is ITypeAlias a && a.AliasedType is IMistType target)
+        {
+            return this.Same(target, second);
+        }
+
+        if (this.facts.AsAlias(second) is ITypeAlias b && b.AliasedType is IMistType other)
+        {
+            return this.Same(first, other);
+        }
+
+        if (this.facts.Construction(first) is IConstructedType x && this.HasAliasTarget(x))
+        {
+            return this.Same(this.facts.Expand(x), second);
+        }
+
+        if (this.facts.Construction(second) is IConstructedType y && this.HasAliasTarget(y))
+        {
+            return this.Same(first, this.facts.Expand(y));
+        }
+
+        if (first is IQualifiedType || second is IQualifiedType)
+        {
+            return first is IQualifiedType q && second is IQualifiedType r && q.Ownership == r.Ownership
+                && this.Same(q.ReferentType, r.ReferentType);
+        }
+
+        if (first is INamedTupleType named)
+        {
+            return this.Same(named.Underlying, second);
+        }
+
+        if (second is INamedTupleType alsoNamed)
+        {
+            return this.Same(first, alsoNamed.Underlying);
+        }
+
+        if (this.facts.Pack(first) is IMistType pack && this.facts.Pack(second) is IMistType otherPack)
+        {
+            return Object.ReferenceEquals(pack, otherPack) && this.facts.Index(first) == this.facts.Index(second);
+        }
+
+        if (this.facts.IsParameter(first))
+        {
+            return this.facts.IsParameter(second) && this.facts.SameParameter(first, second);
+        }
+
+        if (this.facts.IsParameter(second))
+        {
+            return false;
+        }
+
+        if (this.facts.IsUnknown(first) && this.facts.IsUnknown(second))
+        {
+            return true;
+        }
+
+        return this.CompareShape(first, second, this.same, false);
+    }
+
+    private bool HasAliasTarget(IConstructedType entity)
+    {
+        return this.facts.AsAlias(entity.Definition) is ITypeAlias alias && alias.AliasedType is not void;
+    }
+
+    public bool DiffersAtMostInTupleNames(IMistType left, IMistType right)
+    {
+        if (Object.ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is INamedTupleType first)
+        {
+            return this.DiffersAtMostInTupleNames(first.Underlying, right);
+        }
+
+        if (right is INamedTupleType second)
+        {
+            return this.DiffersAtMostInTupleNames(left, second.Underlying);
+        }
+
+        if (left is IQualifiedType a && right is IQualifiedType b)
+        {
+            return a.Ownership == b.Ownership && this.DiffersAtMostInTupleNames(a.ReferentType, b.ReferentType);
+        }
+
+        return this.CompareShape(left, right, this.ignoringNames, true);
+    }
+
+    private bool CompareShape(IMistType left, IMistType right, func<IMistType, IMistType, bool> compare, bool namesOnly)
+    {
+        if (this.facts.Construction(left) is IConstructedType a && this.facts.Construction(right) is IConstructedType b)
+        {
+            if (namesOnly)
+            {
+                if (!Object.ReferenceEquals(a.Definition, b.Definition) || !Object.Equals(this.facts.ArrayRank(a), this.facts.ArrayRank(b)))
+                {
+                    return false;
+                }
+            }
+            else if (!this.Same(a.Definition, b.Definition))
+            {
+                return false;
+            }
+
+            return TypePairing.Construction(a, b, compare, this.selfClosed, false);
+        }
+
+        if (left is ITupleType tuple && right is ITupleType otherTuple)
+        {
+            return TypePairing.Tuple(tuple, otherTuple, compare);
+        }
+
+        if (this.facts.Union(left) is IUnionType union && this.facts.Union(right) is IUnionType otherUnion)
+        {
+            return TypePairing.SameConstituents(union, otherUnion, compare);
+        }
+
+        if (this.facts.AsFunction(left) is IFunctionType f && this.facts.AsFunction(right) is IFunctionType g)
+        {
+            return f.IsPure == g.IsPure
+                && (!namesOnly || Object.ReferenceEquals(this.facts.DelegateType(f), this.facts.DelegateType(g)))
+                && TypePairing.Signature(f, g, compare, false);
+        }
+
+        if (namesOnly)
+        {
+            return false;
+        }
+
+        if (this.facts.SpreadOperand(left) is IMistType x && this.facts.SpreadOperand(right) is IMistType y)
+        {
+            return this.Same(x, y);
+        }
+
+        if (this.facts.LiftedDomain(left) is IMistType domain && this.facts.LiftedDomain(right) is IMistType otherDomain)
+        {
+            return this.Same(domain, otherDomain) && this.SameValue(this.facts.LiftedValue(left), this.facts.LiftedValue(right));
+        }
+
+        if (this.facts.Refinement(left) is IRefinedType first && this.facts.Refinement(right) is IRefinedType second)
+        {
+            return Object.ReferenceEquals(this.facts.Declaration(first), this.facts.Declaration(second))
+                && this.Same(first.BaseType, second.BaseType) && !this.facts.Distinct(first, second);
+        }
+
+        return !this.IsStructure(left) && !this.IsStructure(right) && this.facts.IsIdentity(left, right);
+    }
+
+    private bool IsStructure(IMistType entity)
+    {
+        return this.facts.Construction(entity) is not void || entity is ITupleType || this.facts.Union(entity) is not void
+            || this.facts.AsFunction(entity) is not void || this.facts.SpreadOperand(entity) is not void
+            || this.facts.LiftedDomain(entity) is not void || this.facts.Refinement(entity) is not void;
+    }
+
+    private bool SameValue(object left, object right)
+    {
+        if (this.facts.PackElements(left) is IReadOnlyList<IMistType> first && this.facts.PackElements(right) is IReadOnlyList<IMistType> second)
+        {
+            return TypePairing.Pack(first, second, this.same);
+        }
+
+        return Object.Equals(left, right);
+    }
+
+    public IMistType AsItsBodyNamesIt(IMistType entity)
+    {
+        if (this.facts.Construction(entity) is IConstructedType nested && nested.TypeArguments.Count == 0
+            && nested.Enclosing is IConstructedType owner && this.IsSelfClosed(owner))
+        {
+            return nested.Definition;
+        }
+
+        return entity;
+    }
+
+    public bool IsSelfClosed(IConstructedType? enclosing)
+    {
+        if (enclosing is IConstructedType owner)
+        {
+            if (this.facts.Parameters(owner.Definition) is IReadOnlyList<IMistType> parameters)
+            {
+                var arguments = owner.TypeArguments;
+                if (arguments.Count != parameters.Count)
+                {
+                    return false;
+                }
+
+                for (var i = 0; i < arguments.Count; i = i + 1)
+                {
+                    if (!Object.ReferenceEquals(arguments[i], parameters[i]))
+                    {
+                        return false;
+                    }
+                }
+
+                return this.IsSelfClosed(owner.Enclosing);
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    public bool HasQualification(IMistType entity)
+    {
+        if (entity is IQualifiedType)
+        {
+            return true;
+        }
+
+        if (this.facts.AsAlias(entity) is void && !this.IsStructure(entity))
+        {
+            return false;
+        }
+
+        if (this.facts.LiftedDomain(entity) is not void && this.facts.PackElements(this.facts.LiftedValue(entity)) is void)
+        {
+            return false;
+        }
+
+        return this.Visit(entity, this.facts.ReferenceSet());
+    }
+
+    private bool Visit(IMistType entity, HashSet<IMistType> visited)
+    {
+        if (!visited.Add(entity))
+        {
+            return false;
+        }
+
+        if (entity is IQualifiedType)
+        {
+            return true;
+        }
+
+        if (this.facts.AsAlias(entity) is ITypeAlias alias && alias.AliasedType is IMistType target)
+        {
+            return this.Visit(target, visited);
+        }
+
+        if (this.facts.Refinement(entity) is IRefinedType refined)
+        {
+            return this.Visit(refined.BaseType, visited);
+        }
+
+        if (this.facts.Construction(entity) is IConstructedType constructed)
+        {
+            return (this.facts.AsAlias(constructed.Definition) is not void && this.Visit(constructed.Definition, visited))
+                || this.VisitAny(constructed.TypeArguments, visited)
+                || (constructed.Enclosing is IConstructedType owner && this.Visit(owner, visited));
+        }
+
+        if (entity is ITupleType tuple)
+        {
+            return this.VisitAny(tuple.ElementTypes, visited);
+        }
+
+        if (this.facts.Union(entity) is IUnionType union)
+        {
+            return this.VisitAny(union.Constituents, visited);
+        }
+
+        if (this.facts.AsFunction(entity) is IFunctionType signature)
+        {
+            return this.Visit(signature.ReturnType, visited) || this.VisitAny(signature.ParameterTypes, visited);
+        }
+
+        if (this.facts.SpreadOperand(entity) is IMistType operand)
+        {
+            return this.Visit(operand, visited);
+        }
+
+        return this.facts.LiftedDomain(entity) is not void
+            && this.facts.PackElements(this.facts.LiftedValue(entity)) is IReadOnlyList<IMistType> elements
+            && this.VisitAny(elements, visited);
+    }
+
+    private bool VisitAny(IReadOnlyList<IMistType> items, HashSet<IMistType> visited)
+    {
+        for (var i = 0; i < items.Count; i = i + 1)
+        {
+            var item = items[i];
+            if (this.Visit(item, visited))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public bool RequiresErasedQualification(IMistType source, IMistType target)
+    {
+        if ((!this.HasQualification(source) && !this.HasQualification(target)) || this.facts.IsVoid(target)
+            || this.facts.IsWithinAsItself(source, target))
+        {
+            return false;
+        }
+
+        if (this.facts.Union(source) is IUnionType union)
+        {
+            for (var i = 0; i < union.Constituents.Count; i = i + 1)
+            {
+                var part = union.Constituents[i];
+                if (this.Same(part, target))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+}

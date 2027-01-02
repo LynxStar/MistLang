@@ -29,16 +29,11 @@ internal sealed class TypeInterner
         internal InternedSequence<ConstructedType> ConstructedSequence { get; } = new();
         internal InternedSequence<UnionType> UnionSequence { get; } = new();
         internal InternedSequence<LiftedType> LiftedSequence { get; } = new();
-        internal HashSet<SlotCapture> Pending { get; } = new(ReferenceEqualityComparer.Instance);
-
-        internal bool IsListed(IMistType type)
-        {
-            return Pending.Count == 0 || !TypeParameterOccurrences.BearsCapture(type, Pending.Contains);
-        }
+        internal CaptureVisibility Visibility { get; } = new(TypeWalkAdapter.Search);
     }
 
     private readonly Pool pool;
-    private readonly List<SlotCapture>? captures;
+    private readonly TrialCaptures captures;
 
     public TypeInterner() : this(CompilerOptions.StandardConversions)
     {
@@ -48,14 +43,15 @@ internal sealed class TypeInterner
     {
         ArgumentNullException.ThrowIfNull(conversions);
         pool = new Pool();
+        captures = pool.Visibility.Root();
         Emitted = conversions;
     }
 
-    private TypeInterner(TypeInterner parent, List<SlotCapture> captures)
+    private TypeInterner(TypeInterner parent, List<SlotCapture> sink)
     {
         pool = parent.pool;
         Emitted = parent.Emitted;
-        this.captures = captures;
+        captures = parent.captures.Fork(sink);
     }
 
     public IEmittedConversions Emitted { get; }
@@ -77,24 +73,12 @@ internal sealed class TypeInterner
 
     public void Made(SlotCapture capture)
     {
-        if(captures is not null)
-        {
-            captures.Add(capture);
-            _ = pool.Pending.Add(capture);
-        }
+        captures.Made(capture);
     }
 
-    // Intern even the types of discarded trees. List a type only once every capture it names belongs to a retained tree.
-    internal void Retain(List<SlotCapture> captures)
+    internal void Retain(List<SlotCapture> kept)
     {
-        if(this.captures is { } enclosing)
-        {
-            enclosing.AddRange(captures);
-        }
-        else
-        {
-            pool.Pending.ExceptWith(captures);
-        }
+        captures.Retain(kept);
     }
 
     public IMistType GetOrCreateQualifiedType(IMistType type, OwnershipKind ownership)
@@ -261,7 +245,7 @@ internal sealed class TypeInterner
         var constructed = new ConstructedType(definition, typeArguments, enclosing, clrNonVectorArrayRank);
         pool.ConstructedTypes[key] = constructed;
 
-        pool.ConstructedSequence.Add(constructed, pool.IsListed(constructed) ? null : pool.IsListed);
+        pool.ConstructedSequence.Add(constructed, pool.Visibility.ConditionFor(constructed));
 
         return constructed;
     }
@@ -277,9 +261,9 @@ internal sealed class TypeInterner
     {
         var normalized = UnionType.NormalizeConstituents(constituents);
 
-        if(normalized.Count == 1)
+        if(UnionCanonicalization.Bare(normalized) is { } bare)
         {
-            return normalized[0];
+            return bare;
         }
 
         var key = new InternerUnionKey(normalized);
@@ -292,13 +276,13 @@ internal sealed class TypeInterner
         var union = new UnionType(normalized);
         pool.UnionTypes[key] = union;
 
-        pool.UnionSequence.Add(union, pool.IsListed(union) ? null : pool.IsListed);
+        pool.UnionSequence.Add(union, pool.Visibility.ConditionFor(union));
 
         return union;
     }
 
     /// <summary>
-    /// Every distinct union interned so far that <see cref="Pool.IsListed"/> admits; the backend reads
+    /// Every distinct union interned so far that <see cref="CaptureVisibility.IsListed"/> admits; the backend reads
     /// this to synthesize the carrier structs program-wide.
     /// </summary>
     public IReadOnlyCollection<UnionType> UnionTypes => pool.UnionSequence;

@@ -47,6 +47,7 @@ public sealed class ReturnLengthResolutionTests
     [InlineData("Box<int[n]>")]
     [InlineData("Ring<n>")]
     [InlineData("int[n]?")]
+    [InlineData("func[n]?")]
     public void ReturnLengthNameRequiresATopLevelNonOptionalArray(string type)
     {
         var syntax = ParsedSyntax.Parse(type, MistParser.WithPositions.ParseTypeReference);
@@ -61,6 +62,37 @@ public sealed class ReturnLengthResolutionTests
         var syntax = ParsedSyntax.Parse("int[n]", MistParser.WithPositions.ParseTypeReference);
         _ = f.Builder.Resolver.Resolve(syntax, f.Scope);
 
+        Assert.Equal(["MIST0487"], Numbers());
+    }
+
+    [Fact]
+    public void ARefusedReturnParameterFailsTheWholeArrayAndDoesNotEscapeItsResolution()
+    {
+        var syntax = ParsedSyntax.Parse("int[n]", MistParser.WithPositions.ParseTypeReference);
+        var resolver = f.Builder.Resolver;
+        var mutable = new Parameter("n", n.Type);
+
+        var refused = resolver.ResolveReturnTypeWithFailure(syntax, f.Scope, [mutable]);
+        var ordinary = resolver.ResolveWithFailure(syntax, f.Scope);
+
+        Assert.True(refused.IsFailed);
+        Assert.Same(ErrorType.Instance, refused.Type);
+        Assert.True(ordinary.IsFailed);
+        Assert.Same(ErrorType.Instance, Assert.IsType<ConstructedType>(ordinary.Type).TypeArguments[1]);
+        Assert.Equal(["MIST0504", "MIST0487"], Numbers());
+    }
+
+    [Fact]
+    public void EqualNamesInNestedRanksOnlyCaptureAtTheOuterRank()
+    {
+        var syntax = ParsedSyntax.Parse("(int[n])[n]", MistParser.WithPositions.ParseTypeReference);
+
+        var result = f.Builder.Resolver.ResolveReturnTypeWithFailure(syntax, f.Scope, [n]);
+
+        Assert.True(result.IsFailed);
+        var outer = Assert.IsType<ConstructedType>(result.Type);
+        Assert.Same(n, Assert.IsType<ParameterValue>(outer.TypeArguments[1]).Parameter);
+        Assert.Same(ErrorType.Instance, Assert.IsType<ConstructedType>(outer.TypeArguments[0]).TypeArguments[1]);
         Assert.Equal(["MIST0487"], Numbers());
     }
 }

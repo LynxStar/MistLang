@@ -32,3 +32,40 @@ There are no source out parameters on this path. The dictionary lookup is CLR in
 Array elements, slice result types, conversion tests (`Takes`) and closure recording answer after the choice
 and stay C#. `MemberAccess.Admits`, `OverloadResolution`, `TypeSubstitution`, `ContextKeys` and `OverloadSignature`
 are the existing services behind the adapters.
+
+## Bridge and removal
+
+Paths are under `Source/Mist/ProgramModel/Construction/Binding`.
+
+* `IndexerWalk.ProgramModelSeed.cs` and `IndexerSelection.ProgramModelSeed.cs` leave when the default build starts from a Mist compiler.
+* `IndexerSites.cs` holds the adapters. `IndexerSite` and `ConditionalRead` leave when the entities, substitution, context keys and
+  ownership facts are Mist's. `PositionSite` leaves with lookup requests and member access. `IndexerOverloads` and `IndexerChoice` leave
+  when overload applicants, call forms and trials move.
+* `Indexability.cs` projects entity types for its callers. Those projections leave when the callers use the Mist contracts.
+
+## Cost
+
+Apple arm64, .NET 10, a warmed harness over the Debug assemblies, 100,000 calls each, one run on a loaded machine.
+Allocation is exact and the times are indicative. "Two" is an abstract that inherits one generic indexer at two closings.
+
+| Call | Before | Seed twin | Mist |
+|---|---|---|---|
+| Indexers, one indexer | 1,656 B, 497 ns | 1,256 B, 507 ns | 1,280 B, 521 ns |
+| Paths, one indexer | 1,312 B, 582 ns | 992 B, 340 ns | 1,016 B, 358 ns |
+| SelectPosition, one indexer | 1,336 B, 585 ns | 1,072 B, 533 ns | 1,096 B, 599 ns |
+| Select, one indexer | 5,160 B, 1,614 ns | 4,144 B, 1,762 ns | 4,192 B, 1,740 ns |
+| Count, absent | 1,536 B, 825 ns | 1,624 B, 800 ns | 1,624 B, 793 ns |
+| Indexers, two | 9,451 B, 2,623 ns | 7,800 B, 2,777 ns | 7,807 B, 2,747 ns |
+| Paths, two | 9,240 B, 2,506 ns | 7,848 B, 2,568 ns | 7,856 B, 2,677 ns |
+| SelectPosition, two | 10,200 B, 3,009 ns | 9,152 B, 3,248 ns | 9,160 B, 3,320 ns |
+| Select, two | 31,248 B, 15,795 ns | 28,376 B, 13,927 ns | 28,448 B, 14,107 ns |
+
+`Count` pays 88 B for its two adapters.
+
+## Proof
+
+`IndexerSelectionTests` checks the assembly, the conditional read, the overload fallbacks, the winning closing, grouping and the
+sole parameter at Tier 1. At Tier 2 it runs the walk through the real adapter: order, repeats, cycles, projection, paths per
+closing and the written slot of a params indexer. `ListPatternIndexerSelectionTests` and `ListPatternCountSelectionTests` cover
+Index before int, Length before Count and protected access. `IndexabilityBindingTests`, `IndexerConstructionTests` and
+`ExplicitIndexerAccessorProjectionTests` cover the consumers. All of them run on both builds.

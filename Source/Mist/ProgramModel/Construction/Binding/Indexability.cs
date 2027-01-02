@@ -109,10 +109,6 @@ internal static class Indexability
             : null;
     }
 
-    /// <summary>
-    /// A call's candidates walk the inheritance chain through the scope tree; an index has no name to
-    /// look up, so the walk is here.
-    /// </summary>
     public static IReadOnlyList<Indexer> Indexers(IMistType receiverType, bool includeProjectedRange = false)
     {
         return [.. IndexerWalk.Distinct(Reachable(receiverType, includeProjectedRange)).Cast<Indexer>()];

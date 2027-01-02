@@ -32,10 +32,31 @@ public sealed class TypeSlotPlanTests
         Assert.Equal(clauses, site.Clauses.IsDefault ? 0 : site.Clauses.Length);
     }
 
+    [Fact]
+    public void ADuplicateStillReportsItsModifiersBeforeItsCollisionWithoutCreatingASlot()
+    {
+        var site = new Site();
+        var existing = new TypeSlot("Item<>", 0, new MemberScope(null), null);
+        site.Declared.Add(existing);
+        var node = ParsedSyntax.Parse("public type Item;", MistParser.WithPositions.ParseAssociatedTypeSlotDeclaration);
+
+        TypeSlotDeclaration.Resolve(node, site);
+
+        Assert.Equal(["modifiers", "duplicate"], site.Calls);
+        Assert.Same(node, site.RefusedModifiers);
+        Assert.Same(node, site.RefusedDuplicate);
+        Assert.Equal("Item", site.DuplicateName);
+        Assert.Same(existing, Assert.Single(site.Declared));
+        Assert.Null(site.Created);
+    }
+
     private sealed class Site : ITypeSlotDeclarationSite
     {
         public List<string> Calls { get; } = [];
         public List<ITypeSlot> Declared { get; } = [];
+        public AssociatedTypeSlotDeclarationNode? RefusedModifiers { get; private set; }
+        public AssociatedTypeSlotDeclarationNode? RefusedDuplicate { get; private set; }
+        public string? DuplicateName { get; private set; }
         public ITypeSlot? Created { get; private set; }
         public TypeParameterListNode? Parameters { get; private set; }
         public ConstraintListNode? Bound { get; private set; }
@@ -58,12 +79,15 @@ public sealed class TypeSlotPlanTests
 
         public void RefuseModifiers(AssociatedTypeSlotDeclarationNode node)
         {
-            Assert.Fail("Unexpected modifier refusal");
+            Calls.Add("modifiers");
+            RefusedModifiers = node;
         }
 
         public void RefuseDuplicate(AssociatedTypeSlotDeclarationNode node, string name)
         {
-            Assert.Fail("Unexpected duplicate refusal");
+            Calls.Add("duplicate");
+            RefusedDuplicate = node;
+            DuplicateName = name;
         }
 
         public ITypeSlot Create(string name, int ordinal)

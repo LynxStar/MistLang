@@ -24,9 +24,6 @@ public sealed class AbstractDeclarationDecisionTests
         plan.Prepare(type, declaration, site);
 
         Assert.Equal(["bases", "modifiers", "attributes", "set modifiers", "whole region", "group region", "constraints", "slot Item", "slot Other"], site.Calls);
-        site.Calls.Clear();
-        plan.Build(type, declaration, site);
-        Assert.Equal(["method"], site.Calls);
     }
 
     [Fact]

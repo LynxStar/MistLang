@@ -1,173 +1,205 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
-/// <summary>
-/// An index is written as the position its element access sits in has it written, wherever that reading binds,
-/// is taken as it stands by an indexer, and holds no switch arm, literal element or lambda result to a type the
-/// part does not already have. Those parts are asked because a switch, a literal and a lambda take their types from
-/// their target whatever they hold, so one that does not fit would owe a proof, or a conversion, that no indexer
-/// asked of it.
-/// Otherwise the index is written against the one parameter type the receiver's indexers give it, as an argument
-/// is against its parameter, and still as the position has it where an indexer takes that reading and the index
-/// cannot be written against the parameter at all. An element access also takes an Index or a Range where its
-/// indexer takes a position, so a switch that is an Index or a Range of itself stays one.
-/// Where the indexers give no one type, an index that has no type of its own and that neither the position nor its
-/// own reading settles is tried against each indexer's parameter, as a call tries such an argument, and is written
-/// against the parameter of the one selected. Any other index is written without a target, a switch then against the
-/// parameter of the indexer that takes it, but the position's target stands in where the index cannot be written
-/// without one and where no indexer takes what it is without one. Each trial declares into a scope of its own, so a
-/// pattern's binding is not met a second time by the binding that follows it.
-/// The first choice among several indexers reads no literal as a flags value, as a call's does not, and a literal
-/// is never read as the flags value its position expects, since that is the element's type and not the index's.
-/// </summary>
 internal static class IndexTarget
 {
     internal sealed record Tried(Expression Deferred, OverloadChoice<Indexer> Choice, IMistType Parameter, bool ReadsFlags);
 
     internal static (Expression Index, Tried? Tried) Bind(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context)
     {
-        var written = ArgumentBinder.Unparenthesized(expression);
-        if(ArgumentBinder.PrimaryOf(written) is TupleLiteralExpressionPrimaryNode tuple)
-        {
-            using(ctx.PushTargetType(null))
-            {
-                return (ArgumentBinder.BindUnsettledTuple(tuple, ctx, context), null);
-            }
-        }
-
-        if(FlagsBinder.IsLiteral(expression) && FlagsBinder.Target(ctx.TargetType, context) is not null)
-        {
-            using(ctx.PushTargetType(null))
-            {
-                return Bind(expression, receiverType, ctx, context);
-            }
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var parameterType = Indexability.SoleParameterType(receiverType, interner);
-        if(ctx.TargetType is { } enclosing && !ReferenceEquals(enclosing, parameterType))
-        {
-            var known = ctx.IndexReadings.Known(expression, enclosing);
-            var readings = known is null ? PositionalReadings(expression, receiverType, parameterType, ctx, context) : null;
-            var stands = known ?? (readings is not null);
-            ctx.IndexReadings.Made(expression, enclosing, stands);
-            if(stands)
-            {
-                var binding = readings is null ? ctx : ctx.Replaying(readings);
-                return (ExpressionBinder.BindExpression(expression, binding, context), null);
-            }
-        }
-
-        Tried? tried = null;
-        if(parameterType is null)
-        {
-            (tried, var wantsFlags) = ctx.Flags.Withhold(() => TryEachIndexer(expression, written, receiverType, ctx, context));
-
-            if(tried is null || (wantsFlags && FlagsBinder.MisfitsLambda(tried.Choice, [tried.Deferred], ctx, context)))
-            {
-                if(FlagsBinder.BindIndex(expression, index => Choose(receiverType, index, ctx, context), ctx, context) is { } flags)
-                {
-                    return (flags, null);
-                }
-
-                tried = wantsFlags ? TryReadingFlags(expression, written, receiverType, ctx, context) ?? tried : tried;
-            }
-
-            parameterType = tried?.Parameter;
-        }
-
-        var unchosen = parameterType is null && (ctx.TargetType is not null || ctx.TargetTypeIsFailed);
-        var alone = unchosen || (parameterType is not null && HoldsSwitch(expression)) ? Trial(expression, ctx, context, targeted: false) : null;
-        var positional = alone is { Type: var own } && (Indexability.IsIndex(own) || Indexability.IsRange(own));
-
-        if(unchosen)
-        {
-            var indexers = Indexability.Indexers(receiverType);
-            var choice = alone is null || positional || indexers.Count == 0 ? null : Indexability.Select(indexers, receiverType, alone, context);
-            if(alone is null || choice is { Selected: null, Ambiguous.Count: 0 })
-            {
-                return (ExpressionBinder.BindExpression(expression, ctx, context), null);
-            }
-
-            parameterType = HoldsSwitch(expression) ? Indexability.WrittenAgainst(choice) : null;
-        }
-
-        using(ctx.PushTargetType(positional ? null : parameterType))
-        {
-            return (ExpressionBinder.BindExpression(expression, ctx, context), tried);
-        }
-    }
-
-    private static Tried? TryReadingFlags(
-        ExpressionNode expression, ExpressionNode written, IMistType receiverType, BindingContext ctx, BuilderContext context)
-    {
-        if(ctx.Flags.IsWithheld)
-        {
-            ctx.Flags.WasWanted = true;
-            return null;
-        }
-
-        return ctx.Flags.ChooseAgain(() => TryEachIndexer(expression, written, receiverType, ctx, context));
-    }
-
-    private static OverloadChoice<Indexer>? Choose(IMistType receiverType, Expression index, BindingContext ctx, BuilderContext context)
-    {
-        var declared = Indexability.Indexers(receiverType);
-        var reachable = ReceiverAccess.Reachable(declared, indexer => indexer.Modifiers, receiverType, ctx.Scope);
-        var indexers = reachable.Count == 0 ? declared : reachable;
-
-        return indexers.Count == 0 ? null : Select(indexers, receiverType, index, ctx, context);
-    }
-
-    private static Tried? TryEachIndexer(
-        ExpressionNode expression, ExpressionNode written, IMistType receiverType, BindingContext ctx, BuilderContext context)
-    {
-        var indexers = Indexability.Indexers(receiverType);
-        if(indexers.Count == 0
-            || ArgumentBinder.Deferred(written) is not { } deferred
-            || taken(targeted: false)
-            || (ctx.TargetType is not null && taken(targeted: true)))
-        {
-            return null;
-        }
-
-        var reachable = ReceiverAccess.Reachable(indexers, indexer => indexer.Modifiers, receiverType, ctx.Scope);
-        var choice = Select(reachable, receiverType, deferred, ctx, context);
-        if(Indexability.WrittenAgainst(choice) is not { } parameter)
-        {
-            return null;
-        }
-
-        using(ctx.PushTargetType(parameter))
-        {
-            return Trial(expression, ctx, context, targeted: true) is NewExpression { Constructor: null, Arguments.Count: > 0 }
-                ? null
-                : new Tried(deferred, choice, parameter, ctx.Flags.IsSecondChoice);
-        }
-
-        bool taken(bool targeted)
-        {
-            return Trial(expression, ctx, context, targeted) is { } bound
-                && Indexability.Select(indexers, receiverType, bound, context).Selected is not null;
-        }
+        var site = new Site(expression, receiverType, ctx, context);
+        IndexTrials.Bind(site);
+        return site.Result;
     }
 
     internal static OverloadChoice<Indexer> Reselect(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Tried tried, BindingContext ctx, BuilderContext context)
     {
-        return tried.ReadsFlags ? ctx.Flags.ChooseAgain(select) : ctx.Flags.Withhold(select).Result;
+        var selection = new Reselection(indexers, receiverType, tried, ctx, context);
+        IndexTrials.Reselect(tried.ReadsFlags, selection);
+        return selection.Choice;
+    }
 
-        OverloadChoice<Indexer> select()
+    private sealed class Reselection(
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, Tried tried, BindingContext ctx, BuilderContext context) : IIndexReselection
+    {
+        internal OverloadChoice<Indexer> Choice { get; private set; } = null!;
+
+        public void Withhold()
+        {
+            Choice = ctx.Flags.Withhold(SelectAgain).Result;
+        }
+
+        public void ReadFlags()
+        {
+            Choice = ctx.Flags.ChooseAgain(SelectAgain);
+        }
+
+        private OverloadChoice<Indexer> SelectAgain()
         {
             return Select(indexers, receiverType, tried.Deferred, ctx, context);
+        }
+    }
+
+    private sealed class Site(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context) : IIndexSite
+    {
+        private readonly ExpressionNode written = ArgumentBinder.Unparenthesized(expression);
+        private Expression? deferred;
+        private OverloadChoice<Indexer>? choice;
+        private Tried? tried;
+
+        internal (Expression Index, Tried? Tried) Result { get; private set; }
+        private IReadOnlyList<Indexer> Declared => field ??= Indexability.Indexers(receiverType);
+        public ExpressionNode Syntax => expression;
+        public IndexReadings Readings => ctx.IndexReadings;
+        public IMistType? Enclosing => ctx.TargetType;
+        public bool TargetFailed => ctx.TargetTypeIsFailed;
+        public IMistType? Sole => Indexability.SoleParameterType(receiverType, context.ProgramModel.TypeInterner);
+        public bool HasIndexers => Declared.Count != 0;
+        public bool IsTuple => ArgumentBinder.PrimaryOf(written) is TupleLiteralExpressionPrimaryNode;
+        public bool IsLiteral => FlagsBinder.IsLiteral(expression);
+        public bool FlagsTarget => FlagsBinder.Target(ctx.TargetType, context) is not null;
+        public IMistType? Chosen => tried?.Parameter;
+        public bool Withheld => ctx.Flags.IsWithheld;
+
+        public void BindTuple()
+        {
+            using(ctx.PushTargetType(null))
+            {
+                Result = (ArgumentBinder.BindUnsettledTuple((TupleLiteralExpressionPrimaryNode)ArgumentBinder.PrimaryOf(written)!, ctx, context), null);
+            }
+        }
+
+        public void WithoutFlagsTarget()
+        {
+            using(ctx.PushTargetType(null))
+            {
+                Result = Bind(expression, receiverType, ctx, context);
+            }
+        }
+
+        public void BindEnclosing(IndexReadings? replay)
+        {
+            Result = (ExpressionBinder.BindExpression(expression, replay is null ? ctx : ctx.Replaying(replay), context), null);
+        }
+
+        public void BindAgainst(IMistType? parameter)
+        {
+            using(ctx.PushTargetType(parameter))
+            {
+                Result = (ExpressionBinder.BindExpression(expression, ctx, context), tried);
+            }
+        }
+
+        public IIndexProbe? Trial(bool targeted)
+        {
+            var attempt = BindTrial(expression, ctx, context, targeted);
+            return attempt.Failed || PriorFailure.Of(attempt.Bound) ? null : new Probe(attempt, this, context);
+        }
+
+        public IIndexProbe? Against(IMistType parameter)
+        {
+            using(ctx.PushTargetType(parameter))
+            {
+                return Trial(true);
+            }
+        }
+
+        public bool Defer()
+        {
+            deferred = ArgumentBinder.Deferred(written);
+            return deferred is not null;
+        }
+
+        public IMistType? SelectReachable()
+        {
+            choice = Select(Reachable(), receiverType, deferred!, ctx, context);
+            return Indexability.WrittenAgainst(choice);
+        }
+
+        public void Keep(IMistType parameter)
+        {
+            tried = new Tried(deferred!, choice!, parameter, ctx.Flags.IsSecondChoice);
+        }
+
+        public bool Withhold()
+        {
+            return ctx.Flags.Withhold(() => IndexTrials.TryEach(this)).Wanted;
+        }
+
+        public bool MisfitsLambda()
+        {
+            return FlagsBinder.MisfitsLambda(tried!.Choice, [tried.Deferred], ctx, context);
+        }
+
+        public bool BindFlags()
+        {
+            if(FlagsBinder.BindIndex(expression, Choose, ctx, context) is not { } flags)
+            {
+                return false;
+            }
+
+            Result = (flags, null);
+            return true;
+        }
+
+        public void RequestFlags()
+        {
+            ctx.Flags.WasWanted = true;
+        }
+
+        public void Retry()
+        {
+            _ = ctx.Flags.ChooseAgain(() => IndexTrials.TryEach(this));
+        }
+
+        private IReadOnlyList<Indexer> Reachable()
+        {
+            return ReceiverAccess.Reachable(Declared, indexer => indexer.Modifiers, receiverType, ctx.Scope);
+        }
+
+        private OverloadChoice<Indexer>? Choose(Expression index)
+        {
+            var reachable = Reachable();
+            var indexers = IndexTrials.UseDeclared(reachable.Count) ? Declared : reachable;
+            return indexers.Count == 0 ? null : Select(indexers, receiverType, index, ctx, context);
+        }
+
+        internal OverloadChoice<Indexer> SelectBound(Expression index)
+        {
+            return Indexability.Select(Declared, receiverType, index, context);
+        }
+    }
+
+    private sealed class Probe(BindingAttempt<Expression> attempt, Site site, BuilderContext context) : IIndexProbe
+    {
+        private OverloadChoice<Indexer> Choice => field ??= site.SelectBound(attempt.Bound);
+        public IndexReadings Readings => attempt.Indexes;
+        public bool Selected => Choice.Selected is not null;
+        public bool Ambiguous => Choice.Ambiguous.Count != 0;
+        public IMistType? Parameter => Indexability.WrittenAgainst(Choice);
+        public bool IsIndex => Indexability.IsIndex(attempt.Bound.Type);
+        public bool IsRange => Indexability.IsRange(attempt.Bound.Type);
+        public bool MissingConstructor => attempt.Bound is NewExpression { Constructor: null };
+        public bool HasArguments => attempt.Bound is NewExpression { Arguments.Count: > 0 };
+
+        public bool ConvertsTo(IMistType parameter)
+        {
+            return ConversionClassifier.IsImplicit(attempt.Bound.Type, parameter, context.ProgramModel.TypeInterner);
+        }
+
+        public bool HoldsPartToMore()
+        {
+            return BodyWalker.DescendantsAndSelf(attempt.Bound).SelectMany(ValueDestination.Of).Any(destination =>
+                IndexTrials.ChecksDestination(destination.Kind == DestinationKind.SwitchArm, destination.Kind == DestinationKind.LambdaResult,
+                    destination.Kind == DestinationKind.ArrayElement, destination.IsTargetTyped)
+                && !ConversionClassifier.IsImplicit(destination.Value.Type, destination.Type, context.ProgramModel.TypeInterner));
         }
     }
 
@@ -175,50 +207,6 @@ internal static class IndexTarget
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression deferred, BindingContext ctx, BuilderContext context)
     {
         return ctx.Attempt(context, (child, builder) => Indexability.Select(indexers, receiverType, deferred, builder, child), nestedScope: true).Bound;
-    }
-
-    private static IndexReadings? PositionalReadings(
-        ExpressionNode expression, IMistType receiverType, IMistType? parameterType, BindingContext ctx, BuilderContext context)
-    {
-        var interner = context.ProgramModel.TypeInterner;
-        var indexers = Indexability.Indexers(receiverType);
-
-        var attempt = indexers.Count == 0 ? null : BindTrial(expression, ctx, context, targeted: true);
-        if(attempt is not { Failed: false, Bound: var targeted } || PriorFailure.Of(targeted)
-            || Indexability.WrittenAgainst(Indexability.Select(indexers, receiverType, targeted, context)) is not { } parameter
-            || !ConversionClassifier.IsImplicit(targeted.Type, parameter, interner))
-        {
-            return null;
-        }
-
-        if(!HoldsAPartToMore(targeted, interner))
-        {
-            return attempt.Indexes;
-        }
-
-        if(parameterType is null)
-        {
-            return null;
-        }
-
-        using(ctx.PushTargetType(parameterType))
-        {
-            return Trial(expression, ctx, context, targeted: true) is null ? attempt.Indexes : null;
-        }
-    }
-
-    private static bool HoldsAPartToMore(Expression index, TypeInterner interner)
-    {
-        return BodyWalker.DescendantsAndSelf(index).SelectMany(ValueDestination.Of).Any(destination =>
-            (destination.Kind is DestinationKind.SwitchArm or DestinationKind.LambdaResult
-                || destination is { Kind: DestinationKind.ArrayElement, IsTargetTyped: true })
-            && !ConversionClassifier.IsImplicit(destination.Value.Type, destination.Type, interner));
-    }
-
-    private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted)
-    {
-        var attempt = BindTrial(expression, ctx, context, targeted);
-        return attempt.Failed || PriorFailure.Of(attempt.Bound) ? null : attempt.Bound;
     }
 
     private static BindingAttempt<Expression> BindTrial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted)
@@ -230,10 +218,5 @@ internal static class IndexTarget
                 return ExpressionBinder.BindExpression(expression, child, builder);
             }
         }, nestedScope: true);
-    }
-
-    private static bool HoldsSwitch(SyntaxNode node)
-    {
-        return node is SwitchExpressionSuffixPostfixSuffixNode || node.Children().Any(child => child is not null && HoldsSwitch(child));
     }
 }

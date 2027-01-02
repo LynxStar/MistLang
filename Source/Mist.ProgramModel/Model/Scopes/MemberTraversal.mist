@@ -1,0 +1,187 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Model.Scopes;
+
+internal readonly struct MemberReach
+{
+    public IMistType Type { get; }
+    public int Depth { get; }
+    public IReadOnlyList<IConstructedType> Path { get; }
+    public IReadOnlyList<IMistType> Ancestors { get; }
+    public bool First { get; }
+
+    public MemberReach(IMistType node, int depth, IReadOnlyList<IConstructedType> path, IReadOnlyList<IMistType> ancestors, bool first)
+    {
+        this.Type = node;
+        this.Depth = depth;
+        this.Path = path;
+        this.Ancestors = ancestors;
+        this.First = first;
+    }
+}
+
+public sealed class MemberTraversal
+{
+    private readonly IMemberTraversalAdapter adapter;
+    private readonly Queue<MemberReach> queue;
+    private readonly HashSet<IMistType> seen;
+    private readonly List<IMistType>? closings;
+
+    private MemberTraversal(IMemberTraversalAdapter adapter, bool trackClosings)
+    {
+        this.adapter = adapter;
+        this.queue = new Queue<MemberReach>();
+        this.seen = new HashSet<IMistType>(adapter.IdentityComparer);
+        if (trackClosings)
+        {
+            this.closings = new List<IMistType>();
+        }
+    }
+
+    public static void Gather(IMistType root, bool members, bool instances, IMemberTraversalAdapter adapter)
+    {
+        var parameterRoot = root is ITypeParameter;
+        var walk = new MemberTraversal(adapter, parameterRoot || (root is IConcreteType && instances));
+        walk.Run(root, members, parameterRoot);
+    }
+
+    public static bool Searches(IMemberType node, IMistType? definition)
+    {
+        return !(node is IConcreteType && node.Assembly.Kind == MistAssemblyKind.Ambient
+            && definition is IMistType target && target.Assembly.Kind == MistAssemblyKind.Ambient);
+    }
+
+    private void Run(IMistType root, bool members, bool parameterRoot)
+    {
+        var ancestors = this.adapter.EmptyAncestors;
+        this.queue.Enqueue(new MemberReach(root, 0, this.adapter.EmptyPath, ancestors, true));
+        _ = this.seen.Add(root);
+        while (this.queue.Count > 0)
+        {
+            var reach = this.queue.Dequeue();
+            if (reach.First)
+            {
+                this.adapter.AddTypeNames(reach.Type, reach.Depth, reach.Path);
+            }
+
+            if (members || !this.adapter.OwesDeclarations(reach.Type))
+            {
+                if (reach.First)
+                {
+                    this.adapter.AddState(reach.Type, reach.Depth, reach.Path);
+                }
+
+                this.adapter.AddMethods(reach.Type, reach.Depth, reach.Path, !reach.First && !parameterRoot);
+            }
+
+            this.EnqueueBases(reach);
+        }
+    }
+
+    private static MemberReach WithAncestor(MemberReach reach, IMistType ancestor)
+    {
+        var ancestors = new List<IMistType>(reach.Ancestors.Count + 1);
+        ancestors.AddRange(reach.Ancestors);
+        ancestors.Add(ancestor);
+        return new MemberReach(reach.Type, reach.Depth, reach.Path, ancestors, reach.First);
+    }
+
+    private void EnqueueBases(MemberReach reach)
+    {
+        var node = reach.Type;
+        var parent = reach;
+        if (node is IAbstractType && this.closings is not void)
+        {
+            parent = WithAncestor(reach, node);
+        }
+
+        if (node is IEnumType enumeration && this.adapter.RuntimeBase(enumeration) is IMistType runtime)
+        {
+            this.Enqueue(runtime, parent);
+        }
+
+        if (node is IConcreteType concrete && concrete.BaseType is IMistType declared)
+        {
+            this.Enqueue(declared, parent);
+        }
+        else if ((node is IConcreteType || node is INewtype) && this.adapter.ResolveBase(node) is IMistType resolved)
+        {
+            this.Enqueue(resolved, parent);
+        }
+
+        if (node is IMemberType member)
+        {
+            foreach (var edge in member.BaseAbstractTypes)
+            {
+                if (this.adapter.Definition(edge) is IMistType target && Searches(member, target))
+                {
+                    this.Schedule(edge, target, parent);
+                }
+            }
+        }
+
+        if (node is ITypeParameter constrained)
+        {
+            foreach (var constraint in constrained.Constraints)
+            {
+                if (constraint is ITypeConstraint nominal)
+                {
+                    this.Enqueue(nominal.ConstraintType, parent);
+                }
+            }
+        }
+
+        if (node is INewtype wrapper && wrapper.SourceType is IMistType source)
+        {
+            this.Enqueue(source, parent);
+        }
+    }
+
+    private void Enqueue(IMistType edge, MemberReach reach)
+    {
+        if (this.adapter.Definition(edge) is IMistType definition)
+        {
+            this.Schedule(edge, definition, reach);
+        }
+    }
+
+    private void Schedule(IMistType edge, IMistType definition, MemberReach reach)
+    {
+        var first = this.seen.Add(definition);
+        if (this.closings is List<IMistType> tracked && edge is IConstructedType closing && definition is IAbstractType)
+        {
+            foreach (var ancestor in reach.Ancestors)
+            {
+                if (System.Object.ReferenceEquals(ancestor, definition))
+                {
+                    return;
+                }
+            }
+
+            var closed = this.adapter.Close(reach.Path, closing);
+            foreach (var other in tracked)
+            {
+                if (this.adapter.SameContext(other, closed) && !this.adapter.ComparesSlots(other, closed))
+                {
+                    return;
+                }
+            }
+
+            tracked.Add(closed);
+        }
+        else if (!first)
+        {
+            return;
+        }
+
+        var path = reach.Path;
+        if (edge is IConstructedType step)
+        {
+            path = this.adapter.Append(path, step);
+        }
+
+        this.queue.Enqueue(new MemberReach(definition, reach.Depth + 1, path, reach.Ancestors, first));
+    }
+}

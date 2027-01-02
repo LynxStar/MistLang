@@ -16,7 +16,7 @@ public sealed class AbstractDeclarationDecisionTests
         var declaration = ParsedSyntax.Parse("packed abstract Shape { Int32 Read(); type Item; packed { type Hidden; } type Other; }",
             MistParser.WithPositions.ParseTypeDeclaration);
         var type = new AbstractType("Shape", "Probe", null, null, declaration);
-        var plan = new AbstractDeclaration();
+        var plan = new AbstractDeclaration(ReferenceEqualityComparer.Instance);
         var site = new Site();
         site.OnBases = () => plan.Prepare(type, declaration, site);
 
@@ -32,7 +32,7 @@ public sealed class AbstractDeclarationDecisionTests
         var declaration = ParsedSyntax.Parse("abstract Shape { }", MistParser.WithPositions.ParseTypeDeclaration);
         var type = new AbstractType("Shape", "Probe", null, null, declaration);
         var other = new AbstractType("Shape", "Probe", null, null, declaration);
-        var plan = new AbstractDeclaration();
+        var plan = new AbstractDeclaration(ReferenceEqualityComparer.Instance);
         var site = new Site();
 
         plan.Prepare(type, null, site);
@@ -40,7 +40,7 @@ public sealed class AbstractDeclarationDecisionTests
         Assert.Empty(site.Calls);
         plan.Prepare(type, declaration, site);
         plan.Prepare(other, declaration, site);
-        new AbstractDeclaration().Prepare(type, declaration, site);
+        new AbstractDeclaration(ReferenceEqualityComparer.Instance).Prepare(type, declaration, site);
 
         Assert.Equal(3, site.Calls.Count(call => call == "bases"));
     }
@@ -50,7 +50,7 @@ public sealed class AbstractDeclarationDecisionTests
     {
         var declaration = ParsedSyntax.Parse("abstract Shape { }", MistParser.WithPositions.ParseTypeDeclaration);
         var type = new AbstractType("Shape", "Probe", null, null, declaration);
-        var plan = new AbstractDeclaration();
+        var plan = new AbstractDeclaration(ReferenceEqualityComparer.Instance);
         var site = new Site { OnBases = () => throw new InvalidOperationException("probe") };
 
         _ = Assert.Throws<InvalidOperationException>(() => plan.Prepare(type, declaration, site));

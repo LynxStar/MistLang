@@ -22,46 +22,54 @@ internal interface IAbstractDeclarationSite
 
 internal sealed class AbstractDeclaration
 {
-    private readonly HashSet<object> prepared = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<IAbstractType> prepared;
+
+    public AbstractDeclaration(IEqualityComparer<IAbstractType> identity)
+    {
+        prepared = new HashSet<IAbstractType>(identity);
+    }
 
     public void Prepare(IAbstractType owner, TypeDeclarationNode? declaration, IAbstractDeclarationSite site)
     {
-        if(declaration is not BodyTypeTypeDeclarationNode body || !prepared.Add(owner))
+        if(declaration is BodyTypeTypeDeclarationNode body)
         {
-            return;
-        }
-
-        site.ResolveBases();
-        var modifiers = site.ReadModifiers();
-        site.BindAttributes();
-        site.SetModifiers(modifiers);
-        if(body.TypeBody.Packed is PackedSpecifierNode packed)
-        {
-            site.OpenRegion(packed, true);
-        }
-
-        for(var i = 0; i < body.TypeBody.Members.Length; i++)
-        {
-            if(body.TypeBody.Members[i] is PackedGroupMemberMemberDeclarationNode group)
+            if(!prepared.Add(owner))
             {
-                site.OpenRegion(group.PackedGroup.Packed, false);
+                return;
             }
-        }
 
-        site.ResolveConstraints();
-        for(var i = 0; i < body.TypeBody.Members.Length; i++)
-        {
-            if(body.TypeBody.Members[i] is AssociatedTypeMemberMemberDeclarationNode slot)
+            site.ResolveBases();
+            var modifiers = site.ReadModifiers();
+            site.BindAttributes();
+            site.SetModifiers(modifiers);
+            if(body.TypeBody.Packed is PackedSpecifierNode packed)
             {
-                site.Slot(slot.AssociatedType);
+                site.OpenRegion(packed, true);
+            }
+
+            for(var i = 0; i < body.TypeBody.Members.Length; i++)
+            {
+                if(body.TypeBody.Members[i] is PackedGroupMemberMemberDeclarationNode group)
+                {
+                    site.OpenRegion(group.PackedGroup.Packed, false);
+                }
+            }
+
+            site.ResolveConstraints();
+            for(var i = 0; i < body.TypeBody.Members.Length; i++)
+            {
+                if(body.TypeBody.Members[i] is AssociatedTypeMemberMemberDeclarationNode slot)
+                {
+                    site.Slot(slot.AssociatedType);
+                }
             }
         }
     }
 
-    public void Build(IAbstractType owner, TypeDeclarationNode? declaration, IAbstractDeclarationSite site)
+    public void Build(IAbstractType owner, BodyTypeTypeDeclarationNode declaration, IAbstractDeclarationSite site)
     {
         Prepare(owner, declaration, site);
-        var body = (BodyTypeTypeDeclarationNode)declaration!;
+        var body = declaration;
         for(var i = 0; i < body.TypeBody.Members.Length; i++)
         {
             Resolve(body.TypeBody.Members[i], site);

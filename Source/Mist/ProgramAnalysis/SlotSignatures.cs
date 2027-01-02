@@ -367,7 +367,7 @@ internal static class SlotSignatures
 
     internal static bool SameReturnPassing(MemberModifiers slot, MemberModifiers filler)
     {
-        return slot.IsRef == filler.IsRef && slot.ReturnsReadonlyRef == filler.ReturnsReadonlyRef;
+        return ConformanceMapping.SameReturnPassing(slot, filler);
     }
 
     private static bool AgreeEach(IReadOnlyList<IMistType> slot, IReadOnlyList<IMistType> filler, TypeComparison comparison)

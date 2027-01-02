@@ -1,6 +1,8 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -69,5 +71,38 @@ public sealed class SlotMethodGroupBindingTests
         var reference = Assert.IsType<FunctionReferenceExpression>(converted);
         Assert.Same(get, reference.Method);
         Assert.Empty(binding.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false, "value", false)]
+    [InlineData(true, "value", true)]
+    [InlineData(false, "type", true)]
+    [InlineData(false, "none", true)]
+    public void AMethodOfAnExtensionReadsItsBlocksUnknownSlotOnlyFromAReceiverValue(bool isStatic, string written, bool refused)
+    {
+        var binding = new BindingFragments();
+        var slots = new HandBuiltSlots();
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
+        var held = slots.Closed(ring, new UnknownValueType(slots.Int));
+        var n = slots.Dependent("N");
+        var block = new ExtensionBlock("self", "", new Scope(null), null) { ResolvedReceiverType = slots.Closed(ring, n) };
+        block.TypeParametersList.Add(n);
+        var count = new Method("Count", slots.Int, [], new MemberModifiers { IsStatic = isStatic })
+        {
+            ClosedBlock = block,
+            BlockClosing = TypeSubstitution.ForParameters([n], [UnknownType.Instance]),
+        };
+        Expression? receiver = written switch
+        {
+            "value" => HandBuiltRefinements.Local(held, "r"),
+            "type" => new TypeReferenceExpression(HandBuiltModel.Node(), held),
+            _ => null,
+        };
+
+        var failed = SlotInference.RefuseUncarried(
+            new SlotUse(count, TypeSubstitution.Empty, receiver, binding.Built.Interner), readsArguments: true, HandBuiltModel.Node(), binding.Builder);
+
+        Assert.Equal(refused, failed);
+        Assert.Equal(refused ? ["MIST0490"] : [], binding.Diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Number.Value));
     }
 }

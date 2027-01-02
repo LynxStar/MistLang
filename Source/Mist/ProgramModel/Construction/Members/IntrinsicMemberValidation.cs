@@ -1,7 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
+using Mist.ProgramModel.Contracts;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Construction.Members;
@@ -18,20 +16,7 @@ internal static class IntrinsicMemberValidation
     /// </summary>
     public static bool AdmitsBody(IMethodHost host)
     {
-        if(host is not ConcreteType { IsIntrinsic: false })
-        {
-            return false;
-        }
-
-        for(var scope = host.Scope; scope is not null; scope = scope.Parent)
-        {
-            if(scope is AssemblyScope assembly)
-            {
-                return assembly.Assembly.Kind == MistAssemblyKind.Standard;
-            }
-        }
-
-        return false;
+        return CallableDeclaration.AdmitsBody((IGenericDeclaration)host, HostScopes.Instance);
     }
 
     public static void Validate(

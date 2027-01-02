@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -20,9 +19,7 @@ internal sealed class StorageWriteSummaries
 
     private readonly HashSet<object> complete = new(ReferenceEqualityComparer.Instance);
 
-    private Dictionary<(object Member, StorageAccess Side), HashSet<TypeParameter>>? computed;
-
-    private bool computing;
+    private readonly StorageWriteLedger ledger = new();
 
     /// <summary>
     /// The trial reads a complete member's final trees instead of binding it again.
@@ -43,18 +40,21 @@ internal sealed class StorageWriteSummaries
     /// </summary>
     public bool TryWrites(object member, StorageAccess side, BuilderContext context, out IReadOnlySet<TypeParameter> writes)
     {
-        if(computing)
+        if(ledger.Begin())
         {
-            writes = None;
-            return false;
+            try
+            {
+                ledger.Settle(Propagate(StorageWriteRoots.Gather(context, complete), context));
+            }
+            finally
+            {
+                ledger.End();
+            }
         }
 
-        computed ??= Compute(context);
-        var canonical = Canonical(member);
-        var direction = member is Method || !side.HasFlag(StorageAccess.Write) ? StorageAccess.Read : StorageAccess.Write;
-
-        writes = computed.TryGetValue((canonical, direction), out var summarized) ? summarized : FromSignature(canonical, direction);
-        return true;
+        var answer = ledger.Read((IStorageWriteMember)Canonical(member), side.HasFlag(StorageAccess.Write));
+        writes = answer.Writes is { Count: > 0 } known ? Parameters(known) : None;
+        return !answer.IsDeferred;
     }
 
     public static object Canonical(object member)
@@ -117,42 +117,31 @@ internal sealed class StorageWriteSummaries
         }
     }
 
-    private Dictionary<(object, StorageAccess), HashSet<TypeParameter>> Compute(BuilderContext context)
-    {
-        computing = true;
-
-        try
-        {
-            return Solve(StorageWriteRoots.Gather(context, complete), context);
-        }
-        finally
-        {
-            computing = false;
-        }
-    }
-
     internal static Dictionary<(object, StorageAccess), HashSet<TypeParameter>> Solve(IReadOnlyList<StorageWriteRoot> roots, BuilderContext context)
     {
+        return Propagate(roots, context).Summaries.ToDictionary(
+            summary => ((object)summary.Member, summary.IsStore ? StorageAccess.Write : StorageAccess.Read),
+            summary => Parameters(summary.Writes));
+    }
+
+    private static StorageWriteSolution Propagate(IReadOnlyList<StorageWriteRoot> roots, BuilderContext context)
+    {
         var interner = context.ProgramModel.TypeInterner;
-        var effects = new Dictionary<(object, StorageAccess), StorageEffect>();
-        var scopes = new Dictionary<(object, StorageAccess), HashSet<TypeParameter>>();
         var reader = new StorageEffects(context.ProgramModel);
+        var solution = new StorageWriteSolution(StorageWriteSignatures.Instance);
 
         foreach(var root in roots)
         {
-            var key = (Canonical(root.Member), root.Side);
+            var member = (IStorageWriteMember)Canonical(root.Member);
+            var isStore = root.Side.HasFlag(StorageAccess.Write);
 
-            if(!effects.TryGetValue(key, out var effect))
+            if(solution.Find(member, isStore)?.Body is not StorageWriteBody collected)
             {
-                effect = new StorageEffect();
-                effects[key] = effect;
-                scopes[key] = root.Scope;
-
-                if(key.Item1 is Constructor constructor)
-                {
-                    effect.Direct.UnionWith(FromSignature(constructor, StorageAccess.Read));
-                }
+                collected = new StorageWriteBody(root.Scope, reader, interner);
+                solution.Add(member, isStore, collected);
             }
+
+            var effect = collected.Effect;
 
             if(((root.Chained as Constructor)?.DeclaringType ?? root.Chained) is MemberType chained && root.Owner is { } owner)
             {
@@ -171,85 +160,13 @@ internal sealed class StorageWriteSummaries
             }
         }
 
-        var writes = effects.ToDictionary(
-            pair => pair.Key,
-            pair => new HashSet<TypeParameter>(pair.Value.Direct.Where(scopes[pair.Key].Contains), ReferenceEqualityComparer.Instance));
-
-        CloseParameters(effects, reader, interner);
-        var changed = true;
-
-        while(changed)
-        {
-            changed = false;
-
-            foreach(var (key, effect) in effects)
-            {
-                var own = writes[key];
-                var scope = scopes[key];
-
-                foreach(var edge in effect.Edges)
-                {
-                    var calleeKey = (Canonical(edge.Callee), edge.Side);
-                    var calleeWrites = writes.TryGetValue(calleeKey, out var summarized) ? summarized : FromSignature(calleeKey.Item1, edge.Side);
-
-                    foreach(var written in calleeWrites)
-                    {
-                        foreach(var parameter in TypeParameterOccurrences.In(edge.Substitution.Apply(written, interner)))
-                        {
-                            changed |= scope.Contains(parameter) && own.Add(parameter);
-                        }
-                    }
-                }
-            }
-        }
-
-        return writes;
+        solution.Solve();
+        return solution;
     }
 
-    /// <summary>
-    /// Gives a caller the default or the construction its type argument chooses in a callee that takes the default of a
-    /// parameter or constructs one. It ends: either adds an edge only for a construction the argument spells, and that
-    /// edge's own arguments are parts of that construction.
-    /// </summary>
-    private static void CloseParameters(Dictionary<(object, StorageAccess), StorageEffect> effects, StorageEffects reader, TypeInterner interner)
+    private static HashSet<TypeParameter> Parameters(IReadOnlyCollection<ITypeParameter> written)
     {
-        var closed = new HashSet<(StorageEffect Caller, int Edge, TypeParameter Parameter, bool IsConstructed)>();
-        var changed = true;
-
-        while(changed)
-        {
-            changed = false;
-
-            foreach(var effect in effects.Values)
-            {
-                for(var i = 0; i < effect.Edges.Count; i++)
-                {
-                    var edge = effect.Edges[i];
-
-                    if(!effects.TryGetValue((Canonical(edge.Callee), edge.Side), out var callee))
-                    {
-                        continue;
-                    }
-
-                    foreach(var parameter in callee.Defaulted.ToList())
-                    {
-                        if(closed.Add((effect, i, parameter, false)))
-                        {
-                            reader.DefaultOf(edge.Substitution.Apply(parameter, interner), effect);
-                            changed = true;
-                        }
-                    }
-
-                    foreach(var parameter in callee.Constructed.ToList())
-                    {
-                        if(closed.Add((effect, i, parameter, true)))
-                        {
-                            reader.ConstructionOf(edge.Substitution.Apply(parameter, interner), effect);
-                            changed = true;
-                        }
-                    }
-                }
-            }
-        }
+        return written as HashSet<TypeParameter>
+            ?? new HashSet<TypeParameter>(written.Cast<TypeParameter>(), ReferenceEqualityComparer.Instance);
     }
 }

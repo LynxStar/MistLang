@@ -72,7 +72,8 @@ internal static class ExtensionLookup
             return new NotFoundResult();
         }
 
-        var winners = MostSpecific(applicable, programModel.TypeInterner);
+        var site = new ExtensionSite(applicable.Count, i => new ExtensionSlot(applicable[i]), programModel.TypeInterner);
+        var winners = new ExtensionOrder(site).SpecificBlocks().ConvertAll(i => applicable[i]);
         var methods = methodsOf(winners);
 
         if(methods.Count > 0)
@@ -81,7 +82,7 @@ internal static class ExtensionLookup
             var beaten = methodsOf(applicable.Except(winners));
             var lessSpecific = beaten.Count == 0
                 ? beaten
-                : WithoutOutranked([.. methods, .. beaten], enclosing, programModel.TypeInterner).FindAll(beaten.Contains);
+                : WithoutOutranked([.. methods, .. beaten], enclosing, programModel.TypeInterner, beaten);
 
             return new MethodGroupResult(WithoutOutranked(methods, enclosing, programModel.TypeInterner), lessSpecific: lessSpecific);
         }
@@ -108,14 +109,13 @@ internal static class ExtensionLookup
                 }
             }
 
-            var tied = properties.FindAll(property => !properties.Exists(other => Beats(other, property, programModel.TypeInterner)));
+            var propertySite = new ExtensionSite(properties.Count,
+                i => new ExtensionSlot(properties[i].Block, properties[i].BlockClosing), programModel.TypeInterner, EnclosingNamespaces(callSite));
+            var tied = new ExtensionOrder(propertySite).Properties();
 
-            if(tied is [var chosen, .. var others])
+            if(tied.Count > 0)
             {
-                return EnclosingNamespaces(callSite).Contains(chosen.Block.NamespaceName)
-                    || others.TrueForAll(other => other.Block.NamespaceName == chosen.Block.NamespaceName || !CloseAlike(chosen, other, programModel.TypeInterner))
-                        ? chosen
-                        : new AmbiguousResult(tied, depth: 0);
+                return tied.Count == 1 ? properties[tied[0]] : new AmbiguousResult(tied.ConvertAll(i => properties[i]), depth: 0);
             }
         }
 
@@ -131,37 +131,11 @@ internal static class ExtensionLookup
         }
     }
 
-    private static List<Method> WithoutOutranked(List<Method> methods, HashSet<string> enclosing, TypeInterner interner)
+    private static List<Method> WithoutOutranked(
+        List<Method> methods, HashSet<string> enclosing, TypeInterner interner, List<Method>? fallback = null)
     {
-        bool outranks(Method other, Method method)
-        {
-            var closer = encloses(other, method);
-            return (closer || ExtensionRanking.Beats(other, method, interner))
-                && (ExtensionRanking.SameSignature(other, method, interner)
-                    || (closer && other is { ConstraintOverloadName: null, EnclosingConditions.Count: 0 } && ExtensionRanking.SameParameters(other, method, interner)));
-        }
-
-        bool encloses(Method other, Method method)
-        {
-            return ExtensionRanking.InDifferentNamespaces(other, method) && enclosing.Contains(other.ReceiverBlock!.NamespaceName)
-                && methods.IndexOf(other) < methods.IndexOf(method) && !ExtensionRanking.Beats(method, other, interner);
-        }
-
-        return methods.FindAll(method => !methods.Exists(other => outranks(other, method)));
-    }
-
-    private static bool Beats(ExtensionPropertyResult candidate, ExtensionPropertyResult incumbent, TypeInterner interner)
-    {
-        return ExtensionRanking.Beats(
-            candidate.Block, candidate.BlockClosing ?? TypeSubstitution.Empty,
-            incumbent.Block, incumbent.BlockClosing ?? TypeSubstitution.Empty, interner);
-    }
-
-    private static bool CloseAlike(ExtensionPropertyResult left, ExtensionPropertyResult right, TypeInterner interner)
-    {
-        return ExtensionRanking.CloseAlike(
-            left.Block, left.BlockClosing ?? TypeSubstitution.Empty,
-            right.Block, right.BlockClosing ?? TypeSubstitution.Empty, interner);
+        var site = new ExtensionSite(methods.Count, i => ExtensionSlot.Of(methods[i]), interner, enclosing, methods, fallback);
+        return new ExtensionOrder(site).WithoutOutranked(fallback is not null).ConvertAll(i => methods[i]);
     }
 
     public static IReadOnlyList<string> NamespacesOffering(
@@ -406,67 +380,5 @@ internal static class ExtensionLookup
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// The blocks no other block beats, pairwise. A block loses when another's receiver is strictly
-    /// contained in its own -- <c>Dog</c> beats <c>Animal</c>, and anything beats <c>unknown</c>.
-    /// <para>
-    /// Pairwise rather than a two-tier concrete-versus-universal split, because the split gets a
-    /// base and a derived receiver wrong in a way that does not report: both survive, the binder
-    /// records one overload and C# resolves the other, and the disagreement only surfaces if their
-    /// return types differ.
-    /// </para>
-    /// </summary>
-    private static List<ExtensionBlock> MostSpecific(List<ExtensionBlock> blocks, TypeInterner interner)
-    {
-        var winners = new List<ExtensionBlock>();
-
-        foreach(var block in blocks)
-        {
-            var beaten = false;
-
-            foreach(var other in blocks)
-            {
-                if(!ReferenceEquals(block, other) && Beats(other, block, interner))
-                {
-                    beaten = true;
-                    break;
-                }
-            }
-
-            if(!beaten)
-            {
-                winners.Add(block);
-            }
-        }
-
-        return winners;
-    }
-
-    private static bool Beats(ExtensionBlock candidate, ExtensionBlock incumbent, TypeInterner interner)
-    {
-        if(candidate.ResolvedReceiverType is not { } mine || incumbent.ResolvedReceiverType is not { } theirs)
-        {
-            return false;
-        }
-
-        if(mine is UnknownType)
-        {
-            return false;
-        }
-
-        if(theirs is UnknownType)
-        {
-            return true;
-        }
-
-        return IsNarrower(mine, theirs, interner) && !IsNarrower(theirs, mine, interner);
-    }
-
-    private static bool IsNarrower(IMistType from, IMistType to, TypeInterner interner)
-    {
-        return ConversionRelation.IsNarrower(from, to)
-            || (UnsizedArray.Of(from, interner) is { } unsized && ConversionRelation.IsNarrower(unsized, to));
     }
 }

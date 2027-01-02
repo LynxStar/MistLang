@@ -17,45 +17,45 @@ public enum OptionalReceiverForm
 
 public abstract IOptionalTypeFacts
 {
-    IUnionType? Union(IMistType type);
-    IMistType Definition(IMistType type);
+    IUnionType? Union(IMistType entity);
+    IMistType Definition(IMistType entity);
     bool IsNonSourceDeclared(IMistType definition);
-    OptionalReceiverForm Form(IMistType type);
+    OptionalReceiverForm Form(IMistType entity);
 }
 
 public static class OptionalDecisions
 {
-    public static bool IsVoid(IMistType type)
+    public static bool IsVoid(IMistType entity)
     {
-        return String.Equals(type.FullyQualifiedName, "Standard.Void", StringComparison.Ordinal);
+        return String.Equals(entity.FullyQualifiedName, "Standard.Void", StringComparison.Ordinal);
     }
 
-    public static bool ContainsVoid(IMistType type, IOptionalTypeFacts facts)
+    public static bool ContainsVoid(IMistType entity, IOptionalTypeFacts facts)
     {
-        return facts.Union(type) is IUnionType union && HasVoid(union);
+        return facts.Union(entity) is IUnionType union && HasVoid(union);
     }
 
-    public static bool IsOptional(IMistType type, IOptionalTypeFacts facts)
+    public static bool IsOptional(IMistType entity, IOptionalTypeFacts facts)
     {
-        return facts.Union(type) is IUnionType union && union.Constituents.Count == 2 && HasVoid(union);
+        return facts.Union(entity) is IUnionType union && union.Constituents.Count == 2 && HasVoid(union);
     }
 
-    public static bool AdmitsConditionalAccess(IMistType type, IOptionalTypeFacts facts)
+    public static bool AdmitsConditionalAccess(IMistType entity, IOptionalTypeFacts facts)
     {
-        var definition = facts.Definition(type);
-        return ContainsVoid(type, facts)
-            || facts.Form(type) != OptionalReceiverForm.Ordinary
+        var definition = facts.Definition(entity);
+        return ContainsVoid(entity, facts)
+            || facts.Form(entity) != OptionalReceiverForm.Ordinary
             || facts.IsNonSourceDeclared(definition);
     }
 
-    public static IMistType? InnerType(IMistType type, IOptionalTypeFacts facts)
+    public static IMistType? InnerType(IMistType entity, IOptionalTypeFacts facts)
     {
-        if (!IsOptional(type, facts))
+        if (!IsOptional(entity, facts))
         {
             return null;
         }
 
-        var union = (IUnionType)facts.Union(type);
+        var union = (IUnionType)facts.Union(entity);
         foreach (var constituent in union.Constituents)
         {
             if (!IsVoid(constituent))
@@ -67,19 +67,19 @@ public static class OptionalDecisions
         throw new InvalidOperationException("Sequence contains no matching element");
     }
 
-    public static IReadOnlyList<IMistType>? LiftConstituents(IMistType type, IMistType voidType, IOptionalTypeFacts facts)
+    public static IReadOnlyList<IMistType>? LiftConstituents(IMistType entity, IMistType voidType, IOptionalTypeFacts facts)
     {
-        if (facts.Form(type) == OptionalReceiverForm.Error || IsVoid(type) || ContainsVoid(type, facts))
+        if (facts.Form(entity) == OptionalReceiverForm.Error || IsVoid(entity) || ContainsVoid(entity, facts))
         {
             return null;
         }
 
-        return [type, voidType];
+        return [entity, voidType];
     }
 
-    public static IReadOnlyList<IMistType>? NonVoidConstituents(IMistType type, IOptionalTypeFacts facts)
+    public static IReadOnlyList<IMistType>? NonVoidConstituents(IMistType entity, IOptionalTypeFacts facts)
     {
-        if (!(facts.Union(type) is IUnionType union) || !ContainsVoid(union, facts))
+        if (!(facts.Union(entity) is IUnionType union) || !ContainsVoid(union, facts))
         {
             return null;
         }

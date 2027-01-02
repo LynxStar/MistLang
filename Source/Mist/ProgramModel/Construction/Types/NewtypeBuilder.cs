@@ -48,7 +48,7 @@ internal sealed class NewtypeBuilder
 
     public void RejectCycles(IEnumerable<Newtype> newtypes)
     {
-        foreach(var cyclic in NewtypeSourceCycles.Find(newtypes))
+        foreach(var cyclic in NewtypeSourceCycles.Find(newtypes).Cast<Newtype>())
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.NewtypeSourceNotSupported,
                 cyclic.DeclarationNode, null, DiagnosticSnapshot.Type(cyclic.SourceType!));

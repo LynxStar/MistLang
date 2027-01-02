@@ -1,81 +1,99 @@
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
-internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderContext context) : IContextualExpressionTrials
+internal sealed class ContextualExpressionTrials : IContextualExpressionTrials, IContextualTrialFacts
 {
-    private readonly Dictionary<(UnboundContextualExpression, IMistType), Outcome> outcomes = [];
+    private readonly BindingContext ctx;
+    private readonly BuilderContext context;
+    private readonly ContextualTrialAdmission admission;
 
-    public IContextualExpressionTrials AdmittingPriorFailures => new PriorFailuresAdmitted(this);
+    public ContextualExpressionTrials(BindingContext ctx, BuilderContext context)
+    {
+        this.ctx = ctx;
+        this.context = context;
+        admission = new ContextualTrialAdmission(this);
+    }
+
+    public IContextualExpressionTrials AdmittingPriorFailures => new PriorFailuresAdmitted(admission);
 
     public bool Fits(UnboundContextualExpression expression, IMistType target)
     {
-        return Try(expression, target) == Outcome.Fits;
+        return admission.Fits(expression, target, false);
     }
 
-    private Outcome Try(UnboundContextualExpression expression, IMistType target)
+    ContextualAttempt IContextualTrialFacts.Attempt(IFailureValue expression, IMistType target)
     {
-        if(!outcomes.TryGetValue((expression, target), out var outcome))
-        {
-            var trial = ctx.Attempt(context, (child, builder) => BindAgainst(expression, target, child, builder));
-            var bound = trial.Bound;
-            outcome = trial.Failed ? Outcome.Refused
-                : PriorFailure.Of(bound) ? Outcome.FailedEarlier
-                : (!ArrayArguments.IsNonEmpty(bound) || AcceptsElements(expression, bound))
-                    && !FlagsBinder.HoldsForeignElement(bound, ctx.Flags.IsSecondChoice || bound is SwitchExpression, context.ProgramModel.TypeInterner)
-                    && AcceptsConstruction(bound) && ConversionClassifier.IsImplicit(bound.Type, target, context.ProgramModel.TypeInterner) ? Outcome.Fits
-                : Outcome.Refused;
-            outcomes[(expression, target)] = outcome;
-        }
-
-        return outcome;
+        var trial = ctx.Attempt(context, (child, builder) => BindAgainst((UnboundContextualExpression)expression, target, child, builder));
+        return new ContextualAttempt(trial.Bound, trial.Failed);
     }
 
-    private bool AcceptsElements(UnboundContextualExpression expression, Expression bound)
+    bool IContextualTrialFacts.FailedEarlier(IFailureValue value)
     {
-        return ArrayArguments.AwaitsElementType(expression.Syntax)
-            && !FlagsBinder.HoldsForeignElement(bound, inSecondChoice: true, context.ProgramModel.TypeInterner)
-            && accepts(bound);
-
-        bool accepts(Expression value)
-        {
-            return value is ArrayLiteralExpression literal ? literal.Elements.All(accepts) : AcceptsConstruction(value);
-        }
+        return PriorFailure.Of((Expression)value);
     }
 
-    private bool AcceptsConstruction(Expression expression)
+    IReadOnlyList<IFailureValue>? IContextualTrialFacts.Elements(IFailureValue value)
     {
-        if(expression is not NewExpression { Constructor: not null, Form: { } form } creation)
-        {
-            return expression is not ErrorExpression;
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        if(form.Arguments.Count != creation.Arguments.Count)
-        {
-            return false;
-        }
-
-        for(var i = 0; i < creation.Arguments.Count; i++)
-        {
-            var match = form.Arguments[i];
-            var argument = creation.Arguments[i];
-            if(!AcceptsConstruction(argument) || !Converts(argument, match.Target, interner))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return ArrayLiteralFacts.ElementsOf(value);
     }
 
-    private static bool Converts(Expression argument, IMistType target, TypeInterner interner)
+    bool IContextualTrialFacts.AwaitsElements(IFailureValue expression)
     {
-        return ConversionClassifier.IsImplicit(argument.Type, target, interner)
-            || ConstantConversion.Fits(argument, target)
-            || TupleLiteralConversion.Fits(argument, target, interner);
+        return ArrayArguments.AwaitsElementType(((UnboundContextualExpression)expression).Syntax);
+    }
+
+    bool IContextualTrialFacts.SecondChoice => ctx.Flags.IsSecondChoice;
+
+    bool IContextualTrialFacts.IsSwitch(IFailureValue value)
+    {
+        return value is SwitchExpression;
+    }
+
+    bool IContextualTrialFacts.HoldsForeignElement(IFailureValue value, bool secondChoice)
+    {
+        return FlagsBinder.HoldsForeignElement((Expression)value, secondChoice, context.ProgramModel.TypeInterner);
+    }
+
+    bool IContextualTrialFacts.IsError(IFailureValue value)
+    {
+        return value is ErrorExpression;
+    }
+
+    bool IContextualTrialFacts.HasConstructor(IFailureValue value)
+    {
+        return value is NewExpression { Constructor: not null };
+    }
+
+    int? IContextualTrialFacts.FormCount(IFailureValue value)
+    {
+        return ((NewExpression)value).Form?.Arguments.Count;
+    }
+
+    IReadOnlyList<IFailureValue> IContextualTrialFacts.Arguments(IFailureValue value)
+    {
+        return ((NewExpression)value).Arguments;
+    }
+
+    IMistType IContextualTrialFacts.Target(IFailureValue value, int index)
+    {
+        return ((NewExpression)value).Form!.Value.Arguments[index].Target;
+    }
+
+    bool IContextualTrialFacts.IsImplicit(IMistType source, IMistType target)
+    {
+        return ConversionClassifier.IsImplicit(source, target, context.ProgramModel.TypeInterner);
+    }
+
+    bool IContextualTrialFacts.ConstantFits(IFailureValue value, IMistType target)
+    {
+        return ConstantConversion.Fits((Expression)value, target);
+    }
+
+    bool IContextualTrialFacts.TupleFits(IFailureValue value, IMistType target)
+    {
+        return TupleLiteralConversion.Fits((Expression)value, target, context.ProgramModel.TypeInterner);
     }
 
     internal static Expression BindAgainst(
@@ -87,20 +105,13 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
         }
     }
 
-    private enum Outcome
-    {
-        Refused,
-        FailedEarlier,
-        Fits,
-    }
-
-    private sealed class PriorFailuresAdmitted(ContextualExpressionTrials trials) : IContextualExpressionTrials
+    private sealed class PriorFailuresAdmitted(ContextualTrialAdmission admission) : IContextualExpressionTrials
     {
         public IContextualExpressionTrials AdmittingPriorFailures => this;
 
         public bool Fits(UnboundContextualExpression expression, IMistType target)
         {
-            return trials.Try(expression, target) != Outcome.Refused;
+            return admission.Fits(expression, target, true);
         }
     }
 }

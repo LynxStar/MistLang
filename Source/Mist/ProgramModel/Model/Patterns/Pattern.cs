@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Storm.Runtime;
 
@@ -15,7 +16,7 @@ namespace Mist.ProgramModel.Model.Patterns;
 /// here.
 /// </para>
 /// </summary>
-internal abstract class Pattern(SyntaxNode node)
+internal abstract class Pattern(SyntaxNode node) : IArmPattern
 {
     public SyntaxNode Node { get; } = node;
 

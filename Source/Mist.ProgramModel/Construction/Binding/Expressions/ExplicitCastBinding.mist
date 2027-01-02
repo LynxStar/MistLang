@@ -1,0 +1,149 @@
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+public enum ExplicitCastConversion
+{
+    Identity,
+    Implicit,
+    Explicit,
+    None,
+    Unclassified,
+}
+
+public abstract IExplicitCastSteps
+{
+    bool IsFlagsLiteral(PostfixNode written);
+    IMistType Resolve(TypeReferenceNode written);
+    IMistType? FlagsTarget(IMistType target);
+    TupleLiteralExpressionPrimaryNode? TupleOperand(UnaryNode written);
+    IFailureValue BindTuple(TupleLiteralExpressionPrimaryNode written, IMistType? target);
+    IFailureValue BindUnary(UnaryNode written, IMistType? target);
+    IFailureValue? Regex(IFailureValue operand, IMistType target);
+    bool IsTuple(IFailureValue operand);
+    bool IsDeferred(IFailureValue operand);
+    void DeferredTrials();
+    void TaskTrials();
+    bool TupleTarget(IFailureValue operand, IMistType target);
+    IFailureValue SettleTuple(IFailureValue operand, IMistType? target);
+    IFailureValue SettleTupleValue(IFailureValue operand, IMistType target);
+    IFailureValue ConvertTuple(IFailureValue operand, IMistType target);
+    IReadOnlyList<ICastCandidate> Best(IFailureValue operand, IMistType target);
+    void MarkCalled(ICastCandidate selected);
+    void RecordClosing(ICastCandidate selected, CastExpressionUnaryNode node);
+    IFailureValue Convert(IFailureValue operand, IMistType target);
+    bool HasCopyParameter(IMistType operand, IMistType target);
+    bool IsEnum(IMistType target);
+    bool IsPacked(IMistType target);
+    bool IsIntegralUnwrapped(IMistType operand);
+    ExplicitCastConversion BuiltInCast(IMistType operand, IMistType target);
+    IMistType Lift(IMistType target);
+    IFailureValue Publish(CastExpressionUnaryNode node, IFailureValue operand, IMistType target,
+        IReadOnlyList<ICastCandidate> called, IMistType result);
+}
+
+public static class ExplicitCastBinding
+{
+    public static IFailureValue Bind(CastExpressionUnaryNode cast, IExplicitCastSteps steps)
+    {
+        IMistType? literalTarget = void;
+        if (cast.Operand is PostfixExpressionUnaryNode postfix && steps.IsFlagsLiteral(postfix.Primary))
+        {
+            literalTarget = steps.Resolve(cast.TargetType);
+        }
+
+        IMistType? flags = void;
+        if (literalTarget is IMistType early)
+        {
+            flags = steps.FlagsTarget(early);
+        }
+        IFailureValue operand;
+        if (steps.TupleOperand(cast.Operand) is TupleLiteralExpressionPrimaryNode literal)
+        {
+            operand = steps.BindTuple(literal, flags);
+        }
+        else
+        {
+            operand = steps.BindUnary(cast.Operand, flags);
+        }
+
+        var target = literalTarget ?? steps.Resolve(cast.TargetType);
+        if (steps.Regex(operand, target) is IFailureValue pattern)
+        {
+            return pattern;
+        }
+
+        var tuple = steps.IsTuple(operand);
+        var deferred = tuple && steps.IsDeferred(operand);
+        if (deferred)
+        {
+            steps.DeferredTrials();
+        }
+        else
+        {
+            steps.TaskTrials();
+        }
+
+        if (tuple && steps.TupleTarget(operand, target))
+        {
+            var settled = operand;
+            if (deferred)
+            {
+                settled = steps.SettleTuple(operand, target);
+            }
+            operand = steps.ConvertTuple(settled, target);
+            return steps.Publish(cast, operand, target, new List<ICastCandidate>(), target);
+        }
+
+        var called = steps.Best(operand, target);
+        ICastCandidate? selected = void;
+        if (called.Count == 1)
+        {
+            selected = called[0];
+        }
+
+        if (deferred)
+        {
+            if (selected is ICastCandidate settling)
+            {
+                operand = steps.SettleTupleValue(operand, settling.Parameter);
+            }
+            else
+            {
+                operand = steps.SettleTuple(operand, void);
+            }
+        }
+
+        if (selected is ICastCandidate chosen)
+        {
+            steps.MarkCalled(chosen);
+            steps.RecordClosing(chosen, cast);
+            operand = steps.Convert(operand, chosen.Parameter);
+            return steps.Publish(cast, operand, target, called, chosen.Result);
+        }
+
+        return steps.Publish(cast, operand, target, called, ResultType(operand.Type, target, steps));
+    }
+
+    public static IMistType ResultType(IMistType operand, IMistType target, IExplicitCastSteps steps)
+    {
+        if (steps.HasCopyParameter(operand, target))
+        {
+            return target;
+        }
+
+        if (steps.IsEnum(target) || (steps.IsPacked(target) && steps.IsIntegralUnwrapped(operand)))
+        {
+            var conversion = steps.BuiltInCast(operand, target);
+            if (conversion is ExplicitCastConversion.Explicit or ExplicitCastConversion.None)
+            {
+                return steps.Lift(target);
+            }
+        }
+
+        return target;
+    }
+}

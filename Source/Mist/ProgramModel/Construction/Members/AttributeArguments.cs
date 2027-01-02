@@ -1,6 +1,8 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,172 +12,178 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
 
-internal sealed class AttributeArguments(IMistType attribute, Scope scope, BuilderContext context)
+internal sealed class AttributeArguments(IMistType attribute, Scope scope, BuilderContext context) : IAttributeFacts
 {
     private readonly TypeInterner interner = context.ProgramModel.TypeInterner;
 
-    public EnumType? Named(string name)
-    {
-        var found = TypeMemberLookup.Find(attribute, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null));
-        var declared = found switch
-        {
-            PropertyResult property => property.Property.Type,
-            FieldResult field => field.Field.Type,
-            _ => null,
-        };
+    private readonly TypeSubstitution closing = TypeSubstitution.ForReceiver(attribute as ConstructedType);
 
-        return declared is null
-            ? null
-            : FlagsTarget.Enum(TypeSubstitution.ForMember(attribute as ConstructedType, found, interner).Apply(declared, interner), interner);
+    private readonly (MistType? Owner, MistAssembly? Assembly) site = AccessSite.Of(scope);
+
+    public bool IsFailed => attribute is ErrorType;
+
+    public CallForm? Select(AttributeTargeting targeting, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node)
+    {
+        var ranking = new Ranking(attribute, targeting, arguments, node, context);
+        targeting.Select(arguments, ranking);
+        return ranking.Form;
     }
 
-    public IReadOnlyList<EnumType?> Positional(IReadOnlyList<Expression> arguments)
+    public LookupResult Member(string name)
     {
-        var none = new EnumType?[arguments.Count];
-
-        if(!arguments.Any(argument => argument is UnboundContextualExpression))
-        {
-            return none;
-        }
-
-        var signatures = Signatures(arguments.Count);
-
-        if(signatures.Exists(slots => Takes(slots, arguments, FitsAsArray)))
-        {
-            return none;
-        }
-
-        var taking = signatures.FindAll(slots => Takes(slots, arguments, (literal, slot) => FitsAsArray(literal, slot) || FitsAsFlags(literal, slot)));
-        var agreeing = taking.Count == 0 ? signatures : taking;
-
-        return [.. arguments.Select((argument, i) => argument is UnboundContextualExpression ? Shared(agreeing.Select(slots => slots[i])) : null)];
+        return TypeMemberLookup.Find(attribute, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null));
     }
 
-    public CallForm? Select(IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node)
+    public IMistType Closed(LookupResult member, IMistType declared)
     {
-        if(attribute is ErrorType || arguments.Any(PriorFailure.Of))
-        {
-            return null;
-        }
-
-        var constructors = Accessible();
-        if(constructors.Count == 0 && arguments.Count == 0)
-        {
-            return null;
-        }
-
-        var receiver = attribute as ConstructedType;
-        var closing = TypeSubstitution.ForReceiver(receiver);
-        var matching = constructors.FindAll(candidate =>
-            ValuePack.AcceptsCount(ValuePack.Expand(candidate.ParametersList, closing, interner), arguments.Count));
-        var choice = OverloadResolution.RankConstructors(matching, arguments, receiver, interner, Reaches);
-        if(choice.Selected is null)
-        {
-            OverloadFailure.Report(choice, constructors, arguments, $"constructor '{MistType.StripArity(attribute.Name)}'", node, context.Diagnostics);
-            return null;
-        }
-
-        return choice.Form;
+        return TypeSubstitution.ForMember(attribute as ConstructedType, member, interner).Apply(declared, interner);
     }
 
-    private List<Constructor> Accessible()
+    public IReadOnlyList<IConstructor> Constructors()
     {
-        var (owner, assembly) = AccessSite.Of(scope);
-        return ExpressionBinder.ConstructorsOf(attribute).FindAll(constructor => constructor.DeclaringType is not { } declaring
-            || (MemberAccess.Admits(owner, assembly, constructor.Modifiers.Accessibility, declaring)
-                && !MemberAccess.CreationRefuses(owner, assembly, constructor.Modifiers.Accessibility, declaring)));
+        return ExpressionBinder.ConstructorsOf(attribute);
     }
 
-    private List<IReadOnlyList<IMistType>> Signatures(int count)
+    public bool Admits(IConstructor candidate, IMistType declaring)
     {
-        var closing = TypeSubstitution.ForReceiver(attribute as ConstructedType);
-        return [.. Accessible().Select(constructor => ValuePack.Expand(constructor.ParametersList, closing, interner))
-            .Where(parameters => ValuePack.AcceptsCount(parameters, count))
-            .SelectMany(parameters => Forms(parameters, count, closing))];
+        return MemberAccess.Admits(site.Owner, site.Assembly, candidate.Modifiers.Accessibility, (MistType)declaring);
     }
 
-    private IEnumerable<IReadOnlyList<IMistType>> Forms(IReadOnlyList<Parameter> parameters, int count, TypeSubstitution closing)
+    public bool RefusesCreation(IConstructor candidate, IMistType declaring)
     {
-        if(count == parameters.Count || ValuePack.FlattenedSlot(parameters) is null)
-        {
-            yield return slots(parameter => parameter.Type);
-        }
-
-        if(ValuePack.FlattenedSlot(parameters) is not null)
-        {
-            yield return slots(parameter => ValuePack.ElementOf(parameter) ?? parameter.Type);
-        }
-
-        IReadOnlyList<IMistType> slots(Func<Parameter, IMistType> type)
-        {
-            return [.. Enumerable.Range(0, count).Select(i => closing.Apply(type(parameters[ValuePack.SlotOf(parameters, count, i)]), interner))];
-        }
+        return MemberAccess.CreationRefuses(site.Owner, site.Assembly, candidate.Modifiers.Accessibility, (MistType)declaring);
     }
 
-    private bool Takes(IReadOnlyList<IMistType> slots, IReadOnlyList<Expression> arguments, Func<UnboundContextualExpression, IMistType, bool> fits)
+    public IAttributeSignature Signature(IConstructor candidate)
     {
-        return arguments.Zip(slots).All(pair => pair.First is UnboundContextualExpression literal
-            ? fits(literal, pair.Second)
-            : PriorFailure.Of(pair.First) || Reaches(pair.First, pair.Second));
+        return new ExpandedSignature(ValuePack.Expand(((Constructor)candidate).ParametersList, closing, interner), closing, interner);
     }
 
-    private bool Reaches(Expression argument, IMistType slot)
+    public ArrayLiteralExpressionPrimaryNode? Literal(ExpressionNode written)
     {
-        var constant = ClrConstant.Of(argument) ?? argument;
-        var type = OperatorAdmissibility.Underlying(ResultTypes.Of(constant.Type)?.Success ?? constant.Type);
-        slot = OperatorAdmissibility.Underlying(slot);
-
-        return (ConversionClassifier.Classify(type, slot, interner) is ConversionKind.Identity or ConversionKind.Implicit && !NeedsCast(type, slot))
-            || (IntegralConstant.Fold(constant) is { } number && ConstantConversion.Fits(number, type, slot))
-            || (slot is EnumType && OperatorAdmissibility.IsNumeric(type) && IsZero(constant));
+        return FlagsBinder.Literal(written);
     }
 
-    private static bool NeedsCast(IMistType type, IMistType slot)
+    public IEnumType? Flags(IMistType slot)
     {
-        return type is EnumType && OperatorAdmissibility.IsNumeric(slot);
+        return FlagsTarget.Enum(slot, interner);
     }
 
-    private static bool IsZero(Expression argument)
+    public bool TakesFlagsLiteral(IMistType slot)
     {
-        return argument switch
-        {
-            LiteralExpression literal => IntegralConstant.Of(literal.Value) == 0 || literal.Value is 0D or 0F or 0M,
-            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => IsZero(negated.Operand),
-            _ => IntegralConstant.Fold(argument) == 0,
-        };
+        return FlagsBinder.Target(slot, context) is not null;
     }
 
-    private bool FitsAsArray(UnboundContextualExpression literal, IMistType slot)
+    public bool TakesLiteral(IMistType slot)
     {
-        var isEmpty = FlagsBinder.Literal(literal.Syntax) is { Elements: null };
-
-        if(isEmpty && FlagsBinder.Target(slot, context) is not null)
-        {
-            return false;
-        }
-
-        var (bound, failed) = Trial(literal, isEmpty ? slot : null);
-
-        return !failed && ConversionClassifier.IsImplicit(bound.Type, slot, interner);
+        return FlagsTarget.TakesLiteral(slot, element => context.Resolver.ConstructArray(element, null), interner);
     }
 
-    private bool FitsAsFlags(UnboundContextualExpression literal, IMistType slot)
-    {
-        return FlagsTarget.Enum(slot, interner) is { } flags
-            && Trial(literal, flags) is { Failed: false, Bound: var bound }
-            && !FlagsBinder.HoldsForeignElement(bound, inSecondChoice: false, interner);
-    }
-
-    private BindingAttempt<Expression> Trial(UnboundContextualExpression literal, IMistType? target)
+    public IFailureValue? Trial(ExpressionNode literal, IMistType? target)
     {
         var ctx = new BindingContext(new BodyScope(new InitializerScope(scope)), returnType: null);
+        var (bound, failed) = ctx.Attempt(context, (child, builder) =>
+            ContextualExpressionTrials.BindAgainst(new UnboundContextualExpression(literal), target, child, builder), nestedScope: true);
 
-        return ctx.Attempt(context, (child, builder) => ContextualExpressionTrials.BindAgainst(literal, target, child, builder), nestedScope: true);
+        return failed ? null : bound;
     }
 
-    private EnumType? Shared(IEnumerable<IMistType> slots)
+    public bool HoldsForeignElement(IFailureValue bound)
     {
-        return slots.Where(slot => FlagsTarget.TakesLiteral(slot, element => context.Resolver.ConstructArray(element, null), interner))
-            .Select(slot => FlagsTarget.Enum(slot, interner)).Distinct().ToList() is [var only] ? only : null;
+        return FlagsBinder.HoldsForeignElement((Expression)bound, inSecondChoice: false, interner);
+    }
+
+    public IFailureValue Constant(IFailureValue argument)
+    {
+        return ClrConstant.Of((Expression)argument) ?? argument;
+    }
+
+    public IMistType Underlying(IMistType subject)
+    {
+        return OperatorAdmissibility.Underlying(subject);
+    }
+
+    public bool Converts(IMistType from, IMistType to)
+    {
+        return ConversionClassifier.Classify(from, to, interner) is ConversionKind.Identity or ConversionKind.Implicit;
+    }
+
+    public bool Implicit(IMistType from, IMistType to)
+    {
+        return ConversionClassifier.IsImplicit(from, to, interner);
+    }
+
+    public bool ConstantFits(IFailureValue constant, IMistType from, IMistType to)
+    {
+        return IntegralConstant.Fold((Expression)constant) is { } number && ConstantConversion.Fits(number, from, to);
+    }
+
+    public bool IsNumeric(IMistType subject)
+    {
+        return OperatorAdmissibility.IsNumeric(subject);
+    }
+
+    public bool? IsZeroLiteral(IFailureValue value)
+    {
+        return value is LiteralExpression literal ? IntegralConstant.Of(literal.Value) == 0 || literal.Value is 0D or 0F or 0M : null;
+    }
+
+    public IFailureValue? Negated(IFailureValue value)
+    {
+        return value is UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated ? negated.Operand : null;
+    }
+
+    public bool FoldsToZero(IFailureValue value)
+    {
+        return IntegralConstant.Fold((Expression)value) == 0;
+    }
+
+    private sealed class ExpandedSignature(IReadOnlyList<Parameter> parameters, TypeSubstitution closing, TypeInterner interner) : IAttributeSignature
+    {
+        public bool HasFlattened => ValuePack.FlattenedSlot(parameters) is not null;
+
+        public int ParameterCount => parameters.Count;
+
+        public bool Accepts(int count)
+        {
+            return ValuePack.AcceptsCount(parameters, count);
+        }
+
+        public IMistType Whole(int count, int index)
+        {
+            return closing.Apply(ParameterAt(count, index).Type, interner);
+        }
+
+        public IMistType? Element(int count, int index)
+        {
+            return ValuePack.ElementOf(ParameterAt(count, index)) is { } element ? closing.Apply(element, interner) : null;
+        }
+
+        private Parameter ParameterAt(int count, int index)
+        {
+            return parameters[ValuePack.SlotOf(parameters, count, index)];
+        }
+    }
+
+    private sealed class Ranking(
+        IMistType attribute, AttributeTargeting targeting, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node,
+        BuilderContext context) : IAttributeRanking
+    {
+        private OverloadChoice<Constructor>? choice;
+
+        public CallForm? Form => choice?.Selected is null ? null : choice.Form;
+
+        public bool Select(IReadOnlyList<IConstructor> matching)
+        {
+            choice = OverloadResolution.RankConstructors(
+                [.. matching.Cast<Constructor>()], arguments, attribute as ConstructedType, context.ProgramModel.TypeInterner, targeting.Reaches);
+            return choice.Selected is not null;
+        }
+
+        public void Refuse(IReadOnlyList<IConstructor> accessible)
+        {
+            OverloadFailure.Report(
+                choice!, [.. accessible.Cast<Constructor>()], arguments, $"constructor '{MistType.StripArity(attribute.Name)}'", node, context.Diagnostics);
+        }
     }
 }

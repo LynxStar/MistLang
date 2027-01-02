@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -9,7 +10,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
 
-internal sealed class IndexerBuilder
+internal sealed class IndexerBuilder : IIndexerFacts
 {
     private readonly BuilderContext context;
     private readonly ScopeResolver scopeResolver;
@@ -39,74 +40,62 @@ internal sealed class IndexerBuilder
 
         StorageTypeValidation.Validate(declared.Type, $"Indexer '{memberType.Name}.this[]'", indexerDecl, context);
 
-        if(modifiers.IsAsync)
+        var plan = new IndexerPlan(modifiers, isAbstract);
+        if(plan.RefuseAsync)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AsyncOnlyOnMethods, indexerDecl, null);
         }
 
-        if(modifiers.IsIntrinsic)
+        if(plan.ValidateIntrinsic)
         {
             var typeIsIntrinsic = memberType is ConcreteType concrete && concrete.IsIntrinsic;
             IntrinsicMemberValidation.Validate(typeIsIntrinsic, memberType.Name, modifiers.Accessibility == Accessibility.Public, indexerDecl, context.Diagnostics);
         }
 
-        var allowAutoAccessors = isAbstract || modifiers.IsIntrinsic;
-
         var site = new AccessorSite("indexer", modifiers, memberType, isAbstract);
         PropertyAccessor? getter = null;
         PropertyAccessor? setter = null;
-
-        var accessors = indexerDecl.Body switch
+        if(IndexerPlan.Block(indexerDecl) is { } block)
         {
-            BlockIndexerBodyIndexerBodyNode blockBody => blockBody.Accessors,
-            _ => default,
-        };
-
-        if(!accessors.IsDefault)
-        {
-            foreach(var accessor in accessors)
+            foreach(var node in block.Accessors)
             {
-                getter = accessor switch
+                var shape = AccessorShape.Read(node);
+                var step = plan.Decide(shape);
+                switch(step.Refusal)
                 {
-                    AutoGetAccessorAccessorDeclarationNode autoGet => BuildAutoGet(autoGet, site, allowAutoAccessors),
-                    BlockGetAccessorAccessorDeclarationNode blockGet => BuildBlockGet(blockGet, site),
-                    ExpressionGetAccessorAccessorDeclarationNode exprGet => BuildExpressionGet(exprGet, site),
-                    _ => getter,
-                };
+                    case IndexerRefusal.Auto:
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IndexerCannotHaveAutoAccessor, node, null);
+                        break;
+                    case IndexerRefusal.Body:
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IntrinsicMemberCannotHaveBody, node, null, new NameValue("indexer"));
+                        break;
+                }
 
-                setter = accessor switch
+                switch(step.Action)
                 {
-                    AutoSetAccessorAccessorDeclarationNode autoSet => BuildAutoSet(autoSet, site, allowAutoAccessors),
-                    BlockSetAccessorAccessorDeclarationNode blockSet => BuildBlockSet(blockSet, site),
-                    ExpressionSetAccessorAccessorDeclarationNode exprSet => BuildExpressionSet(exprSet, site),
-                    AutoInitAccessorAccessorDeclarationNode => RejectInitAccessor(indexerDecl),
-                    BlockInitAccessorAccessorDeclarationNode => RejectInitAccessor(indexerDecl),
-                    ExpressionInitAccessorAccessorDeclarationNode => RejectInitAccessor(indexerDecl),
-                    _ => setter,
-                };
+                    case IndexerAction.BuildGetter:
+                        getter = accessorBuilder.BuildGetter(shape.Promise, shape.Modifier, site, node, shape.IsAuto, shape.Body, shape.Expression);
+                        break;
+                    case IndexerAction.BuildSetter:
+                        setter = accessorBuilder.BuildSetter(shape.Promise, shape.Modifier, site, node, shape.IsAuto, false, shape.Body, shape.Expression);
+                        break;
+                    case IndexerAction.RejectInitAndClearSetter:
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IndexerCannotHaveInit, indexerDecl, null);
+                        setter = null;
+                        break;
+                }
             }
         }
 
-        TypeParameter? readCondition = null;
-        if(getter is not null && !modifiers.IsRef && memberType is ClassType { DisciplineSlot: { } slot } holder)
+        var publication = plan.Publish(getter is not null, memberType, declared.Type, this);
+        if(!publication.Include)
         {
-            var result = OptionalUnion.InnerType(declared.Type) ?? declared.Type;
-            if(ReferenceEquals(result is QualifiedType storage ? storage.ReferentType : result, slot))
-            {
-                if(holder.ProjectionMode == OwnershipKind.Owned && OwnedTypes.DeclaredDiscipline(slot) == SubstructuralDiscipline.None)
-                {
-                    readCondition = slot;
-                }
-                else if(OwnedTypes.ReadOf(result, holder.ProjectionClones) != StoredRead.CopyOrAlias)
-                {
-                    return;
-                }
-            }
+            return;
         }
 
         var indexer = new Indexer(declared.Type, parameters, modifiers)
         {
-            ReadCondition = readCondition,
+            ReadCondition = (TypeParameter?)publication.ReadCondition,
             TypeIsFailed = declared.IsFailed,
             Scope = scope,
             DeclaringType = memberType,
@@ -115,7 +104,7 @@ internal sealed class IndexerBuilder
             Setter = setter,
         };
 
-        if(getter is null && setter is null)
+        if(IndexerPlan.Empty(getter is not null, setter is not null))
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.EmptyAccessorList, indexerDecl, null, new NameValue("indexer"));
         }
@@ -124,65 +113,28 @@ internal sealed class IndexerBuilder
         memberType.IndexersList.Add(indexer);
     }
 
-    private PropertyAccessor BuildAutoGet(AutoGetAccessorAccessorDeclarationNode autoGet, AccessorSite site, bool allowAutoAccessors)
+    ITypeParameter? IIndexerFacts.Slot(IMistType host)
     {
-        if(!allowAutoAccessors)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IndexerCannotHaveAutoAccessor, autoGet, null);
-        }
-
-        return accessorBuilder.BuildGetter(autoGet.Promise, autoGet.AccessorModifier, site, autoGet, isAuto: true, body: null, expression: null);
+        return (host as ClassType)?.DisciplineSlot;
     }
 
-    private PropertyAccessor BuildAutoSet(AutoSetAccessorAccessorDeclarationNode autoSet, AccessorSite site, bool allowAutoAccessors)
+    IMistType IIndexerFacts.Storage(IMistType declared)
     {
-        if(!allowAutoAccessors)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IndexerCannotHaveAutoAccessor, autoSet, null);
-        }
-
-        return accessorBuilder.BuildSetter(autoSet.Promise, autoSet.AccessorModifier, site, autoSet, isAuto: true, isInit: false, body: null, expression: null);
+        return OptionalUnion.InnerType(declared) ?? declared;
     }
 
-    private PropertyAccessor BuildBlockGet(BlockGetAccessorAccessorDeclarationNode blockGet, AccessorSite site)
+    OwnershipKind IIndexerFacts.Mode(IMistType host)
     {
-        RefuseBodyOnIntrinsic(blockGet, site);
-
-        return accessorBuilder.BuildGetter(blockGet.Promise, blockGet.AccessorModifier, site, blockGet, isAuto: false, body: blockGet.Body, expression: null);
+        return ((ClassType)host).ProjectionMode;
     }
 
-    private PropertyAccessor BuildExpressionGet(ExpressionGetAccessorAccessorDeclarationNode exprGet, AccessorSite site)
+    bool IIndexerFacts.HasNoDiscipline(ITypeParameter slot)
     {
-        RefuseBodyOnIntrinsic(exprGet, site);
-
-        return accessorBuilder.BuildGetter(exprGet.Promise, exprGet.AccessorModifier, site, exprGet, isAuto: false, body: null, expression: exprGet.Expression);
+        return OwnedTypes.DeclaredDiscipline((TypeParameter)slot) == SubstructuralDiscipline.None;
     }
 
-    private PropertyAccessor BuildBlockSet(BlockSetAccessorAccessorDeclarationNode blockSet, AccessorSite site)
+    bool IIndexerFacts.CanCopyOrAlias(IMistType host, IMistType storage)
     {
-        RefuseBodyOnIntrinsic(blockSet, site);
-
-        return accessorBuilder.BuildSetter(blockSet.Promise, blockSet.AccessorModifier, site, blockSet, isAuto: false, isInit: false, body: blockSet.Body, expression: null);
-    }
-
-    private PropertyAccessor BuildExpressionSet(ExpressionSetAccessorAccessorDeclarationNode exprSet, AccessorSite site)
-    {
-        RefuseBodyOnIntrinsic(exprSet, site);
-
-        return accessorBuilder.BuildSetter(exprSet.Promise, exprSet.AccessorModifier, site, exprSet, isAuto: false, isInit: false, body: null, expression: exprSet.Expression);
-    }
-
-    private void RefuseBodyOnIntrinsic(Storm.Runtime.SyntaxNode accessor, AccessorSite site)
-    {
-        if(site.Owner.IsIntrinsic)
-        {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IntrinsicMemberCannotHaveBody, accessor, null, new NameValue("indexer"));
-        }
-    }
-
-    private PropertyAccessor? RejectInitAccessor(Storm.Runtime.SyntaxNode locationNode)
-    {
-        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IndexerCannotHaveInit, locationNode, null);
-        return null;
+        return OwnedTypes.ReadOf(storage, ((ClassType)host).ProjectionClones) == StoredRead.CopyOrAlias;
     }
 }

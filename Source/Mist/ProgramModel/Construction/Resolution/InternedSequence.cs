@@ -10,7 +10,7 @@ internal sealed class InternedSequence<T> : IReadOnlyCollection<T>
 {
     private readonly List<(T Item, Func<T, bool>? Visible)> items = [];
 
-    public int Count => items.Count(entry => entry.Visible?.Invoke(entry.Item) != false);
+    public int Count => InternedWalk.CountOf(items.Count, IsVisible);
 
     public void Add(T item, Func<T, bool>? visible = null)
     {
@@ -19,16 +19,18 @@ internal sealed class InternedSequence<T> : IReadOnlyCollection<T>
 
     public IEnumerator<T> GetEnumerator()
     {
-        var count = items.Count;
+        var walk = new InternedWalk(items.Count, IsVisible);
 
-        for(var i = 0; i < count; i++)
+        while(walk.Next() is { } index)
         {
-            var (item, visible) = items[i];
-            if(visible?.Invoke(item) != false)
-            {
-                yield return item;
-            }
+            yield return items[index].Item;
         }
+    }
+
+    private bool IsVisible(int index)
+    {
+        var (item, visible) = items[index];
+        return visible?.Invoke(item) != false;
     }
 
     IEnumerator IEnumerable.GetEnumerator()

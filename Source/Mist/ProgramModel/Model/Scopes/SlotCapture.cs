@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -13,7 +14,7 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// type and lets a lambda capture it exactly as it does any other; <see cref="Declaration"/> is the
 /// statement those rules read, and no block holds it.
 /// </summary>
-internal sealed class SlotCapture : LocalVariable
+internal sealed class SlotCapture : LocalVariable, ITrialCapture
 {
     public SlotCapture(string writtenName, IMistType contract, IMistType domain, Expression initializer, int position)
         : base(writtenName, contract)

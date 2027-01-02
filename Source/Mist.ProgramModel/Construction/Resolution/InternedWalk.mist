@@ -1,0 +1,44 @@
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public sealed class InternedWalk
+{
+    private readonly int count;
+    private readonly func<int, bool> isVisible;
+    private int next;
+
+    public InternedWalk(int count, func<int, bool> isVisible)
+    {
+        this.count = count;
+        this.isVisible = isVisible;
+        this.next = 0;
+    }
+
+    public int? Next()
+    {
+        while (this.next < this.count)
+        {
+            var index = this.next;
+            this.next = index + 1;
+            if (this.isVisible(index))
+            {
+                return index;
+            }
+        }
+
+        return void;
+    }
+
+    public static int CountOf(int count, func<int, bool> isVisible)
+    {
+        var visible = 0;
+        for (var i = 0; i < count; i = i + 1)
+        {
+            if (isVisible(i))
+            {
+                visible = visible + 1;
+            }
+        }
+
+        return visible;
+    }
+}

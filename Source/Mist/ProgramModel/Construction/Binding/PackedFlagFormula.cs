@@ -10,8 +10,23 @@ namespace Mist.ProgramModel.Construction.Binding;
 internal sealed record PackedFlagFormula(
     Func<BigInteger, BigInteger?> At,
     Func<BigInteger, BigInteger> Numbers,
-    Func<BigInteger, BigInteger> Used)
+    Func<BigInteger, BigInteger> Used) : IPackedFormula
 {
+    public BigInteger? Evaluate(BigInteger mask)
+    {
+        return At(mask);
+    }
+
+    public BigInteger Named(BigInteger mask)
+    {
+        return Numbers(mask);
+    }
+
+    public BigInteger Local(BigInteger mask)
+    {
+        return Used(mask);
+    }
+
     public static PackedFlagFormula Number(BigInteger bits)
     {
         return new PackedFlagFormula(_ => bits, _ => bits, _ => bits);

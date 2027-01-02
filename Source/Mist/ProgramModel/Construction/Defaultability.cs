@@ -79,28 +79,9 @@ internal static class Defaultability
             : null;
     }
 
-    public static IReadOnlyList<TypeParameter> ZeroNeeded(ConcreteType declaration)
+    public static IReadOnlyList<ITypeParameter> ZeroNeeded(ConcreteType declaration)
     {
-        return ZeroNeeded(declaration, new Dependencies());
-    }
-
-    private static IReadOnlyList<TypeParameter> ZeroNeeded(ConcreteType declaration, Dependencies dependencies)
-    {
-        var needed = Needed(declaration, dependencies);
-
-        return InScope(declaration).SelectMany(parameter => ZeroesOf(parameter, needed)).ToList();
-    }
-
-    /// <summary>
-    /// What a declared parameter contributes to <see cref="ZeroNeeded"/>: itself, or for a pack each
-    /// element storage is typed by (<c>TArgs[0]</c>), in index order. A pack that storage spreads
-    /// (<c>TArgs...</c>) contributes itself and stands for all its elements, whose number each closing decides.
-    /// </summary>
-    private static IEnumerable<TypeParameter> ZeroesOf(TypeParameter parameter, HashSet<TypeParameter> needed)
-    {
-        return needed.Contains(parameter)
-            ? [parameter]
-            : needed.OfType<PackElementType>().Where(element => ReferenceEquals(element.Pack, parameter)).OrderBy(element => element.Index);
+        return new DefaultDependencies(DefaultSources.Instance).ZeroNeeded(declaration);
     }
 
     public static bool IsDefaultConstrained(TypeParameter parameter)
@@ -198,8 +179,7 @@ internal static class Defaultability
     private sealed class Synthesis
     {
         public HashSet<IMistType> Successful { get; } = new(ClosingComparer);
-        public HashSet<ConcreteType> Acyclic { get; } = new(ReferenceEqualityComparer.Instance);
-        public Dependencies Dependencies { get; } = new();
+        public DefaultDependencies Dependencies { get; } = new(DefaultSources.Instance);
     }
 
     private static bool IsDefaultable(ConcreteType type, TypeSubstitution arguments, bool assumed, Synthesis? synthesized = null)
@@ -212,7 +192,7 @@ internal static class Defaultability
 
         return !type.IsIntrinsic
             && StatesAZero(type)
-            && (synthesized.Acyclic.Contains(type) || !Reaches(type, type, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance), synthesized))
+            && !synthesized.Dependencies.ReachesItself(type)
             && BaseHasDefault(type, arguments, assumed, synthesized)
             && InstanceStorage.Of(type).All(slot => CanDefault(type, slot, arguments, assumed, synthesized))
             ;
@@ -333,124 +313,6 @@ internal static class Defaultability
         {
             yield return type.BaseType;
         }
-    }
-
-    private sealed class Dependencies
-    {
-        public HashSet<ConcreteType> Visiting { get; } = new(ReferenceEqualityComparer.Instance);
-        public Dictionary<ConcreteType, HashSet<TypeParameter>> Complete { get; } = new(ReferenceEqualityComparer.Instance);
-        public int Cycles { get; set; }
-    }
-
-    private static HashSet<TypeParameter> Needed(ConcreteType declaration, Dependencies dependencies)
-    {
-        if(dependencies.Complete.TryGetValue(declaration, out var complete))
-        {
-            return complete;
-        }
-
-        var needed = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
-        if(!dependencies.Visiting.Add(declaration))
-        {
-            dependencies.Cycles++;
-            return needed;
-        }
-
-        var cycles = dependencies.Cycles;
-        foreach(var written in StorageZeroSources(declaration).Select(Unrefined))
-        {
-            needed.UnionWith(NeededBy(written, dependencies));
-        }
-
-        _ = dependencies.Visiting.Remove(declaration);
-        // Cutting a cycle short makes every answer on that path specific to its starting point.
-        if(cycles == dependencies.Cycles)
-        {
-            dependencies.Complete.Add(declaration, needed);
-        }
-
-        return needed;
-    }
-
-    private static IEnumerable<TypeParameter> NeededBy(IMistType type, Dependencies dependencies)
-    {
-        return type switch
-        {
-            TypeParameter parameter => [parameter],
-            RefinedType refined => NeededBy(refined.BaseType, dependencies),
-            SpreadType spread => NeededBy(spread.Operand, dependencies),
-            LiftedType { Value: TypePackValue closed } => closed.Elements.SelectMany(element => NeededBy(element, dependencies)).ToList(),
-            ITupleType tuple => tuple.ElementTypes.SelectMany(element => NeededBy(element, dependencies)).ToList(),
-            _ when NewtypeShape(type) is { } shape => NeededBy(shape, dependencies),
-            ConstructedType constructed when DeclarationOf(constructed) is { } declaration => Needed(declaration, dependencies)
-                .SelectMany(parameter => NeededBy(TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null), dependencies))
-                .ToList(),
-            _ when DeclarationOf(type) is { DeclaringType: not null } nested => Needed(nested, dependencies),
-            _ => [],
-        };
-    }
-
-    private static bool Reaches(ConcreteType from, ConcreteType target, HashSet<ConcreteType> visited, Synthesis synthesized)
-    {
-        var acyclic = true;
-        foreach(var next in ZeroSources(from).SelectMany(source => DeclarationsNeededBy(source, synthesized.Dependencies)))
-        {
-            if(ReferenceEquals(next, target))
-            {
-                return true;
-            }
-
-            if(!synthesized.Acyclic.Contains(next))
-            {
-                if(visited.Add(next) && Reaches(next, target, visited, synthesized))
-                {
-                    return true;
-                }
-
-                acyclic &= synthesized.Acyclic.Contains(next);
-            }
-        }
-
-        if(acyclic)
-        {
-            _ = synthesized.Acyclic.Add(from);
-        }
-
-        return false;
-    }
-
-    private static IEnumerable<ConcreteType> DeclarationsNeededBy(IMistType type, Dependencies dependencies)
-    {
-        if((type as ITupleType ?? NewtypeShape(type)) is { } tuple)
-        {
-            return tuple.ElementTypes.SelectMany(element => DeclarationsNeededBy(Unrefined(element), dependencies));
-        }
-
-        if(type is LiftedType { Value: TypePackValue closed })
-        {
-            return closed.Elements.SelectMany(element => DeclarationsNeededBy(Unrefined(element), dependencies));
-        }
-
-        if(DeclarationOf(type) is not { } declaration)
-        {
-            return [];
-        }
-
-        if(type is not ConstructedType constructed)
-        {
-            return [declaration];
-        }
-
-        var arguments = TypeSubstitution.ForReceiver(constructed);
-
-        return ZeroNeeded(declaration, dependencies)
-            .SelectMany(parameter => DeclarationsNeededBy(Unrefined(arguments.Apply(parameter, interner: null)), dependencies))
-            .Prepend(declaration);
-    }
-
-    private static IEnumerable<TypeParameter> InScope(MemberType type)
-    {
-        return (type.DeclaringType is MemberType enclosing ? InScope(enclosing) : []).Concat(type.TypeParametersList);
     }
 
     private static MemberType? Declared(IMistType? type)

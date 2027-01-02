@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.ProgramModel.Model.Types;
+
+public static class TypeSpelling
+{
+    public static string Spell(
+        IMistType subject, ITypeReading reading, SpellingMode mode, string? writtenArguments, func<IConstructedType, int, string?>? written)
+    {
+        return new TypeSpeller(reading, mode, written, void).Spell(Read(subject, reading), writtenArguments);
+    }
+
+    public static IReadOnlyList<string> Distinguished(IReadOnlyList<IMistType> types, ITypeReading reading)
+    {
+        var parameters = new ShownParameters(reading);
+        var plain = SpellAll(types, reading, parameters);
+        if (parameters.Distinguish())
+        {
+            return SpellAll(types, reading, parameters);
+        }
+
+        return plain;
+    }
+
+    public static bool HoldsSlotRead(IMistType subject, ITypeReading reading)
+    {
+        return reading.FormOf(subject) == TypeForm.Value || HoldsValue(subject, reading);
+    }
+
+    internal static string StripArity(string name)
+    {
+        if (name.IndexOf('<') is int marker && marker >= 0 && marker <= name.Length)
+        {
+            return name[..marker];
+        }
+
+        return name;
+    }
+
+    internal static bool IsSlot(IConstructedType constructed, int position, ITypeReading reading)
+    {
+        return ParameterAt(constructed.Definition, position, reading) is ITypeParameter parameter
+            && reading.IsDependent(parameter) && reading.PackKindOf(parameter) == TypePackKind.None;
+    }
+
+    internal static ITypeParameter? ParameterAt(IMistType definition, int position, ITypeReading reading)
+    {
+        foreach (var parameter in reading.TypeParametersOf(definition))
+        {
+            if (parameter.Ordinal == position)
+            {
+                return parameter;
+            }
+        }
+
+        return void;
+    }
+
+    private static IMistType Read(IMistType subject, ITypeReading reading)
+    {
+        if (reading.FormOf(subject) == TypeForm.Value)
+        {
+            return reading.DomainOf(subject);
+        }
+
+        return subject;
+    }
+
+    private static List<string> SpellAll(IReadOnlyList<IMistType> types, ITypeReading reading, ShownParameters parameters)
+    {
+        var spelled = new List<string>();
+        foreach (var each in types)
+        {
+            spelled.Add(new TypeSpeller(reading, SpellingMode.Source, void, parameters).Spell(Read(each, reading), void));
+        }
+
+        return spelled;
+    }
+
+    private static bool HoldsValue(IMistType subject, ITypeReading reading)
+    {
+        var form = reading.FormOf(subject);
+        if (form == TypeForm.Captured || form == TypeForm.UnknownValue || form == TypeForm.Refinement)
+        {
+            return true;
+        }
+
+        if (subject is IConstructedType constructed)
+        {
+            for (var position = 0; position < constructed.TypeArguments.Count; position = position + 1)
+            {
+                if (!IsSlot(constructed, position, reading) && HoldsValue(constructed.TypeArguments[position], reading))
+                {
+                    return true;
+                }
+            }
+
+            return constructed.Enclosing is IConstructedType enclosing && HoldsValue(enclosing, reading);
+        }
+
+        if (subject is IUnionType union) { return AnyHoldsValue(union.Constituents, reading); }
+        if (subject is ITupleType tuple) { return AnyHoldsValue(tuple.ElementTypes, reading); }
+        if (subject is IFunctionType function)
+        {
+            return AnyHoldsValue(function.ParameterTypes, reading) || HoldsValue(function.ReturnType, reading);
+        }
+
+        return subject is IRefinedType refined && reading.SpellsAsBase(refined) && HoldsValue(refined.BaseType, reading);
+    }
+
+    private static bool AnyHoldsValue(IReadOnlyList<IMistType> types, ITypeReading reading)
+    {
+        foreach (var each in types)
+        {
+            if (HoldsValue(each, reading))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

@@ -19,12 +19,15 @@ if [ -n "$contents" ] && [ ! -f "$marker" ]; then
     printf '%s: not empty and not an earlier output of this script; name a new or empty folder\n' "$folder" >&2
     exit 2
 fi
-case "$storm/" in
-    "$folder"/*)
+ancestor="$storm"
+while true; do
+    if [ "$ancestor" -ef "$folder" ]; then
         printf '%s: holds the Storm target this build reads; name another folder\n' "$folder" >&2
         exit 2
-        ;;
-esac
+    fi
+    [ "$ancestor" != / ] || break
+    ancestor="$(dirname "$ancestor")"
+done
 
 cli="${MIST_CLI:-$(find "$repo/Source/Mist.CLI/bin/Debug/net10.0" -name mist.dll -not -path '*/publish/*' -print -quit)}"
 touch "$marker"

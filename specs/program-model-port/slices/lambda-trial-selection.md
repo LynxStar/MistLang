@@ -43,8 +43,10 @@ GC.GetAllocatedBytesForCurrentThread over 100,000 calls after 10,000 warmups.
 |---|---:|---:|---:|
 | Of on Int32 union the signature | 32 | 80 | 80 |
 | Cached Fits on x => x and the signature | 944 | 632 | 632 |
-| Compare the signature with itself on that lambda | 1160 | 1128 | 1128 |
+| Compare the signature with itself on that lambda | 1160 | 1104 | 1128 |
 
+The seed passes the visitor as a method group. The Mist callback captures the
+visitor, accounting for the extra allocation on the comparison path.
 Target lookup adds one facts object and one search object. Indexed parameter
 checks avoid a projected list and zipped sequences. Applicability pays for a
 callback over results and a list only for each top-level switch. Tuple ranking

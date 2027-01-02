@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -11,7 +12,7 @@ internal sealed class Field(
     string name,
     IMistType type,
     OwnershipKind ownership,
-    MemberModifiers modifiers) : IField, IHasAttributes
+    MemberModifiers modifiers) : IField, IHasAttributes, IStorageWriteMember
 {
     public string Name { get; } = name;
 

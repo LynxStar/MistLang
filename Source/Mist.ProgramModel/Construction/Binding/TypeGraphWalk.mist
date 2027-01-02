@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public static class TypeGraphWalk
+{
+    public static bool Any(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, bool> matches)
+    {
+        var state = new TypeWalkState(parts, adapter, matches, void);
+        _ = state.Visit(type);
+        return state.Found;
+    }
+
+    public static void Visit(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Action<IMistType> visit)
+    {
+        _ = Any(type, parts, adapter, part => { visit(part); return false; });
+    }
+
+    public static IMistType Rewrite(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, IMistType> replace)
+    {
+        return new TypeWalkState(parts, adapter, void, replace).Visit(type);
+    }
+}
+
+internal sealed class TypeWalkState
+{
+    private readonly TypeWalkRole parts;
+    private readonly ITypeWalkAdapter adapter;
+    private readonly Func<IMistType, bool>? matches;
+    private readonly Func<IMistType, IMistType>? replace;
+    private readonly HashSet<IMistType> path;
+    public bool Found { get; private set; }
+
+    public TypeWalkState(TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, bool>? matches, Func<IMistType, IMistType>? replace)
+    {
+        this.parts = parts;
+        this.adapter = adapter;
+        this.matches = matches;
+        this.replace = replace;
+        this.path = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        this.Found = false;
+    }
+
+    public IMistType Visit(IMistType type)
+    {
+        if (this.Found || !this.path.Add(type))
+        {
+            return type;
+        }
+
+        if (this.matches is Func<IMistType, bool> match)
+        {
+            this.Found = match(type);
+        }
+
+        var replacement = type;
+        if (this.replace is Func<IMistType, IMistType> change)
+        {
+            replacement = change(type) ?? type;
+        }
+
+        var result = replacement;
+        if (!this.Found && object.ReferenceEquals(type, replacement))
+        {
+            result = this.Descend(type);
+        }
+
+        _ = this.path.Remove(type);
+        return result;
+    }
+
+    private IMistType? One(TypeWalkRole role, IMistType? child)
+    {
+        if (child is IMistType present)
+        {
+            if ((this.parts & role) != 0)
+            {
+                return this.Visit(present);
+            }
+
+            return present;
+        }
+
+        return void;
+    }
+
+    private IReadOnlyList<IMistType> Many(IMistType owner, TypeWalkShape shape)
+    {
+        var children = shape.Items;
+        if ((this.parts & shape.Role) == 0)
+        {
+            return children;
+        }
+
+        List<IMistType>? changed = void;
+        for (var i = 0; !this.Found && i < children.Count; i = i + 1)
+        {
+            if (shape.Role == TypeWalkRole.Arguments && (this.parts & shape.Role) != shape.Role)
+            {
+                var role = TypeWalkRole.TypeArgument;
+                if (this.adapter.IsDependentArgument(owner, i))
+                {
+                    role = TypeWalkRole.DependentArgument;
+                }
+
+                if ((this.parts & role) == 0)
+                {
+                    continue;
+                }
+            }
+
+            var child = this.Visit(children[i]);
+            if (!object.ReferenceEquals(child, children[i]))
+            {
+                if (changed is void)
+                {
+                    changed = new List<IMistType>(children);
+                }
+
+                changed[i] = child;
+            }
+        }
+
+        if (changed is List<IMistType> result)
+        {
+            return result;
+        }
+
+        return children;
+    }
+
+    private IMistType Descend(IMistType type)
+    {
+        if (this.adapter.Describe(type) is TypeWalkShape shape)
+        {
+            if (shape.IsAlias && this.replace is not void)
+            {
+                return type;
+            }
+
+            var child = shape.Child;
+            if (shape.ChildFirst)
+            {
+                child = this.One(shape.ChildRole, child);
+            }
+
+            var items = this.Many(type, shape);
+            if (!shape.ChildFirst)
+            {
+                child = this.One(shape.ChildRole, child);
+            }
+
+            if (this.replace is not void && !shape.IsAlias
+                && (!object.ReferenceEquals(items, shape.Items) || !object.ReferenceEquals(child, shape.Child)))
+            {
+                return this.adapter.Rebuild(type, shape, items, child);
+            }
+        }
+
+        return type;
+    }
+}

@@ -1,0 +1,52 @@
+# Type traversal and parameter occurrences (MIST-4897)
+
+## Contract before implementation
+
+The slice owns `TypeParts` walk control and `TypeParameterOccurrences` queries. It uses the same
+`IMistType` objects as binding, identity and inference. The existing `TypeParts` signatures and
+shape helpers remain callable. Shape extraction and reconstruction stay with the C# model and interner.
+
+| Source form | Mist signature / representation | Ownership and equality | Failures and evaluation | Allocation |
+|---|---|---|---|---|
+| `Sequence` record struct | Explicit readonly C# `TypeParts.Sequence(role, items)` boundary; Mist reads `TypeWalkShape.Items` and `Role` | Borrowed entity list, reference comparison; no consumer compares the structs | No failure; same order | No materialized iterator |
+| `Child` record struct | Explicit readonly C# `TypeParts.Child(role, type)` boundary; Mist reads `TypeWalkShape.Child` and `ChildRole` | Borrowed entity | No failure | No list |
+| `Construction` / `Signature` value tuples | Existing signatures; adapter projects one sequence and one optional child | Borrowed entities, including enclosing construction | Arguments before owner; inputs before result | One transient shape per expanded nonleaf |
+| Local `Walk` value tuple | `TypeGraphWalk.Any`, `Visit`, `Rewrite`, with private `TypeWalkState` | State owns a path-local reference set; result is the original entity unless replaced/rebuilt | Preorder; match stops all descent; replacement stops descent into that vertex; aliases are searchable but never rewritten | One state and set per walk; list copied only on first changed child |
+| `In` / `Collect` | `ParameterOccurrenceQuery.In(type, adapter)`, `Collect(type, into, adapter)` | Reference set of borrowed parameter entities; pack elements normalize to their pack | Bare declarations include own and enclosing parameters; constructed types follow actual arguments | Set for `In`; caller set for `Collect` |
+| `Mentions` | `ParameterOccurrenceQuery.Mentions(type, parameter, adapter)` | Identity, including normalized pack roots | Stops at first matching occurrence or declaration parameter | Walk state only, no occurrence set |
+| `BearsUnknown` / `BearsCapture` | `ParameterOccurrenceQuery.BearsUnknown(type, adapter)`, `BearsCapture(type, adapter, sought)` | Capture is an opaque borrowed CLR object | Unknown skips dependent slots and lifted domains; capture follows packs but skips lifted domains; predicate short circuits | Walk state only |
+
+There are no source `out` parameters or iterator methods on this path. No iterator is materialized;
+the measured materialized-iteration cost is therefore zero. Existing immutable pack arrays are boxed
+as lists at the projection boundary just as the original `Sequence` boxes them. No whole graph is copied.
+
+`TypeWalkShape` is an explicit class, not a record; it is never compared for value equality. Its lists
+and child are borrowed for one recursive frame. Argument dependence is read from the declaration by
+ordinal. Role selection, cycle detection, traversal order, copy-on-change and occurrence decisions
+belong to Mist. The adapter exposes facts, never recursively walks a graph or chooses a query result.
+
+## Temporary boundaries
+
+| File | Responsibility | Removal condition |
+|---|---|---|
+| `Contracts/Types/TypeWalkContracts.cs` | Shape and adapter contract below both builds | Internal model types become directly available to the Mist slice |
+| `Construction/Binding/TypeWalkAdapter.cs` | CLR shape projection, parameter/capture facts, interner reconstruction | Model and interner move to Mist |
+| `Construction/Binding/TypeParts.cs` | Compatible shape helpers and narrow entry points | Consumers move to Mist |
+| `Construction/Binding/TypeParameterOccurrences.cs` | Typed CLR parameter/capture entry points | Those model entities move to Mist |
+| `Construction/Binding/TypeGraphWalk.ProgramModelSeed.cs`, `ParameterOccurrenceQuery.ProgramModelSeed.cs` | Default-build twins | Bootstrap makes Mist the default |
+
+Both targets use the same adapter. The selected build excludes the two seed twins and loads their
+implementations from `MistProgramModel`. Dedicated tests assert assembly provenance and exercise
+that implementation through the production entry points. Existing Tier 4 integration and invalid-name
+checks and the full suite compare source anchors, diagnostics and emitted behavior on both builds.
+
+## Verification ownership
+
+`TypeGraphWalkDecisionTests` uses direct entities and a stub projection at Tier 1 to pin role
+masks, partial argument selection, ordering, path-local cycles, match/replacement exits,
+alias rules and first-change copying. It also checks assembly selection and absence of a
+core fallback. `TypeWalkProjectionTests` exercises the real adapter and interner at Tier 2,
+including unchanged roots, reordered declaration storage, pack values, refinement anchors
+and enum parameter ownership. The existing `TypePartsTests`,
+`WrappedTypeParameterOccurrenceTests` and `UnknownViewDecisionTests` remain unchanged.
+No shared fixture, central registration, sample or baseline changes are needed.

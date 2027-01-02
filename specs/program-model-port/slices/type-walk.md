@@ -16,14 +16,34 @@ shape helpers remain callable. Shape extraction and reconstruction stay with the
 | `Mentions` | `ParameterOccurrenceQuery.Mentions(type, parameter, adapter)` | Identity, including normalized pack roots | Stops at first matching occurrence or declaration parameter | Walk state only, no occurrence set |
 | `BearsUnknown` / `BearsCapture` | `ParameterOccurrenceQuery.BearsUnknown(type, adapter)`, `BearsCapture(type, adapter, sought)` | Capture is an opaque borrowed CLR object | Unknown skips dependent slots and lifted domains; capture follows packs but skips lifted domains; predicate short circuits | Walk state only |
 
-There are no source `out` parameters or iterator methods on this path. No iterator is materialized;
-the measured materialized-iteration cost is therefore zero. Existing immutable pack arrays are boxed
+There are no source `out` parameters or iterator methods on this path. No iterator is materialized,
+so no materialized-iteration benchmark applies. Existing immutable pack arrays are boxed
 as lists at the projection boundary just as the original `Sequence` boxes them. No whole graph is copied.
 
 `TypeWalkShape` is an explicit class, not a record; it is never compared for value equality. Its lists
 and child are borrowed for one recursive frame. Argument dependence is read from the declaration by
 ordinal. Role selection, cycle detection, traversal order, copy-on-change and occurrence decisions
 belong to Mist. The adapter exposes facts, never recursively walks a graph or chooses a query result.
+
+## Mist entry points
+
+```mist
+public static bool Any(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, bool> matches)
+public static void Visit(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Action<IMistType> visit)
+public static IMistType Rewrite(IMistType type, TypeWalkRole parts, ITypeWalkAdapter adapter, Func<IMistType, IMistType> replace)
+public static HashSet<IMistType> In(IMistType type, ITypeWalkAdapter adapter)
+public static void Collect(IMistType type, Action<IMistType> into, ITypeWalkAdapter adapter)
+public static bool Mentions(IMistType type, IMistType parameter, ITypeWalkAdapter adapter)
+public static bool BearsUnknown(IMistType type, ITypeWalkAdapter adapter)
+public static bool BearsCapture(IMistType type, ITypeWalkAdapter adapter, Func<object, bool> sought)
+```
+
+`Collect` passes each occurrence to an insertion action; the compatible C# facade inserts directly
+into the caller's typed set. Its `In` allocates one typed set and uses that same path. The opaque
+capture never becomes a second entity: the facade casts it back to the original `SlotCapture`.
+The facade's `TypePart` mask keeps its existing numeric contract; a Tier 1 test pins its correspondence
+with the slice's `TypeWalkRole`. Explicit shape structs replace record syntax; no caller needs their
+record-generated equality, copies or deconstruction.
 
 ## Temporary boundaries
 

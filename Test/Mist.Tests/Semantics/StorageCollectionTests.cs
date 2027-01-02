@@ -12,7 +12,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class StorageCollectionTests
 {
     private readonly StorageStepLog log = new();

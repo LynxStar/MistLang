@@ -68,8 +68,9 @@ adapter. Bodies are collected once per program, and only after a receiver closed
 
 | Claim | Where |
 |---|---|
-| Target reads, direct stores, foreign types in order, receivers, operator operands and routing | `StorageCollectionTests`, Tier 1 |
-| The extension lookup is lazy, built once, and keeps the last block | `StorageCollectionTests`, Tier 1 |
+| Receiver selection, non-member refusal, static named types and conditional narrowing, with stubbed node facts and closings | `StorageAccessDecisionTests`, Tier 1 |
+| Target reads, direct stores, foreign types in order, closed receivers, operator operands and routing through the collection, accesses and node adapters | `StorageCollectionTests`, Tier 2 |
+| The extension lookup is lazy, built once, and keeps the last block | `StorageCollectionTests`, Tier 2 |
 | The adapters, the closings and the remaining routines together | `StorageEffectsDecisionTests`, `StorageWriteSummaryTests` and `StaticGenericReceiverStorageEffectsTests`, Tier 2 |
 | A writer is hidden on a receiver closed with `unknown` | `UnknownViewFilteringTests` |
 | The collector comes from the selected assembly on each build | `StorageWriteTargetTests`, Tier 4 |

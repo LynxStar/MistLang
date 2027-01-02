@@ -11,9 +11,9 @@ internal interface ITextLiteralSite
 
 internal static class TextLiteralReading
 {
-    private static readonly string nel = Convert.ToString(Convert.ToChar(0x85));
-    private static readonly string lineSeparator = Convert.ToString(Convert.ToChar(0x2028));
-    private static readonly string paragraphSeparator = Convert.ToString(Convert.ToChar(0x2029));
+    private static string Nel { get; } = Convert.ToString(Convert.ToChar(0x85));
+    private static string LineSeparator { get; } = Convert.ToString(Convert.ToChar(0x2028));
+    private static string ParagraphSeparator { get; } = Convert.ToString(Convert.ToChar(0x2029));
 
     public static string Body(string lexeme)
     {
@@ -60,6 +60,6 @@ internal static class TextLiteralReading
     {
         return raw.Replace("\\", "\\\\").Replace("\"", "\\\"")
             .Replace("\r", "\\r").Replace("\n", "\\n")
-            .Replace(nel, "\\u0085").Replace(lineSeparator, "\\u2028").Replace(paragraphSeparator, "\\u2029");
+            .Replace(Nel, "\\u0085").Replace(LineSeparator, "\\u2028").Replace(ParagraphSeparator, "\\u2029");
     }
 }

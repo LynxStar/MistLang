@@ -1,0 +1,163 @@
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract ITupleTrials
+{
+    ITupleLambdas? Lambdas { get; }
+    bool IsUnbound(IMistType lambda);
+    bool IsFailed(IMistType slot);
+    bool HasLambdaShape(IMistType slot);
+    bool IsContextual(IFailureValue value);
+    bool IsMethodGroup(IFailureValue value);
+    bool? ContextualFits(IFailureValue value, IMistType slot);
+    bool GroupFits(IFailureValue group, IMistType slot);
+    bool ResultAccepts(IFailureValue tuple, IMistType target);
+    bool CastAccepts(IFailureValue tuple, IMistType target);
+}
+
+public abstract ITupleValueRule
+{
+    bool Fits(IFailureValue element, IMistType slot);
+}
+
+public sealed class TupleArguments : ITupleElementRule
+{
+    private readonly ITupleFacts facts;
+    private readonly ITupleTrials trials;
+    private readonly ITupleValueRule? values;
+    private readonly bool targetIsFailed;
+
+    private TupleArguments(ITupleFacts facts, ITupleTrials trials, ITupleValueRule? values, bool targetIsFailed)
+    {
+        this.facts = facts;
+        this.trials = trials;
+        this.values = values;
+        this.targetIsFailed = targetIsFailed;
+    }
+
+    public static bool IsDeferred(IFailureValue value, ITupleElements facts)
+    {
+        if (facts.IsLambda(value))
+        {
+            return true;
+        }
+
+        if (facts.IsTuple(value))
+        {
+            foreach (var element in facts.ElementsOf(value))
+            {
+                if (IsDeferred(element, facts))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return HasDeferredType(value.Type, facts);
+    }
+
+    public static bool HasDeferredType(IMistType written, ITupleElements facts)
+    {
+        if (facts.AwaitsTarget(written))
+        {
+            return true;
+        }
+
+        if (written is ITupleType tuple)
+        {
+            foreach (var element in tuple.ElementTypes)
+            {
+                if (HasDeferredType(element, facts))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public static bool Accepts(IFailureValue tuple, IMistType target, ITupleFacts facts, ITupleTrials trials, bool targetIsFailed)
+    {
+        return Target(tuple, target, facts, trials, void, targetIsFailed) is not void
+            || trials.ResultAccepts(tuple, target)
+            || trials.CastAccepts(tuple, target);
+    }
+
+    public static IMistType? Target(
+        IFailureValue tuple, IMistType parameter, ITupleFacts facts, ITupleTrials trials, ITupleValueRule? values, bool targetIsFailed)
+    {
+        return TupleTargets.Target(tuple, parameter, facts, new TupleArguments(facts, trials, values, targetIsFailed), trials.Lambdas);
+    }
+
+    public static bool NeedsLambdaTarget(IFailureValue lambda, IMistType? target, ITupleFacts facts, ITupleTrials trials)
+    {
+        return trials.IsUnbound(lambda.Type)
+            || (target is IMistType slot && trials.HasLambdaShape(slot) && !facts.IsImplicit(lambda.Type, slot));
+    }
+
+    public bool? Decide(IFailureValue element, IMistType slot)
+    {
+        if (this.facts.IsTuple(element))
+        {
+            return this.DecideTuple(element, slot);
+        }
+
+        if (this.facts.IsLambda(element))
+        {
+            return this.DecideLambda(element, slot);
+        }
+
+        if (this.trials.IsContextual(element))
+        {
+            return this.trials.ContextualFits(element, slot) ?? true;
+        }
+
+        if (this.trials.IsMethodGroup(element))
+        {
+            return this.trials.GroupFits(element, slot);
+        }
+
+        return this.values?.Fits(element, slot);
+    }
+
+    private bool? DecideLambda(IFailureValue lambda, IMistType slot)
+    {
+        if (this.targetIsFailed && this.trials.IsFailed(slot))
+        {
+            return true;
+        }
+
+        var lambdas = this.trials.Lambdas;
+        if (this.trials.IsUnbound(lambda.Type)
+            || (lambdas is not void && NeedsLambdaTarget(lambda, slot, this.facts, this.trials)))
+        {
+            return lambdas?.Fits(lambda, slot) ?? this.trials.HasLambdaShape(slot);
+        }
+
+        return this.values?.Fits(lambda, slot);
+    }
+
+    private bool? DecideTuple(IFailureValue nested, IMistType slot)
+    {
+        if (this.values is ITupleValueRule rule)
+        {
+            return rule.Fits(nested, slot) || Target(nested, slot, this.facts, this.trials, rule, false) is not void;
+        }
+
+        if (Accepts(nested, slot, this.facts, this.trials, this.targetIsFailed))
+        {
+            return true;
+        }
+
+        if (HasDeferredType(nested.Type, this.facts))
+        {
+            return false;
+        }
+
+        return void;
+    }
+}

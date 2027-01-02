@@ -30,44 +30,6 @@ internal sealed class UnionType : MistType, IUnionType
 
     public static List<IMistType> NormalizeConstituents(IReadOnlyList<IMistType> constituents)
     {
-        var flattened = new List<IMistType>(constituents.Count);
-        Flatten(constituents, flattened);
-
-        var distinct = new List<IMistType>(flattened.Count);
-
-        foreach(var type in flattened)
-        {
-            var repeated = distinct.FindIndex(seen => TypeIdentity.DiffersAtMostInTupleNames(seen, type));
-
-            if(repeated < 0)
-            {
-                distinct.Add(type);
-            }
-            else if(distinct[repeated] is NamedTupleType named
-                && (type is not NamedTupleType other || !named.ElementNames.SequenceEqual(other.ElementNames)))
-            {
-                distinct[repeated] = named.Underlying;
-            }
-        }
-
-        return distinct
-            .OrderBy(type => type.FullyQualifiedName, StringComparer.Ordinal)
-            .ToList()
-            ;
-    }
-
-    private static void Flatten(IReadOnlyList<IMistType> constituents, List<IMistType> into)
-    {
-        foreach(var type in constituents)
-        {
-            if(type is UnionType union)
-            {
-                Flatten(union.Constituents, into);
-            }
-            else
-            {
-                into.Add(type);
-            }
-        }
+        return UnionCanonicalization.Normalize(constituents, TypeIdentity.DiffersAtMostInTupleNames);
     }
 }

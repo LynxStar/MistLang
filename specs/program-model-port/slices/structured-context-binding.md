@@ -36,3 +36,35 @@ Paths are under `Source/Mist/ProgramModel/Construction/Binding`.
 | --- | --- | --- |
 | `StructuredContextBinding.ProgramModelSeed.cs` | The twin of the default build. Existing discovery excludes it from the variant. | The default build starts from a Mist compiler |
 | `ContextBinder.cs` | The entry points of `StatementBinder`, and both steps contracts | Expression and block binding, scopes, the resolver, conversions and statement classes are Mist's |
+
+## Cost
+
+Apple arm64, .NET 10.0.13, Debug compiler assemblies. Bytes per call on the calling thread, averaged over 20,000 calls of
+the `StatementBinder` entry points after 3,000 warm-up calls. Each call includes a fresh outer `BodyScope` and
+`BindingContext`, and `source` is an `Int32` local.
+
+| Statement | C# at fca5013cd | Seed build | Mist build |
+| --- | ---: | ---: | ---: |
+| `source;`, offered to `BindWithDeclaration` and left | 864 | 864 | 936 |
+| `with var a = source;` | 2,352 | 2,408 | 2,552 |
+| `with Int32 a = source;` | 4,087 | 4,143 | 4,287 |
+| `with Int32 _ = source;` | 3,858 | 3,914 | 4,058 |
+| `with source;` | 2,120 | 2,176 | 2,320 |
+| `with (var a = source) { }` | 2,376 | 2,432 | 2,576 |
+| `with (source) { }` | 2,144 | 2,200 | 2,344 |
+| `Int32 a = source;` | 3,933 | 3,965 | 4,037 |
+| `var a = source;` | 2,192 | 2,224 | 2,296 |
+
+The steps object is the added allocation: 56 B for a context and 32 B for an initialized ordinary local. A statement that
+is no context declaration makes none. The Mist build differs from the seed build by 72 B for each `BodyScope` a row
+creates, the outer one included, so this slice adds nothing of its own there.
+
+## Proof
+
+| Claim | Where |
+| --- | --- |
+| The order of each form, its name, key, failure, body and anchors, and the statements that are left to the list | `StructuredContextPortTests`, Tier 1, on recorded steps |
+| The selected assembly decides, and the compiler holds no twin beside it | The same class, Tier 1 |
+| Shadowing, conversion for a written key only, captures, target restoration and failures without a second report | The same class, Tier 2, and `DeclaredTypeFailureBindingTests` |
+| Nested tails, discard and push, and the plain block's own scope | `StructuredContextBindingTests`, `LocalDeclarationPortBindingTests` and `StatementBinderDecisionTests`, Tier 2 |
+| Local functions in a tail | `LocalFunctionBindingTests`, Tier 2 |

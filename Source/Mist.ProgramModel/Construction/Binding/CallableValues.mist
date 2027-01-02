@@ -1,0 +1,181 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public abstract ICalleeAccess
+{
+    IFailureValue Receiver { get; }
+    IMistType? NamedReceiver { get; }
+    LookupResult? Member { get; }
+    bool IsConditional { get; }
+    IMistType? PresentType { get; }
+}
+
+public abstract ICallee
+{
+    IFailureValue Value { get; }
+    string? Name { get; }
+    IMistType? NamedType { get; }
+    bool IsPlaceholder { get; }
+    bool IsReported { get; }
+    ICalleeAccess? Access { get; }
+}
+
+public readonly struct ExtensionAnswer
+{
+    public LookupResult Found { get; }
+    public IConstructedType? Constructed { get; }
+
+    public ExtensionAnswer(LookupResult found, IConstructedType? constructed)
+    {
+        this.Found = found;
+        this.Constructed = constructed;
+    }
+}
+
+public readonly struct CallRefusal
+{
+    public IMistType Type { get; }
+    public string? Name { get; }
+    public IReadOnlyList<string> Offering { get; }
+
+    public CallRefusal(IMistType refused, string? name, IReadOnlyList<string> offering)
+    {
+        this.Type = refused;
+        this.Name = name;
+        this.Offering = offering;
+    }
+}
+
+public abstract ICallabilityQueries
+{
+    IMistType Expand(IMistType subject);
+    IMistType Present(IMistType subject);
+    IFunctionType? Shape(IMistType subject);
+    bool IsUnsettled(IMistType subject);
+    bool AnswersMembers(IMistType subject);
+    IMistType TypeValue();
+    ExtensionAnswer FindExtensions(IMistType receiver, bool isStatic);
+    IReadOnlyList<IMethod>? Methods(LookupResult found);
+    IFailureValue Group(ExtensionAnswer answer);
+    IReadOnlyList<string> Offering(IMistType receiver, string name, bool isStatic);
+}
+
+/// <summary>
+/// What a call written on a VALUE rather than on a method group may reach. A value is called through
+/// its type, so only a function type or a CLR delegate answers; a field or property of any other type
+/// is not a candidate for the call at all, which is what lets an extension method of the same name
+/// answer instead, and what makes the call an error where none is in scope.
+/// <para>
+/// A union does not answer, being uncallable until it is narrowed (first-class-functions Requirement
+/// 6.10). An OPTIONAL callable is let through all the same: its call is one the target accepts, so
+/// whether absence must be ruled out first is a rule about optionals and not about what can be
+/// called, and <c>?.</c> lifts every member it reaches. A callee the binder has already failed on,
+/// cannot represent yet, or whose type answers nothing is left as it is found, for the same reason an
+/// unresolved member on one is.
+/// </para>
+/// </summary>
+public static class CallableValues
+{
+    public static bool IsCallable(IMistType subject, ICallabilityQueries queries)
+    {
+        var present = queries.Present(queries.Expand(subject));
+        if (!Object.ReferenceEquals(present, subject))
+        {
+            return IsCallable(present, queries);
+        }
+
+        if (subject is IRefinedType refined)
+        {
+            return IsCallable(refined.BaseType, queries);
+        }
+
+        if (subject is INewtype named && named.SourceType is IMistType source)
+        {
+            return IsCallable(source, queries);
+        }
+
+        return queries.Shape(subject) is not void;
+    }
+
+    public static IFailureValue? ExtensionGroup(ICallee callee, ICallabilityQueries queries)
+    {
+        if (callee.Access is ICalleeAccess access
+            && (access.Member is FieldResult || access.Member is PropertyResult)
+            && IsRefusable(callee, queries))
+        {
+            var answer = queries.FindExtensions(ReceiverType(access, queries), access.NamedReceiver is not void);
+            if (queries.Methods(answer.Found) is IReadOnlyList<IMethod> methods && methods.Count > 0)
+            {
+                return queries.Group(answer);
+            }
+        }
+
+        return void;
+    }
+
+    public static CallRefusal? RefusalOf(ICallee callee, ICallabilityQueries queries)
+    {
+        var read = callee.Value.Type;
+        if (callee.NamedType is IMistType named && !callee.IsReported)
+        {
+            if (Object.ReferenceEquals(read, named))
+            {
+                read = queries.TypeValue();
+            }
+
+            return new CallRefusal(read, void, new List<string>());
+        }
+
+        if (!IsRefusable(callee, queries))
+        {
+            return void;
+        }
+
+        if (callee.Access is ICalleeAccess access)
+        {
+            if (access.IsConditional)
+            {
+                read = queries.Present(read);
+            }
+
+            if (callee.Name is string member)
+            {
+                return new CallRefusal(
+                    read, member, queries.Offering(ReceiverType(access, queries), member, access.NamedReceiver is not void));
+            }
+        }
+
+        return new CallRefusal(read, callee.Name, new List<string>());
+    }
+
+    private static bool IsRefusable(ICallee callee, ICallabilityQueries queries)
+    {
+        var read = callee.Value.Type;
+        return !callee.IsPlaceholder
+            && callee.NamedType is void
+            && !queries.IsUnsettled(read)
+            && queries.AnswersMembers(read)
+            && !callee.IsReported
+            && !IsCallable(read, queries);
+    }
+
+    private static IMistType ReceiverType(ICalleeAccess access, ICallabilityQueries queries)
+    {
+        if (access.NamedReceiver is IMistType named)
+        {
+            return named;
+        }
+
+        if (access.IsConditional)
+        {
+            return queries.Present(access.Receiver.Type);
+        }
+
+        return access.Receiver.Type;
+    }
+}

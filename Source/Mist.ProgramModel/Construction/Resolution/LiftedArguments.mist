@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public abstract ILiftedArgumentEntities : IArgumentTypes
+{
+    IMistType LiftSigned(long value);
+    IMistType LiftUnsigned(ulong value);
+    IMistType LiftBoolean(bool value);
+    IMistType LiftCharacter(string lexeme);
+    IMistType LiftPack(IReadOnlyList<IMistType> elements);
+    void RefuseRange(TypeArgumentNode written, string spelling, bool isSigned);
+}
+
+public static class LiftedArguments
+{
+    public static IMistType? Lift(TypeArgumentNode written, ILiftedArgumentEntities entities)
+    {
+        if (written is IntegerLiteralTypeArgumentTypeArgumentNode integer)
+        {
+            return Integer(written, integer.Literal.Lexeme, entities);
+        }
+
+        if (written is NegatedIntegerTypeArgumentTypeArgumentNode negated)
+        {
+            return Negated(written, negated.Literal.Lexeme, entities);
+        }
+
+        if (written is HexLiteralTypeArgumentTypeArgumentNode hex)
+        {
+            return Integer(written, hex.Literal.Lexeme, entities);
+        }
+
+        if (written is BinaryLiteralTypeArgumentTypeArgumentNode binary)
+        {
+            return Integer(written, binary.Literal.Lexeme, entities);
+        }
+
+        if (written is TrueLiteralTypeArgumentTypeArgumentNode)
+        {
+            return entities.LiftBoolean(true);
+        }
+
+        if (written is FalseLiteralTypeArgumentTypeArgumentNode)
+        {
+            return entities.LiftBoolean(false);
+        }
+
+        if (written is CharLiteralTypeArgumentTypeArgumentNode character)
+        {
+            return entities.LiftCharacter(character.Literal.Lexeme);
+        }
+
+        if (written is BracketedPackTypeArgumentTypeArgumentNode bracketed)
+        {
+            return Pack(bracketed, entities);
+        }
+
+        return void;
+    }
+
+    private static IMistType Integer(TypeArgumentNode written, string lexeme, ILiftedArgumentEntities entities)
+    {
+        if (Magnitude(lexeme) is ulong magnitude)
+        {
+            if (magnitude <= 9223372036854775807UL)
+            {
+                return entities.LiftSigned(Convert.ToInt64(magnitude));
+            }
+
+            return entities.LiftUnsigned(magnitude);
+        }
+
+        entities.RefuseRange(written, lexeme, false);
+        return entities.Failure;
+    }
+
+    private static IMistType Negated(TypeArgumentNode written, string lexeme, ILiftedArgumentEntities entities)
+    {
+        if (Magnitude(lexeme) is ulong magnitude)
+        {
+            if (magnitude <= 9223372036854775807UL)
+            {
+                return entities.LiftSigned(-Convert.ToInt64(magnitude));
+            }
+
+            if (magnitude == 9223372036854775808UL)
+            {
+                return entities.LiftSigned(long.MinValue);
+            }
+        }
+
+        entities.RefuseRange(written, "-" + lexeme, true);
+        return entities.Failure;
+    }
+
+    private static ulong? Magnitude(string lexeme)
+    {
+        var value = IntegerLiteralValues.Read(lexeme);
+        if (value is int small) { return Convert.ToUInt64(small); }
+        if (value is uint unsigned) { return Convert.ToUInt64(unsigned); }
+        if (value is long wide) { return Convert.ToUInt64(wide); }
+        if (value is ulong widest) { return widest; }
+        return void;
+    }
+
+    private static IMistType Pack(BracketedPackTypeArgumentTypeArgumentNode bracketed, ILiftedArgumentEntities entities)
+    {
+        var elements = new List<IMistType>();
+        if (bracketed.PackElements is BracketedPackListNode written)
+        {
+            elements.Add(entities.Resolve(written.TypeReference));
+            foreach (var element in written.TypeReferences)
+            {
+                elements.Add(entities.Resolve(element));
+            }
+        }
+
+        return entities.LiftPack(elements);
+    }
+}

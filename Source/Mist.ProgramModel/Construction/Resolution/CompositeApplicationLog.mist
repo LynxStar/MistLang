@@ -1,0 +1,134 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts.Types;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Resolution;
+
+public enum CompositeKind
+{
+    Union,
+    Tuple,
+    Array,
+    TypeArgument,
+    Function,
+}
+
+public abstract IApplicationScope
+{
+}
+
+public abstract IAliasClosing
+{
+    IMistType? ArgumentOf(ITypeParameter parameter);
+}
+
+public sealed class CompositeApplication
+{
+    public CompositeKind Kind { get; }
+    public IReadOnlyList<IMistType> Parts { get; }
+    public SyntaxNode Node { get; }
+    public IApplicationScope? WrittenIn { get; }
+    public bool ThroughAlias { get; }
+    public bool FromLiteral { get; }
+
+    public CompositeApplication(
+        CompositeKind kind, IReadOnlyList<IMistType> parts, SyntaxNode node, IApplicationScope? writtenIn, bool throughAlias, bool fromLiteral)
+    {
+        this.Kind = kind;
+        this.Parts = parts;
+        this.Node = node;
+        this.WrittenIn = writtenIn;
+        this.ThroughAlias = throughAlias;
+        this.FromLiteral = fromLiteral;
+    }
+}
+
+public sealed class CompositeApplicationLog
+{
+    private readonly List<CompositeApplication> applications;
+
+    public CompositeApplicationLog()
+    {
+        this.applications = new List<CompositeApplication>();
+    }
+
+    public IReadOnlyList<CompositeApplication> Applications => this.applications;
+
+    public void Absorb(CompositeApplicationLog attempted)
+    {
+        this.applications.AddRange(attempted.applications);
+    }
+
+    public void Record(CompositeKind kind, IReadOnlyList<IMistType> parts, SyntaxNode node, IApplicationScope? writtenIn, bool fromLiteral)
+    {
+        this.applications.Add(new CompositeApplication(kind, parts, node, writtenIn, false, fromLiteral));
+    }
+
+    public void RecordClosing(IMistType open, IAliasClosing closing, SyntaxNode node, IApplicationScope? writtenIn)
+    {
+        if (open is IUnionType union)
+        {
+            this.RecordComposite(CompositeKind.Union, union.Constituents, closing, node, writtenIn);
+        }
+        else if (open is ITupleType tuple)
+        {
+            this.RecordComposite(CompositeKind.Tuple, tuple.ElementTypes, closing, node, writtenIn);
+        }
+        else if (open is IConstructedType constructed)
+        {
+            this.RecordConstruction(constructed, closing, node, writtenIn);
+        }
+        else if (open is IFunctionType function)
+        {
+            this.RecordInside(function.ParameterTypes, closing, node, writtenIn);
+            this.RecordClosing(function.ReturnType, closing, node, writtenIn);
+        }
+    }
+
+    private void RecordConstruction(IConstructedType constructed, IAliasClosing closing, SyntaxNode node, IApplicationScope? writtenIn)
+    {
+        var arguments = constructed.TypeArguments;
+        if (arguments.Count > 0 && constructed.Definition.FullyQualifiedName == "Standard.Array<,>")
+        {
+            this.RecordClosed(CompositeKind.Array, arguments, 1, closing, node, writtenIn);
+            this.RecordInside(arguments, closing, node, writtenIn);
+        }
+        else
+        {
+            this.RecordComposite(CompositeKind.TypeArgument, arguments, closing, node, writtenIn);
+        }
+    }
+
+    private void RecordComposite(
+        CompositeKind kind, IReadOnlyList<IMistType> parts, IAliasClosing closing, SyntaxNode node, IApplicationScope? writtenIn)
+    {
+        this.RecordClosed(kind, parts, parts.Count, closing, node, writtenIn);
+        this.RecordInside(parts, closing, node, writtenIn);
+    }
+
+    private void RecordInside(IReadOnlyList<IMistType> parts, IAliasClosing closing, SyntaxNode node, IApplicationScope? writtenIn)
+    {
+        foreach (var part in parts)
+        {
+            this.RecordClosing(part, closing, node, writtenIn);
+        }
+    }
+
+    private void RecordClosed(
+        CompositeKind kind, IReadOnlyList<IMistType> parts, int count, IAliasClosing closing, SyntaxNode node, IApplicationScope? writtenIn)
+    {
+        var closed = new List<IMistType>();
+        for (var i = 0; i < count; i = i + 1)
+        {
+            if (parts[i] is ITypeParameter parameter && closing.ArgumentOf(parameter) is IMistType argument)
+            {
+                closed.Add(argument);
+            }
+        }
+
+        if (closed.Count > 0)
+        {
+            this.applications.Add(new CompositeApplication(kind, closed, node, writtenIn, true, false));
+        }
+    }
+}

@@ -208,63 +208,8 @@ internal static partial class OperatorBinder
                         context.Resolver.LookupWellKnown(WellKnownTypes.Index));
                 }
 
-            case AsyncBlockExpressionUnaryNode asyncBlock:
-                return BindAsyncBlock(node, asyncBlock.Body, isValueTask: false, ctx, context);
-
-            // The hint names the task kind. Anything but `valuetask` reads as the plain task rather
-            // than being refused: which names are admitted is a rule about a finished model.
-            case AsyncHintBlockExpressionUnaryNode hinted:
-                return BindAsyncBlock(
-                    node, hinted.Body,
-                    string.Equals(hinted.Hint.Lexeme, "valuetask", StringComparison.Ordinal), ctx, context);
-
-            case AsyncExpressionUnaryNode asyncExpression:
-                {
-                    var target = ctx.TargetType;
-                    var operand = Suppressed(asyncExpression.Operand, ctx, context);
-
-                    var task = TaskResult.Unaliased(operand.Type);
-
-                    if(TaskResult.IsTask(task))
-                    {
-                        return new AsyncExpression(node, operand, task, isLift: false);
-                    }
-
-                    var held = operand.Type;
-                    if(OptionalUnion.InnerType(held) is TypeAlias alias && TaskResult.Unaliased(alias) is ConstructedType inner && TaskResult.IsTask(inner))
-                    {
-                        held = OptionalLifting.Lift(inner, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
-                    }
-
-                    var lifted = context.Resolver.ConstructTask(held);
-                    return new AsyncExpression(node, operand, lifted, isLift: true) { IsTargetTyped = Gives(target, lifted) };
-                }
-
-            case AwaitExpressionUnaryNode await:
-                {
-                    var operand = Suppressed(await.Operand, ctx, context);
-
-                    if(!TaskResult.IsTask(TaskResult.Unaliased(operand.Type)))
-                    {
-                        if(PriorFailure.Of(operand))
-                        {
-                            return new ErrorExpression(node, [operand]);
-                        }
-
-                        if(FailureDependency.NeedsAnalysis(operand))
-                        {
-                            var pending = context.Diagnostics.Withhold(() => context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type)));
-                            var diagnostic = pending.Occurrences.Single();
-                            pending.Discard();
-                            return new ErrorExpression(node, [operand], diagnostic);
-                        }
-
-                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type));
-                        return new ErrorExpression(node, [operand]);
-                    }
-
-                    return PostfixBinder.BindDrop(node, operand, isImplicit: false, ctx, context);
-                }
+            case AsyncBlockExpressionUnaryNode or AsyncHintBlockExpressionUnaryNode or AsyncExpressionUnaryNode or AwaitExpressionUnaryNode:
+                return (Expression)AsyncOperandBinding.Bind(node, new AsyncSteps(ctx, context));
 
             case CastExpressionUnaryNode cast:
                 return BindCast(cast, ctx, context);

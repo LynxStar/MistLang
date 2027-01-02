@@ -23,52 +23,66 @@ internal sealed class ConstructorBuilder
 
     public void Resolve(ConstructorDeclarationNode ctorDecl, ConcreteType concreteType)
     {
+        ConstructorDeclaration.Declare(ctorDecl, new Steps(this, ctorDecl, concreteType));
+    }
+
+    private sealed class Steps(ConstructorBuilder builder, ConstructorDeclarationNode node, ConcreteType owner) : IConstructorSteps
+    {
         // A constructor needs a member scope of its own for the same reason a method does: it
         // is the parent of the body scope, so without it the body chains to nothing and no
         // bare name in a constructor can reach the declaring type.
-        var constructorScope = new MethodScope(concreteType.Scope);
+        private readonly MethodScope scope = new(owner.Scope);
+        private ResolvedFullDelegate signature;
+        private Constructor? constructor;
 
-        var common = delegateResolver.ResolveFullDelegate(ctorDecl, constructorScope, concreteType, concreteType.Name);
-        constructorScope.IsStatic = common.Modifiers.IsStatic;
-        constraintResolver.Resolve(ctorDecl.Constraints, [], common.Parameters, constructorScope);
+        public ThisTier? DeclaredThisTier => signature.DeclaredThisTier;
 
-        if(common.Modifiers.IsAsync)
+        public MemberModifiers ResolveSignature()
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AsyncOnlyOnMethods, ctorDecl, null);
+            signature = builder.delegateResolver.ResolveFullDelegate(node, scope, owner, owner.Name);
+            return signature.Modifiers;
         }
 
-        if(common.DeclaredThisTier is not null)
+        public void SetStatic(bool isStatic)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ThisTierOnConstructor, ctorDecl, null);
+            scope.IsStatic = isStatic;
         }
 
-        var constructor = new Constructor(concreteType.Name, concreteType, common.Parameters, common.Modifiers)
+        public void ResolveConstraints()
         {
-            DeclaringType = concreteType,
-            DeclarationNode = ctorDecl,
-            Body = common.Body,
-            Scope = constructorScope,
-            ChainKind = ResolveChainKind(ctorDecl.Chain),
-            ChainNode = ctorDecl.Chain,
-        };
+            builder.constraintResolver.Resolve(node.Constraints, [], signature.Parameters, scope);
+        }
 
-        constructor.ContextBindingsList.AddRange(common.ContextBindings);
-
-        context.Attributes.Build(ctorDecl.Attributes, constructor.DeclaredAttributesList, concreteType.Scope);
-        concreteType.ConstructorsList.Add(constructor);
-    }
-
-    /// <summary>
-    /// The chain's arguments are left for Phase 3, since they reference the constructor's own
-    /// parameters.
-    /// </summary>
-    private static ConstructorChainKind ResolveChainKind(ConstructorChainNode? chain)
-    {
-        return chain switch
+        public void Refuse(ConstructorRefusal refusal)
         {
-            ThisChainConstructorChainNode => ConstructorChainKind.This,
-            BaseChainConstructorChainNode => ConstructorChainKind.Base,
-            _ => ConstructorChainKind.None,
-        };
+            var descriptor = refusal == ConstructorRefusal.Async
+                ? ProgramModelDiagnostics.AsyncOnlyOnMethods
+                : ProgramModelDiagnostics.ThisTierOnConstructor;
+            builder.context.Diagnostics.ReportAtNodeTyped(descriptor, node, null);
+        }
+
+        public void Create(WrittenChain chain)
+        {
+            constructor = new Constructor(owner.Name, owner, signature.Parameters, signature.Modifiers)
+            {
+                DeclaringType = owner,
+                DeclarationNode = node,
+                Body = signature.Body,
+                Scope = scope,
+                ChainKind = chain.Kind,
+                ChainNode = chain.Node,
+            };
+            constructor.ContextBindingsList.AddRange(signature.ContextBindings);
+        }
+
+        public void BuildAttributes()
+        {
+            builder.context.Attributes.Build(node.Attributes, constructor!.DeclaredAttributesList, owner.Scope);
+        }
+
+        public void Publish()
+        {
+            owner.ConstructorsList.Add(constructor!);
+        }
     }
 }

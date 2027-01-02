@@ -51,15 +51,25 @@ On macOS arm64, SDK 11.0.101 targeting net10.0, a Release harness measures the
 Debug compiler with GC.GetAllocatedBytesForCurrentThread over 100,000 calls
 after 10,000 warmups. Results are bytes per call, excluding fixture construction.
 
-| Query | Original C# at f85eadf0f | Seed twin |
-|---|---:|---:|
-| Bind, no candidates | 40 | 184 |
-| Bind, sole empty signature | 456 | 544 |
-| Settle, three ordinary values | 456 | 288 |
+| Query | Original C# at f85eadf0f | Seed twin | Mist |
+|---|---:|---:|---:|
+| Bind, no candidates | 40 | 184 | 184 |
+| Bind, sole empty signature | 456 | 544 | 544 |
+| Settle, three ordinary values | 456 | 288 | 864 |
 
 Targeting adds one call-scoped adapter and reads parameter lists through contract
-interfaces. Settlement replaces the
-indexed LINQ iterator and captured callback with one adapter and an exactly sized
+interfaces. Settlement replaces the indexed LINQ iterator and captured callback with one adapter and an exactly sized
 list. There is no candidate or stated-argument materialization. Pack ownership
-walks only the selected candidate's type parameters. The variant measurement and
-executed integration evidence belong to the completion report.
+walks only the selected candidate's type parameters. The Mist emitter lowers the
+four enum comparisons on each ordinary value's path
+to object.Equals, boxing both operands: the three-value probe adds 576 bytes
+compared with the seed. These are measured costs, not a timing assertion. Changing
+the compiler's enum equality lowering is outside this slice.
+
+The two exports resolve from the actual ArgumentBinder call operands to Mist.Core
+in the default build and MistProgramModel in the variant. Both builds pass
+31705 model/compiler tests, 328 CLI tests, 28 Storm integration tests and 1067
+Storm generator tests. Both builds' focused call checks pass all 201 cases;
+52 new cases comprise 38 Tier 1 decisions and 14 Tier 2 arity/adapter cases.
+The completion report retains exact commits, commands, full-suite results,
+provenance hashes and session-local ledger paths.

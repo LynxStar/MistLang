@@ -32,12 +32,18 @@ with the search. The finished model contains neither the cache nor the fork.
 
 A Release harness on arm64 .NET 10 over Debug assemblies calls the real Fits on `new(1)`
 against a hand-built class taking Int32. After 1,000 warmups, 10,000 calls per case measured
-with GetAllocatedBytesForCurrentThread cost 32 B per hit, 56 B including opening a view and
-11,896 B including a fresh search and binding before the port.
+with GetAllocatedBytesForCurrentThread gave these rounded bytes per call.
 
-The seed measures 0 B, 24 B and 11,896–11,960 B respectively. Keeping the binding callback on the
-miss path avoids allocating its closure on a hit. A fresh search includes the admission object.
-Indexed traversal adds no lists or per-element wrappers.
+| Build | Cached fit | Cached fit including opening a view | Fresh search and binding |
+|---|---:|---:|---:|
+| Before the port | 32 | 56 | 11,896 |
+| Seed | 0 | 24 | 11,896–11,960 |
+| Mist | 48 | 72 | 11,840 |
+
+Keeping the binding callback on the miss path avoids allocating its closure on a hit. The
+Mist compiler emits object.Equals for the outcome comparison, boxing both enum operands.
+These figures cover a successful fit, which needs only one comparison. A fresh search includes
+the admission object. Indexed traversal adds no lists or per-element wrappers.
 
 `ContextualTrialAdmissionTests` (Tier 1) checks the selected assembly, key reuse, failure
 precedence and short-circuit order with supplied facts. `ContextualExpressionTrialsDecisionTests`

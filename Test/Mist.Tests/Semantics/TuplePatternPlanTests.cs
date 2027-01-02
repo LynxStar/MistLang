@@ -56,7 +56,7 @@ public sealed class TuplePatternPlanTests
         var bound = Assert.IsType<TuplePattern>(f.BindPattern("(1, 3, var kept)", input));
 
         Assert.Same(chosen, bound.Constituent);
-        Assert.Same(low, f.Scope.Locals["kept"].Type);
+        Assert.Same(low, bound.Elements[2].Binding?.Type);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 

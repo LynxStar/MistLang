@@ -45,8 +45,10 @@ public sealed class CommonTypeConstraintDecisionTests
         Assert.Null(CommonTypeInference.Infer([right, left], primitive => model.Type(primitive.Name)));
     }
 
-    [Fact]
-    public void AConstrainedTupleLiteralCanUseAnExistingTupleType()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConstrainedTupleLiteralCanUseAnExistingTupleType(bool withInterner)
     {
         var model = new HandBuiltModel();
         var owner = HandBuiltModel.Class("Owner");
@@ -61,7 +63,8 @@ public sealed class CommonTypeConstraintDecisionTests
         var typed = new LocalReferenceExpression(number.Node, new LocalVariable("typed", target));
         var nonliteral = new LocalReferenceExpression(number.Node, new LocalVariable("other", natural));
 
-        Assert.Same(target, CommonTypeInference.Infer([literal, typed], primitive => model.Type(primitive.Name), model.Interner));
+        Assert.Same(withInterner ? target : null, CommonTypeInference.Infer(
+            [literal, typed], primitive => model.Type(primitive.Name), withInterner ? model.Interner : null));
         Assert.Null(CommonTypeInference.Infer([nonliteral, typed], primitive => model.Type(primitive.Name), model.Interner));
     }
 

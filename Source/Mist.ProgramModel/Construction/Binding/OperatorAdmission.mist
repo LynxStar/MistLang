@@ -1,0 +1,535 @@
+using System;
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+public enum OperandForm
+{
+    Ordinary,
+    Failed,
+    Unplaced,
+    Unknown,
+    Anonymous
+}
+
+public abstract IOperandTypeFacts
+{
+    OperandForm FormOf(IMistType operand);
+    IMistType? Carried(IMistType operand);
+    IEnumType? DeclaredEnum(IMistType operand);
+    bool IsPackedEnum(IEnumType declared);
+    IMistType? EnumUnderlying(IMistType operand);
+    bool Same(IMistType left, IMistType right);
+    bool IsIdentity(IMistType left, IMistType right);
+    bool IsPacked(IMistType operand);
+    bool IsRefStruct(IMistType operand);
+}
+
+public abstract IDeclaredOperators
+{
+    OperatorOutcome Select(OperatorKind kind, IReadOnlyList<IMistType> operands);
+    IMistType ReturnType(IOperatorCandidate chosen);
+}
+
+public abstract IBinaryOperators : IDeclaredOperators
+{
+    IMistType Known(string name);
+    bool JoinsText(IMistType operand);
+}
+
+public abstract IConstantOperand
+{
+    IMistType Type { get; }
+    IConstantOperand? IdentityOperand { get; }
+    IReadOnlyList<IConstantOperand>? Arms { get; }
+    Int128? Written();
+    Int128? Evaluate();
+    bool AwaitsMember();
+}
+
+public readonly struct AdmittedOperator
+{
+    public IMistType? Result { get; }
+    public OperatorOutcome? Declared { get; }
+
+    public AdmittedOperator(IMistType? result, OperatorOutcome? declared)
+    {
+        this.Result = result;
+        this.Declared = declared;
+    }
+}
+
+/// <summary>
+/// One home for the binder, which types the expression by it, and the operator rule, which reports by
+/// it, so the two cannot disagree about what the language allows. An intrinsic or projected type takes
+/// equality against itself because its equality is the CLR's to define and Roslyn's to judge, where a
+/// Mist class has none unless it declares one. An indeterminate operand defers the decision, except
+/// that equality on a type parameter requires an applicable operator, and any other operator beside one is a
+/// declared operator where one applies and a string where it joins one. Unknown admits NOTHING, which
+/// is the unknown-type spec's rule, and a union admits nothing either, its constituents being what an
+/// operator would have to agree on. A transformation promises only its selected return contract, never its
+/// operand's predicate. Unsigned and char negation are refused rather than acquiring the target's promotions.
+/// </summary>
+public sealed class OperatorAdmission
+{
+    private readonly IOperandTypeFacts facts;
+
+    public OperatorAdmission(IOperandTypeFacts facts)
+    {
+        this.facts = facts;
+    }
+
+    public IMistType Underlying(IMistType operand)
+    {
+        if (operand is IRefinedType refined)
+        {
+            return this.Underlying(refined.BaseType);
+        }
+
+        if (operand is ITypeAlias named && named.AliasedType is IMistType aliased)
+        {
+            return this.Underlying(aliased);
+        }
+
+        if (this.facts.Carried(operand) is IMistType carried)
+        {
+            return this.Underlying(carried);
+        }
+
+        return operand;
+    }
+
+    public AdmittedOperator Unary(UnaryOperatorKind op, IMistType operand, IDeclaredOperators operators)
+    {
+        var underlying = this.Underlying(operand);
+        if (op == UnaryOperatorKind.BitwiseNot)
+        {
+            return Typed(When(NumericOperands.Width(underlying) > 0 || this.IsFlags(underlying), underlying));
+        }
+
+        var form = this.facts.FormOf(underlying);
+        if (form == OperandForm.Failed || form == OperandForm.Unknown || underlying is IUnionType)
+        {
+            return Typed(void);
+        }
+
+        if (form == OperandForm.Unplaced || underlying is ITypeParameter)
+        {
+            return Typed(underlying);
+        }
+
+        if (OperatorForms.DeclaredUnary(op) is OperatorKind kind)
+        {
+            var outcome = operators.Select(kind, Operands(operand, void));
+            if (IsFound(outcome))
+            {
+                return Chosen(outcome, operators);
+            }
+
+            if (op == UnaryOperatorKind.Negate)
+            {
+                return Typed(When(NumericOperands.IsNumeric(underlying) && !NumericOperands.IsUnsigned(underlying), underlying));
+            }
+
+            return Typed(When(NumericOperands.Is(underlying, "Standard.Boolean"), underlying));
+        }
+
+        return Typed(operand);
+    }
+
+    public AdmittedOperator Binary(
+        BinaryOperatorKind op, IMistType left, IMistType right, IReadOnlyList<Int128?>? constants, IBinaryOperators operators)
+    {
+        var first = this.Underlying(left);
+        var second = this.Underlying(right);
+        if (OperatorForms.IsBitwise(op))
+        {
+            return Typed(this.Bitwise(op, first, second, constants, operators));
+        }
+
+        var equality = OperatorForms.IsEquality(op);
+        if ((this.IsPackedEnum(first) || this.IsPackedEnum(second))
+            && !(equality && this.facts.Same(first, second))
+            && !((op == BinaryOperatorKind.Add || op == BinaryOperatorKind.Concatenate) && HasText(first, second)))
+        {
+            return Typed(void);
+        }
+
+        if (this.IsUnresolved(left) || this.IsUnresolved(right))
+        {
+            return Typed(left);
+        }
+
+        var open = !equality && (left is ITypeParameter || right is ITypeParameter);
+        if (this.AdmitsNothing(left) || this.AdmitsNothing(right))
+        {
+            return Typed(When(open, left));
+        }
+
+        if (OperatorForms.Declared(op) is OperatorKind kind)
+        {
+            var outcome = operators.Select(kind, Operands(left, right));
+            if (IsFound(outcome) && !(open && HasIntrinsic(outcome)))
+            {
+                if (equality && outcome.Winner is IOperatorCandidate selected
+                    && (this.facts.IsPacked(left) || this.facts.IsPacked(right))
+                    && (!this.facts.Same(left, selected.ParameterTypes[0]) || !this.facts.Same(right, selected.ParameterTypes[1])))
+                {
+                    return Typed(Truth(this.ComparesStorage(left, right), operators));
+                }
+
+                return Chosen(outcome, operators);
+            }
+        }
+
+        if (open)
+        {
+            if (op == BinaryOperatorKind.Add && NumericOperands.Is(second, "Standard.String"))
+            {
+                return Typed(operators.Known("Standard.String"));
+            }
+
+            return Typed(left);
+        }
+
+        if (PairsWithSigned(first, second) && !FitsUInt64(first, At(constants, 0)) && !FitsUInt64(second, At(constants, 1))
+            && op != BinaryOperatorKind.Concatenate && !OperatorForms.IsLogical(op))
+        {
+            return Typed(void);
+        }
+
+        return Typed(this.Builtin(op, first, second, operators));
+    }
+
+    private IMistType? Bitwise(
+        BinaryOperatorKind op, IMistType first, IMistType second, IReadOnlyList<Int128?>? constants, IBinaryOperators operators)
+    {
+        var shift = OperatorForms.IsShift(op);
+        if (!shift && this.IsFlags(first))
+        {
+            return When(this.facts.Same(first, second), first);
+        }
+
+        if (NumericOperands.Width(first) == 0 || NumericOperands.Width(second) == 0)
+        {
+            return void;
+        }
+
+        if (shift || (first.FullyQualifiedName == second.FullyQualifiedName && !NumericOperands.Is(first, "Standard.Char")))
+        {
+            return first;
+        }
+
+        if (PairsWithSigned(first, second))
+        {
+            return operators.Known("Standard.UInt64");
+        }
+
+        return this.Binary(BinaryOperatorKind.Add, first, second, constants, operators).Result;
+    }
+
+    private IMistType? Builtin(BinaryOperatorKind op, IMistType first, IMistType second, IBinaryOperators operators)
+    {
+        if (OperatorForms.IsLogical(op))
+        {
+            return Truth(AreBoth(first, second, "Standard.Boolean"), operators);
+        }
+
+        if (OperatorForms.IsEquality(op))
+        {
+            return Truth(
+                NumericOperands.Promoted(first, second) is string || AreBoth(first, second, "Standard.Boolean")
+                    || AreBoth(first, second, "Standard.String") || this.ComparesStorage(first, second)
+                    || this.SameEnum(first, second) || this.SameForeignOrAnonymous(first, second),
+                operators);
+        }
+
+        if (OperatorForms.IsOrdering(op))
+        {
+            return Truth(
+                NumericOperands.Promoted(first, second) is string || (this.SameEnum(first, second) && this.OrdersAsANumber(first)),
+                operators);
+        }
+
+        if (op == BinaryOperatorKind.Concatenate)
+        {
+            return operators.Known("Standard.String");
+        }
+
+        if (op == BinaryOperatorKind.Add && HasText(first, second))
+        {
+            if (this.Joins(first, operators) && this.Joins(second, operators))
+            {
+                return operators.Known("Standard.String");
+            }
+
+            return void;
+        }
+
+        if (NumericOperands.Promoted(first, second) is string promoted)
+        {
+            return operators.Known(promoted);
+        }
+
+        return void;
+    }
+
+    /// <summary>
+    /// Beside a ulong only the sign of the signed constant matters. Zero also stands for a switch whose
+    /// arms all convert independently and for an enum member still awaiting binding. The operator rule
+    /// checks the latter again once all members are bound.
+    /// </summary>
+    public IReadOnlyList<Int128?> Constants(IConstantOperand left, IConstantOperand right)
+    {
+        var pairs = PairsWithSigned(this.Underlying(left.Type), this.Underlying(right.Type));
+        var constants = new List<Int128?>(2);
+        constants.Add(this.ConstantOf(left, pairs));
+        constants.Add(this.ConstantOf(right, pairs));
+        return constants;
+    }
+
+    private Int128? ConstantOf(IConstantOperand operand, bool pairs)
+    {
+        if (!pairs || NumericOperands.Is(this.Underlying(operand.Type), "Standard.UInt64"))
+        {
+            return operand.Written();
+        }
+
+        return this.SignedConstant(operand);
+    }
+
+    private Int128? SignedConstant(IConstantOperand operand)
+    {
+        if (operand.IdentityOperand is IConstantOperand same)
+        {
+            return this.SignedConstant(same);
+        }
+
+        if (operand.Arms is IReadOnlyList<IConstantOperand> arms)
+        {
+            foreach (var arm in arms)
+            {
+                if (!this.ConvertsToUInt64(arm))
+                {
+                    return void;
+                }
+            }
+
+            return Int128.Zero;
+        }
+
+        if (operand.Evaluate() is Int128 value)
+        {
+            return value;
+        }
+
+        if (operand.AwaitsMember())
+        {
+            return Int128.Zero;
+        }
+
+        return void;
+    }
+
+    private bool ConvertsToUInt64(IConstantOperand arm)
+    {
+        var underlying = this.Underlying(arm.Type);
+        return NumericOperands.IsUnsigned(underlying) || FitsUInt64(underlying, this.ConstantOf(arm, true));
+    }
+
+    private static bool PairsWithSigned(IMistType first, IMistType second)
+    {
+        return (NumericOperands.Is(first, "Standard.UInt64") && IsSignedOrWide(second))
+            || (NumericOperands.Is(second, "Standard.UInt64") && IsSignedOrWide(first));
+    }
+
+    private static bool IsSignedOrWide(IMistType operand)
+    {
+        return NumericOperands.IsSigned(operand) || NumericOperands.Is(operand, "Standard.Int64");
+    }
+
+    private static bool FitsUInt64(IMistType operand, Int128? constant)
+    {
+        return constant is Int128 value && value >= Int128.Zero
+            && (NumericOperands.Is(operand, "Standard.Int32") || NumericOperands.Is(operand, "Standard.Int64"));
+    }
+
+    private static Int128? At(IReadOnlyList<Int128?>? constants, int index)
+    {
+        if (constants is IReadOnlyList<Int128?> known)
+        {
+            return known[index];
+        }
+
+        return void;
+    }
+
+    private bool IsFlags(IMistType operand)
+    {
+        return this.facts.DeclaredEnum(operand) is IEnumType declared && declared.IsFlags;
+    }
+
+    private bool IsPackedEnum(IMistType operand)
+    {
+        return this.facts.DeclaredEnum(operand) is IEnumType declared && this.facts.IsPackedEnum(declared);
+    }
+
+    private bool IsUnresolved(IMistType operand)
+    {
+        var form = this.facts.FormOf(operand);
+        return form == OperandForm.Failed || form == OperandForm.Unplaced;
+    }
+
+    private bool AdmitsNothing(IMistType operand)
+    {
+        return operand is IUnionType || this.facts.FormOf(operand) == OperandForm.Unknown;
+    }
+
+    private bool ComparesStorage(IMistType left, IMistType right)
+    {
+        return this.facts.IsPacked(left) && this.facts.Same(left, right);
+    }
+
+    private bool Joins(IMistType operand, IBinaryOperators operators)
+    {
+        return !this.facts.IsRefStruct(operand) || operators.JoinsText(operand);
+    }
+
+    private bool SameEnum(IMistType first, IMistType second)
+    {
+        return this.facts.DeclaredEnum(first) is IEnumType && this.facts.DeclaredEnum(second) is IEnumType
+            && first.FullyQualifiedName == second.FullyQualifiedName;
+    }
+
+    /// <summary>
+    /// No enum declares an ordering operator, so standard-library Requirement 6.4 refuses one except where the enum
+    /// converts to a number the target compares by itself. The target looks for no operator on the underlying type.
+    /// </summary>
+    private bool OrdersAsANumber(IMistType operand)
+    {
+        if (this.facts.EnumUnderlying(operand) is IMistType declared)
+        {
+            var underlying = this.Underlying(declared);
+            return this.IsUnresolved(underlying) || underlying is ITypeParameter || NumericOperands.IsNumeric(underlying)
+                || NumericOperands.Is(underlying, "System.IntPtr") || NumericOperands.Is(underlying, "System.UIntPtr");
+        }
+
+        return true;
+    }
+
+    private bool SameForeignOrAnonymous(IMistType first, IMistType second)
+    {
+        var left = Definition(first);
+        var right = Definition(second);
+        if (this.facts.FormOf(left) == OperandForm.Anonymous || this.facts.FormOf(right) == OperandForm.Anonymous)
+        {
+            return this.facts.IsIdentity(left, right);
+        }
+
+        if (left.FullyQualifiedName != right.FullyQualifiedName)
+        {
+            return false;
+        }
+
+        if (left is IConcreteType concrete && concrete.Modifiers.IsIntrinsic)
+        {
+            return true;
+        }
+
+        if (left is IClassType && left.Assembly.Kind == MistAssemblyKind.Standard)
+        {
+            return true;
+        }
+
+        return (left is IMemberType || left is IEnumType || left is ITypeAlias || left is INewtype) && !left.Assembly.HasMistSource;
+    }
+
+    private static IMistType Definition(IMistType operand)
+    {
+        if (operand is IConstructedType constructed)
+        {
+            return constructed.Definition;
+        }
+
+        return operand;
+    }
+
+    private static bool AreBoth(IMistType first, IMistType second, string name)
+    {
+        return NumericOperands.Is(first, name) && NumericOperands.Is(second, name);
+    }
+
+    private static bool HasText(IMistType first, IMistType second)
+    {
+        return NumericOperands.Is(first, "Standard.String") || NumericOperands.Is(second, "Standard.String");
+    }
+
+    private static IReadOnlyList<IMistType> Operands(IMistType left, IMistType? right)
+    {
+        var operands = new List<IMistType>(2);
+        operands.Add(left);
+        if (right is IMistType second)
+        {
+            operands.Add(second);
+        }
+
+        return operands;
+    }
+
+    private static bool IsFound(OperatorOutcome outcome)
+    {
+        return outcome.Winner is IOperatorCandidate || outcome.Tied.Count > 0;
+    }
+
+    private static bool HasIntrinsic(OperatorOutcome outcome)
+    {
+        foreach (var candidate in outcome.Tied)
+        {
+            if (candidate.Declared.Modifiers.IsIntrinsic)
+            {
+                return true;
+            }
+        }
+
+        return outcome.Winner is IOperatorCandidate selected && selected.Declared.Modifiers.IsIntrinsic;
+    }
+
+    private static AdmittedOperator Chosen(OperatorOutcome outcome, IDeclaredOperators operators)
+    {
+        if (outcome.Winner is IOperatorCandidate selected)
+        {
+            return new AdmittedOperator(operators.ReturnType(selected), outcome);
+        }
+
+        return new AdmittedOperator(void, outcome);
+    }
+
+    private static AdmittedOperator Typed(IMistType? result)
+    {
+        return new AdmittedOperator(result, void);
+    }
+
+    private static IMistType? When(bool admitted, IMistType result)
+    {
+        if (admitted)
+        {
+            return result;
+        }
+
+        return void;
+    }
+
+    private static IMistType? Truth(bool admitted, IBinaryOperators operators)
+    {
+        if (admitted)
+        {
+            return operators.Known("Standard.Boolean");
+        }
+
+        return void;
+    }
+}

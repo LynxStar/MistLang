@@ -1,18 +1,18 @@
-using Mist.ProgramModel.Model.Types;
+using Mist.ProgramModel.Contracts.Types;
 
 namespace Mist.ProgramModel.Construction.Types;
 
 internal static class NewtypeSourceCycles
 {
-    public static IReadOnlyList<Newtype> Find(IEnumerable<Newtype> newtypes)
+    public static IReadOnlyList<INewtype> Find(IEnumerable<INewtype> newtypes)
     {
-        var checkedTypes = new HashSet<Newtype>();
-        var cycles = new List<Newtype>();
+        var checkedTypes = new HashSet<INewtype>();
+        var cycles = new List<INewtype>();
 
         foreach(var start in newtypes)
         {
-            var path = new List<Newtype>();
-            var indices = new Dictionary<Newtype, int>();
+            var path = new List<INewtype>();
+            var indices = new Dictionary<INewtype, int>();
 
             for(var current = start; current is not null; current = Source(current))
             {
@@ -35,8 +35,8 @@ internal static class NewtypeSourceCycles
         return cycles;
     }
 
-    private static Newtype? Source(Newtype newtype)
+    private static INewtype? Source(INewtype newtype)
     {
-        return ((newtype.SourceType as ConstructedType)?.Definition ?? newtype.SourceType) as Newtype;
+        return ((newtype.SourceType as IConstructedType)?.Definition ?? newtype.SourceType) as INewtype;
     }
 }

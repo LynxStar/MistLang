@@ -1,0 +1,330 @@
+using System.Collections.Generic;
+using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramModel.Construction.Types;
+
+public abstract INewtypeEntities
+{
+    bool IsPack(ITypeParameter parameter);
+    bool HasBody(IMethod method);
+    bool SharesDeclaration(IMethod first, IMethod second);
+    bool HasDerivedClone(IConcreteType declared);
+    bool IsCloneConversion(ICastOperator conversion);
+    IMistType SelfType(IConcreteType declared);
+    IMistType Close(IMistType declared);
+}
+
+public enum NewtypeConversionKind
+{
+    None,
+    Wrapped,
+    Copied,
+    Cloned,
+    Unheld,
+    Derived
+}
+
+public sealed class UnheldSlot
+{
+    public string Member { get; }
+    public IMistType Renamed { get; }
+    public IMistType Declared { get; }
+
+    public UnheldSlot(string member, IMistType renamed, IMistType declared)
+    {
+        this.Member = member;
+        this.Renamed = renamed;
+        this.Declared = declared;
+    }
+}
+
+public sealed class NewtypeConversionPlan
+{
+    public NewtypeConversionKind Kind { get; }
+    public IConcreteType? Source { get; }
+    public IMistType? Itself { get; }
+    public IMethod? SourceClone { get; }
+    public IMethod? RenamedClone { get; }
+    public UnheldSlot? Unheld { get; }
+
+    public NewtypeConversionPlan(
+        NewtypeConversionKind kind, IConcreteType? source, IMistType? itself, IMethod? sourceClone, IMethod? renamedClone, UnheldSlot? unheld)
+    {
+        this.Kind = kind;
+        this.Source = source;
+        this.Itself = itself;
+        this.SourceClone = sourceClone;
+        this.RenamedClone = renamedClone;
+        this.Unheld = unheld;
+    }
+}
+
+public static class NewtypeConversionRules
+{
+    public static NewtypeConversionPlan Plan(IConcreteType clone, IMistType sourceType, INewtypeEntities entities)
+    {
+        if (DefinitionOf(sourceType) is IConcreteType source
+            && (source.Modifiers.IsIntrinsic || IsWithinTheEmittersReach(clone, source, entities)))
+        {
+            return Reachable(clone, source, entities);
+        }
+
+        return Nothing();
+    }
+
+    private static NewtypeConversionPlan Reachable(IConcreteType clone, IConcreteType source, INewtypeEntities entities)
+    {
+        // The emitter reads constructions in the order they are interned: the clone's own type, then the source's.
+        var itself = entities.SelfType(clone);
+        if (!IsCopyable(source))
+        {
+            return ThroughClone(clone, itself, source, void, entities);
+        }
+
+        if (source.Modifiers.IsIntrinsic)
+        {
+            return Of(NewtypeConversionKind.Wrapped, source, itself);
+        }
+
+        var unheld = FirstUnheld(clone, source, entities);
+        if (unheld is void)
+        {
+            return Of(NewtypeConversionKind.Copied, source, itself);
+        }
+
+        return ThroughClone(clone, itself, source, unheld, entities);
+    }
+
+    public static NewtypeConversionPlan PlanDerived(IConcreteType clone, IMistType sourceType, INewtypeEntities entities)
+    {
+        foreach (var conversion in clone.CastOperators)
+        {
+            if (entities.IsCloneConversion(conversion))
+            {
+                return Nothing();
+            }
+        }
+
+        if (sourceType is IConstructedType constructed && constructed.Enclosing is not void)
+        {
+            return Nothing();
+        }
+
+        if (DefinitionOf(sourceType) is IConcreteType source
+            && entities.HasDerivedClone(source)
+            && !IsCopyable(source)
+            && IsWithinTheEmittersReach(clone, source, entities)
+            && FirstUnheld(clone, source, entities) is void)
+        {
+            return Of(NewtypeConversionKind.Derived, source, entities.SelfType(clone));
+        }
+
+        return Nothing();
+    }
+
+    public static bool IsCopyable(IConcreteType source)
+    {
+        return source is IStructType || source.Modifiers.IsReadonly;
+    }
+
+    private static IConcreteType? DefinitionOf(IMistType sourceType)
+    {
+        if (sourceType is IConstructedType constructed)
+        {
+            return constructed.Definition as IConcreteType;
+        }
+
+        return sourceType as IConcreteType;
+    }
+
+    private static NewtypeConversionPlan Nothing()
+    {
+        return new NewtypeConversionPlan(NewtypeConversionKind.None, void, void, void, void, void);
+    }
+
+    private static NewtypeConversionPlan Of(NewtypeConversionKind kind, IConcreteType source, IMistType itself)
+    {
+        return new NewtypeConversionPlan(kind, source, itself, void, void, void);
+    }
+
+    // The conversions the C# backend has no spelling for yet: a pack, whose operators would need one per width, and a
+    // clone inside a generic over a source the namespace cannot name, where its accessors have to be written.
+    private static bool IsWithinTheEmittersReach(IConcreteType clone, IConcreteType source, INewtypeEntities entities)
+    {
+        if (DeclaresAPack(clone, entities) || DeclaresAPack(source, entities))
+        {
+            return false;
+        }
+
+        return !IsInsideAGeneric(clone) || IsNameableFromTheNamespace(source);
+    }
+
+    private static bool DeclaresAPack(IConcreteType declared, INewtypeEntities entities)
+    {
+        foreach (var parameter in declared.TypeParameters)
+        {
+            if (entities.IsPack(parameter))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsInsideAGeneric(IConcreteType clone)
+    {
+        foreach (var enclosing in DeclaringChain.Outward(clone.DeclaringType))
+        {
+            if (enclosing is IMemberType member && member.TypeParameters.Count > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsNameableFromTheNamespace(IConcreteType source)
+    {
+        foreach (var enclosing in DeclaringChain.Outward(source))
+        {
+            if (enclosing is IMemberType member
+                && member.Modifiers.Accessibility != Accessibility.Public
+                && member.Modifiers.Accessibility != Accessibility.Internal)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static NewtypeConversionPlan ThroughClone(
+        IConcreteType clone, IMistType itself, IConcreteType source, UnheldSlot? unheld, INewtypeEntities entities)
+    {
+        if (DeclaredClone(source, entities) is IMethod sourceClone)
+        {
+            foreach (var method in clone.Methods)
+            {
+                if (entities.SharesDeclaration(method, sourceClone))
+                {
+                    return new NewtypeConversionPlan(NewtypeConversionKind.Cloned, source, itself, sourceClone, method, void);
+                }
+            }
+        }
+
+        if (unheld is void)
+        {
+            return Nothing();
+        }
+
+        return new NewtypeConversionPlan(NewtypeConversionKind.Unheld, source, itself, void, void, unheld);
+    }
+
+    private static IMethod? DeclaredClone(IConcreteType source, INewtypeEntities entities)
+    {
+        if (!IsItsOwnClonable(source, entities.SelfType(source)))
+        {
+            return void;
+        }
+
+        foreach (var method in source.Methods)
+        {
+            if (method.Name == "Clone" && method.Parameters.Count == 0 && !method.Modifiers.IsStatic && entities.HasBody(method))
+            {
+                return method;
+            }
+        }
+
+        return void;
+    }
+
+    private static bool IsItsOwnClonable(IConcreteType source, IMistType itself)
+    {
+        foreach (var abstractBase in source.BaseAbstractTypes)
+        {
+            if (abstractBase is IConstructedType constructed
+                && constructed.TypeArguments.Count == 1
+                && constructed.Definition.FullyQualifiedName == "Standard.IClonable<>"
+                && constructed.TypeArguments[0].FullyQualifiedName == itself.FullyQualifiedName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static UnheldSlot? FirstUnheld(IConcreteType clone, IConcreteType source, INewtypeEntities entities)
+    {
+        var renamedFields = InstanceFields(clone);
+        var declaredFields = InstanceFields(source);
+        for (var index = 0; index < renamedFields.Count && index < declaredFields.Count; index = index + 1)
+        {
+            if (Compare(renamedFields[index].Name, renamedFields[index].Type, declaredFields[index].Type, entities) is UnheldSlot slot)
+            {
+                return slot;
+            }
+        }
+
+        var renamedProperties = InstanceProperties(clone);
+        var declaredProperties = InstanceProperties(source);
+        for (var index = 0; index < renamedProperties.Count && index < declaredProperties.Count; index = index + 1)
+        {
+            if (Compare(renamedProperties[index].Name, renamedProperties[index].Type, declaredProperties[index].Type, entities) is UnheldSlot slot)
+            {
+                return slot;
+            }
+        }
+
+        if (clone.BaseType is IMistType renamedBase && source.BaseType is IMistType declaredBase)
+        {
+            return Compare(declaredBase.Name, renamedBase, declaredBase, entities);
+        }
+
+        return void;
+    }
+
+    private static UnheldSlot? Compare(string member, IMistType renamed, IMistType declared, INewtypeEntities entities)
+    {
+        var closed = entities.Close(declared);
+        if (renamed.FullyQualifiedName == closed.FullyQualifiedName)
+        {
+            return void;
+        }
+
+        return new UnheldSlot(member, renamed, closed);
+    }
+
+    private static List<IField> InstanceFields(IConcreteType declared)
+    {
+        var fields = new List<IField>();
+        foreach (var slot in declared.Fields)
+        {
+            if (!slot.Modifiers.IsStatic)
+            {
+                fields.Add(slot);
+            }
+        }
+
+        return fields;
+    }
+
+    private static List<IProperty> InstanceProperties(IConcreteType declared)
+    {
+        var properties = new List<IProperty>();
+        foreach (var property in declared.Properties)
+        {
+            if (!property.Modifiers.IsStatic)
+            {
+                properties.Add(property);
+            }
+        }
+
+        return properties;
+    }
+}

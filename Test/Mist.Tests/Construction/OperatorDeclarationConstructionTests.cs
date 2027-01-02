@@ -22,7 +22,8 @@ public sealed class OperatorDeclarationConstructionTests
     [Fact]
     public void AGenericOperatorOwnsItsTypeParametersAndKeepsItsSyntax()
     {
-        var declaration = Operator("static T operator +<T, U>(T left, U right) where T : class { }");
+        var declaration = ParsedSyntax.Parse(
+            "static T operator +<T, U>(T left, U right) where T : class { }", MistParser.WithPositions.ParseOperatorDeclaration);
 
         var built = Build(declaration);
 
@@ -43,7 +44,8 @@ public sealed class OperatorDeclarationConstructionTests
     [Fact]
     public void AMalformedOperatorIsRefusedInOrderAndStillRegistered()
     {
-        var built = Build(Operator("[Lost] async Missing operator -(Int32 a, Int32 b, Int32 c) { }"));
+        var built = Build(ParsedSyntax.Parse(
+            "[Lost] async Missing operator -(Int32 a, Int32 b, Int32 c) { }", MistParser.WithPositions.ParseOperatorDeclaration));
 
         var refusals = f.Diagnostics.ToImmutableArray();
         Assert.Equal(
@@ -62,7 +64,9 @@ public sealed class OperatorDeclarationConstructionTests
     [Fact]
     public void ACastWithAFailedTargetKeepsTheFirstParameterAndTheFailure()
     {
-        Cast("static async explicit operator Missing(Int32 first, Int32 second) { }");
+        new CastOperatorBuilder(f.Builder, f.Builder.Resolver, Delegates()).Resolve(
+            ParsedSyntax.Parse(
+                "static async explicit operator Missing(Int32 first, Int32 second) { }", MistParser.WithPositions.ParseCastOperatorDeclaration), host);
 
         Assert.Equal(
             [
@@ -86,7 +90,7 @@ public sealed class OperatorDeclarationConstructionTests
         host.CloneSource = new ClassType("Source", "Probe", f.Types, null, null);
 
         new OperatorBuilder(f.Builder, f.Builder.Resolver, Delegates()).Resolve(
-            Operator($"static {head} operator +(Missing left, Int32 right) {{ }}"), host);
+            ParsedSyntax.Parse($"static {head} operator +(Missing left, Int32 right) {{ }}", MistParser.WithPositions.ParseOperatorDeclaration), host);
 
         Assert.Equal(expected, host.OperatorsList.Count);
         Assert.Equal(expected == 0, f.Diagnostics.ToImmutableArray().IsEmpty);
@@ -96,17 +100,6 @@ public sealed class OperatorDeclarationConstructionTests
     {
         new OperatorBuilder(f.Builder, f.Builder.Resolver, Delegates()).Resolve(declaration, host);
         return Assert.Single(host.OperatorsList);
-    }
-
-    private void Cast(string text)
-    {
-        new CastOperatorBuilder(f.Builder, f.Builder.Resolver, Delegates()).Resolve(
-            ParsedSyntax.Parse(text, MistParser.WithPositions.ParseCastOperatorDeclaration), host);
-    }
-
-    private static OperatorDeclarationNode Operator(string text)
-    {
-        return ParsedSyntax.Parse(text, MistParser.WithPositions.ParseOperatorDeclaration);
     }
 
     private DelegateResolver Delegates()

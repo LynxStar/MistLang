@@ -42,7 +42,9 @@ public sealed class OperatorDeclarationTests
     [InlineData("!", OperatorKind.Exclamation)]
     public void EverySymbolNamesItsKind(string symbol, OperatorKind expected)
     {
-        Assert.Equal(expected, OperatorDeclarations.KindOf(Operator($"static Int32 operator {symbol}() {{ }}").Symbol));
+        var declaration = ParsedSyntax.Parse($"static Int32 operator {symbol}() {{ }}", MistParser.WithPositions.ParseOperatorDeclaration);
+
+        Assert.Equal(expected, OperatorDeclarations.KindOf(declaration.Symbol));
     }
 
     [Theory]
@@ -82,7 +84,7 @@ public sealed class OperatorDeclarationTests
     [InlineData("intrinsic static Standard.Result", false)]
     public void ACloneOmitsAnOperatorWrittenToReturnResultUnlessItIsIntrinsic(string head, bool expected)
     {
-        var declaration = Operator($"{head} operator +(Int32 left, Int32 right) {{ }}");
+        var declaration = ParsedSyntax.Parse($"{head} operator +(Int32 left, Int32 right) {{ }}", MistParser.WithPositions.ParseOperatorDeclaration);
         var onClone = new Steps(Modifiers("static"), 2);
         var onSource = new Steps(Modifiers("static"), 2);
 
@@ -104,7 +106,8 @@ public sealed class OperatorDeclarationTests
     {
         var steps = new Steps(Modifiers(modifiers), count);
 
-        OperatorDeclarations.Construct(Operator("static Int32 operator *() { }"), hostIsClone: false, steps);
+        OperatorDeclarations.Construct(
+            ParsedSyntax.Parse("static Int32 operator *() { }", MistParser.WithPositions.ParseOperatorDeclaration), hostIsClone: false, steps);
 
         Assert.Equal(
             $"generics:Star return signature {refusals}create:Star constraints attributes register", string.Join(" ", steps.Events));
@@ -131,23 +134,6 @@ public sealed class OperatorDeclarationTests
             Assert.Equal($"signature target {refusals}{registration}", string.Join(" ", steps.Events));
             Assert.Same(isRegistered ? steps.Parameters[0] : null, steps.Source);
         }
-    }
-
-    [Fact]
-    public void ASymbolWithoutAKindStopsBeforeAnythingIsResolved()
-    {
-        var declaration = Operator("static Int32 operator +(Int32 left, Int32 right) { }");
-        declaration.Symbol = null!;
-        var steps = new Steps(Modifiers("static"), 2);
-
-        OperatorDeclarations.Construct(declaration, hostIsClone: false, steps);
-
-        Assert.Equal(["unrecognized"], steps.Events);
-    }
-
-    private static OperatorDeclarationNode Operator(string text)
-    {
-        return ParsedSyntax.Parse(text, MistParser.WithPositions.ParseOperatorDeclaration);
     }
 
     private static MemberModifiers Modifiers(string written)

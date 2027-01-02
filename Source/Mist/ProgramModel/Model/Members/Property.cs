@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -9,7 +10,7 @@ namespace Mist.ProgramModel.Model.Members;
 internal sealed class Property(
     string name,
     IMistType type,
-    MemberModifiers modifiers) : IProperty, IHasAttributes
+    MemberModifiers modifiers) : IProperty, IHasAttributes, IStorageWriteMember
 {
     public string Name { get; } = name;
 

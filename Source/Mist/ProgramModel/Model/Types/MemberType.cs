@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
@@ -11,7 +12,7 @@ namespace Mist.ProgramModel.Model.Types;
 /// <summary>
 /// Base of the types that inherit and declare members: classes, structs and abstracts.
 /// </summary>
-internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParameters, IMethodHost, IHasAttributes
+internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParameters, IMethodHost, IHasAttributes, IStorageWriteMember
 {
     public List<PackedRegion> PackedRegions { get; } = [];
 

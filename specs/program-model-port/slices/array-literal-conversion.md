@@ -19,7 +19,7 @@ record copy. The LINQ projections become loops in the same order.
 | ArrayArguments.IsUnanswered, IsNonEmpty | bool IsUnanswered(bool selected, bool ambiguous), bool IsNonEmpty(IReadOnlyList\<IFailureValue\>? elements) | An ambiguous choice is an answer. IndexBinder and TypeParameterConstruction keep asking through ArrayArguments. |
 | ArrayArguments.ChooseForm | IArrayLiteralCall Choose(IArrayLiteralCall first, IArrayLiteralFacts) | Retype once, only for an unanswered call with a nonempty literal and no failed argument, asked in that order. Keep an ambiguous second choice. Otherwise return the first call itself, so its failure stays the call's. |
 | ArrayArguments.Refused | ArrayLiteralRecovery Recovery(IArrayLiteralCall, int argument, IArrayLiteralFacts) | Keep everything for a selected call. Type a literal on any refusal. Bind a waiting argument only when nothing was ambiguous, and probe its syntax only then. |
-| ArrayArguments.Typed | IFailureValue Typed(IFailureValue, IArrayLiteralFacts, IArrayLiteralBuilder) | The same node when it has a type. Otherwise type every nested literal first, report at this node only if no child failed, and keep all children in the error. |
+| ArrayArguments.Typed | IFailureValue Typed(IFailureValue, IArrayLiteralFacts, IArrayLiteralBuilder) | The same node when it has a type. Otherwise two passes. The first types every child in order and finishes, nested reports included, before any child of this node is asked whether it failed. The second asks the typed children in order and stops at the first failure. Report at this node only if none failed, and keep all children in the error. |
 | ArrayArguments.Settle | IFailureValue Settle(IFailureValue literal, IMistType? target, IArrayLiteralFacts, IArrayLiteralBuilder) | The same node when no retyping is needed. Retarget when it fits, otherwise Typed. |
 | ArrayLiteralConversion.Fits | bool Fits(IFailureValue literal, IMistType target, IArrayLiteralFacts) | Slot, then the closed array, then the elements in order. An error slot never fits. Each element meets its own entry target, which is the referent of a borrowed slot. A nested literal converts as typed or fits in turn. |
 | ArrayLiteralConversion.IsNeeded | bool IsNeeded(IFailureValue literal, IMistType target, IArrayLiteralFacts) | No common type, then no conversion as typed, then literals nested under a slot that is another array type. |
@@ -61,8 +61,11 @@ Lists are bounded by the elements of one literal. Nothing lazy is materialized.
 
 ## Proof
 
-ArrayLiteralDecisionTests checks assembly selection, waiting, retry, recovery, fitting and the lazy probes at Tier 1,
-and retargeting, identity and failure recovery through ArrayArguments.Settle at Tier 2. ArrayLiteralOverloadTests,
+ArrayLiteralDecisionTests is Tier 1. It gives the helpers hand-built values and types and stub contracts, and checks
+assembly selection, retry, recovery, fitting, retyping, the lazy length probe and the callback order of Typed and Settle.
+No scope resolver, interner, conversion or syntax rule runs there. ArrayLiteralSettlementTests is Tier 2. It runs the
+adapters with the real rules: waiting over parsed expressions, fitting and retyping through ArrayLiteralConversion, and
+retargeting, identity and failure recovery through ArrayArguments.Settle. ArrayLiteralOverloadTests,
 ArrayLiteralArgumentInferenceTests, ParamsLambdaBindingTests and FlagsLiteralOverloadTests exercise the callers.
 Both builds run the same tests. The helpers belong to Mist.Core by default and to MistProgramModel when
 both artifact variables are set, and Mist.Core then has no type of either name to fall back to.

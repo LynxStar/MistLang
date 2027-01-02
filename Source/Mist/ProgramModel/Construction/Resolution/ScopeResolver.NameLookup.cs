@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
@@ -111,8 +112,7 @@ internal sealed partial class ScopeResolver
 
     public static bool IsDependentValue(TypeResult? found)
     {
-        return found is { Slot: { IsDependent: true, IsPack: false } }
-            or { Type: TypeParameter { IsDependent: true, IsPack: false } };
+        return AttributeLookup.IsDependentValue(found, TypeReading.Instance);
     }
 
     internal static bool NonconstantAttributeSlot(TypeResult found, Scope scope)

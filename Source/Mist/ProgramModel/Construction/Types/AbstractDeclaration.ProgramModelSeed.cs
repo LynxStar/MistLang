@@ -24,9 +24,9 @@ internal sealed class AbstractDeclaration
 {
     private readonly HashSet<object> prepared = new(ReferenceEqualityComparer.Instance);
 
-    public void Prepare(IAbstractType type, TypeDeclarationNode? declaration, IAbstractDeclarationSite site)
+    public void Prepare(IAbstractType owner, TypeDeclarationNode? declaration, IAbstractDeclarationSite site)
     {
-        if(declaration is not BodyTypeTypeDeclarationNode body || !prepared.Add(type))
+        if(declaration is not BodyTypeTypeDeclarationNode body || !prepared.Add(owner))
         {
             return;
         }
@@ -58,9 +58,9 @@ internal sealed class AbstractDeclaration
         }
     }
 
-    public void Build(IAbstractType type, TypeDeclarationNode? declaration, IAbstractDeclarationSite site)
+    public void Build(IAbstractType owner, TypeDeclarationNode? declaration, IAbstractDeclarationSite site)
     {
-        Prepare(type, declaration, site);
+        Prepare(owner, declaration, site);
         var body = (BodyTypeTypeDeclarationNode)declaration!;
         for(var i = 0; i < body.TypeBody.Members.Length; i++)
         {

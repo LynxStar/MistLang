@@ -1,0 +1,90 @@
+using System.Collections.Immutable;
+using System.Text;
+
+namespace Mist.Common.Diagnostics;
+
+public abstract ITemplateArguments
+{
+    int SlotCount { get; }
+    int ArgumentCount { get; }
+    string SlotName(int slot);
+    bool IsSupplied(int argument);
+    bool IsAbsent(int argument);
+    string Text(int argument);
+}
+
+public static class TemplateExpansion
+{
+    public static string? Expand(ImmutableArray<TemplateSegment> segments, ITemplateArguments arguments)
+    {
+        var text = new StringBuilder();
+        if (!TemplateExpansion.Append(text, segments, arguments))
+        {
+            return void;
+        }
+
+        return text.ToString();
+    }
+
+    private static bool Append(StringBuilder text, ImmutableArray<TemplateSegment> segments, ITemplateArguments arguments)
+    {
+        foreach (var segment in segments)
+        {
+            if (segment is TemplateLiteral literal)
+            {
+                text.Append(literal.Text);
+            }
+            else if (segment is TemplatePlaceholder placeholder)
+            {
+                if (TemplateExpansion.ArgumentOf(placeholder.Name, arguments) is int argument)
+                {
+                    text.Append(arguments.Text(argument));
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            else if (segment is TemplateConditional conditional)
+            {
+                if (TemplateExpansion.ArgumentOf(conditional.Name, arguments) is int carrier)
+                {
+                    if (!arguments.IsAbsent(carrier) && !TemplateExpansion.Append(text, conditional.Body, arguments))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static int? ArgumentOf(string name, ITemplateArguments arguments)
+    {
+        var position = TemplateName.IndexOf(name) ?? TemplateExpansion.SlotOf(name, arguments);
+        if (position is int found && found < arguments.ArgumentCount && arguments.IsSupplied(found))
+        {
+            return found;
+        }
+
+        return void;
+    }
+
+    private static int? SlotOf(string name, ITemplateArguments arguments)
+    {
+        for (var slot = 0; slot < arguments.SlotCount; slot = slot + 1)
+        {
+            if (arguments.SlotName(slot) == name)
+            {
+                return slot;
+            }
+        }
+
+        return void;
+    }
+}

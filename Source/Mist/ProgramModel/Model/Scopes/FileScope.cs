@@ -15,32 +15,21 @@ namespace Mist.ProgramModel.Model.Scopes;
 internal sealed class FileScope(Scope parent, ProgramModel programModel, DiagnosticBag diagnostics)
     : ImportingScope(parent, programModel, diagnostics)
 {
-    private readonly Dictionary<string, IMistType> topLevelTypes = [];
+    private readonly TopLevelTypes topLevelTypes = new();
 
     public void DeclareTopLevelType(string name, IMistType type)
     {
-        topLevelTypes[name] = type;
+        topLevelTypes.Declare(name, type);
     }
 
     public void ReplaceTopLevelType(IMistType oldType, IMistType replacement)
     {
-        if(ReferenceEquals(topLevelTypes.GetValueOrDefault(oldType.Name), oldType))
-        {
-            topLevelTypes[oldType.Name] = replacement;
-        }
+        topLevelTypes.Replace(oldType, replacement);
     }
 
     protected override LookupResult LookupSelf(LookupRequest request)
     {
         // Own declarations before usings: what is written here outranks what is merely named here.
-        var candidates = new CandidateSet();
-        candidates.AddTypeNames(topLevelTypes, request);
-
-        if(!candidates.IsEmpty)
-        {
-            return candidates.Resolve();
-        }
-
-        return LookupImports(request);
+        return Reported(topLevelTypes.Lookup(request.Name, ImportList, this), request);
     }
 }

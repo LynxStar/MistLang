@@ -18,3 +18,7 @@ The path has no source `out` method, C# iterator method, or record or record-cop
 `StatementBinder.cs` projects the internal `Expression`, `PriorFailure` and slot-resolution facts. It retains original syntax anchors, scopes, diagnostic transport, target identity, interning and conversion calls. The surrounding `BodyScope`, `PatternBinder` and statement model contracts are the same for both targets. Move the remaining declaration adapter when Mist can bind against those internal services and emit the existing model objects directly.
 
 `DeclarationBinding.ProgramModelSeed.cs` supplies the same signatures for a bootstrap without the Mist helper assembly. Remove it when the default compiler build consumes the Mist ProgramModel implementation.
+
+## Verification
+
+`DeclarationBindingDecisionTests` checks the helper's loaded assembly and the identity of the borrowed types. `LocalDeclarationPortBindingTests` checks flags and the statements retained under each tail form. `DeconstructionRecoveryBindingTests` and `TupleDeconstructionResolutionTests` cover reported failures, declaration anchors, positional target types and target typing on both builds. Compare the emitted C# and stdout of `samples/Tuples`, and compare the diagnostic text and positions for an invalid deconstruction on both targets.

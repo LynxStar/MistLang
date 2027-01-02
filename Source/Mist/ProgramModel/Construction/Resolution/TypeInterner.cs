@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Mist.Driver.Contracts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts;
@@ -12,9 +11,9 @@ using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Resolution;
 
-internal sealed class TypeInterner
+internal sealed partial class TypeInterner
 {
-    private sealed class Pool
+    private sealed partial class Pool
     {
         internal Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, InternerTypeListKey Arguments), AssociatedType> AssociatedTypes { get; } = [];
         internal Dictionary<InternerConstructedKey, ConstructedType> ConstructedTypes { get; } = [];
@@ -109,7 +108,7 @@ internal sealed class TypeInterner
     /// </summary>
     public LiftedType LiftLiteral(IMistType type, long value)
     {
-        return GetOrCreateLifted(type, value);
+        return (LiftedType)DependentValues.LiftSigned(pool, type, value);
     }
 
     /// <summary>
@@ -119,19 +118,19 @@ internal sealed class TypeInterner
     /// </summary>
     public LiftedType LiftLiteral(IMistType type, ulong value)
     {
-        return value <= long.MaxValue ? GetOrCreateLifted(type, (long)value) : GetOrCreateLifted(type, value);
+        return (LiftedType)DependentValues.LiftUnsigned(pool, type, value);
     }
 
     /// <inheritdoc cref="LiftLiteral(IMistType, long)"/>
     public LiftedType LiftLiteral(IMistType type, bool value)
     {
-        return GetOrCreateLifted(type, value);
+        return (LiftedType)DependentValues.LiftBoolean(pool, type, value);
     }
 
     /// <inheritdoc cref="LiftLiteral(IMistType, long)"/>
     public LiftedType LiftLiteral(IMistType type, char value)
     {
-        return GetOrCreateLifted(type, value);
+        return (LiftedType)DependentValues.LiftCharacter(pool, type, value);
     }
 
     /// <summary>
@@ -141,7 +140,7 @@ internal sealed class TypeInterner
     /// </summary>
     public LiftedType LiftPack(IMistType domain, TypePackValue value)
     {
-        return GetOrCreateLifted(domain, value);
+        return (LiftedType)DependentValues.Lift(pool, domain, value);
     }
 
     /// <summary>
@@ -151,32 +150,12 @@ internal sealed class TypeInterner
     /// </summary>
     public IMistType ReadOf(TypeParameter slot, IMistType argument)
     {
-        return slot is { IsDependent: true, IsPack: false, Domain: { } domain }
-            && argument is LiftedType lifted
-            && DependentDomains.Primitive(domain) is { } primitive
-            && DependentDomains.Holds(primitive, lifted.Value)
-                ? GetOrCreateLifted(primitive, lifted.Value)
-                : argument;
+        return DependentValues.Read(pool, slot, argument);
     }
 
     public LiftedType Relift(LiftedType lifted, IMistType domain)
     {
-        return GetOrCreateLifted(domain, lifted.Value);
-    }
-
-    private LiftedType GetOrCreateLifted(IMistType type, object value)
-    {
-        var key = new LiftedTypeKey(type, value);
-
-        if(pool.LiftedTypes.TryGetValue(key, out var existing))
-        {
-            return existing;
-        }
-
-        var lifted = new LiftedType(type, value);
-        pool.LiftedTypes[key] = lifted;
-        pool.LiftedSequence.Add(lifted);
-        return lifted;
+        return (LiftedType)DependentValues.Lift(pool, domain, lifted.Value);
     }
 
     /// <summary>
@@ -190,28 +169,12 @@ internal sealed class TypeInterner
     /// </summary>
     public UnknownValueType GetOrCreateUnknownValue(IMistType domain)
     {
-        if(pool.UnknownValueTypes.TryGetValue(domain, out var existing))
-        {
-            return existing;
-        }
-
-        var unknownValue = new UnknownValueType(domain);
-        pool.UnknownValueTypes[domain] = unknownValue;
-        return unknownValue;
+        return (UnknownValueType)DependentValues.Unknown(pool, domain);
     }
 
     public RefinementArgument GetOrCreateRefinement(IMistType domain, IMistType refinement, IMistType? contract, TypeParameter? slot = null)
     {
-        var key = (domain, refinement, contract, slot);
-
-        if(pool.RefinementArguments.TryGetValue(key, out var existing))
-        {
-            return existing;
-        }
-
-        var argument = new RefinementArgument(domain, refinement, contract, slot);
-        pool.RefinementArguments[key] = argument;
-        return argument;
+        return (RefinementArgument)DependentValues.Refinement(pool, domain, refinement, contract, slot);
     }
 
     public AssociatedType GetOrCreateAssociatedType(
@@ -348,39 +311,5 @@ internal sealed class TypeInterner
         IMistType baseType, SyntaxNode predicateNode, string? name = null, IReadOnlyList<TypeParameter>? compared = null)
     {
         return new RefinedType(baseType, predicateNode, name) { ComparedParameters = compared ?? [] };
-    }
-
-    /// <summary>
-    /// Key for lifted types: the Mist type's identity plus the value. Mirrors the other
-    /// keys in using reference identity for types, and adds value equality for the
-    /// constant, so equal numbers of the same Mist type collapse regardless of spelling.
-    /// </summary>
-    private readonly struct LiftedTypeKey : IEquatable<LiftedTypeKey>
-    {
-        private readonly IMistType type;
-        private readonly object value;
-        private readonly int hashCode;
-
-        public LiftedTypeKey(IMistType type, object value)
-        {
-            this.type = type;
-            this.value = value;
-            hashCode = HashCode.Combine(RuntimeHelpers.GetHashCode(type), value);
-        }
-
-        public bool Equals(LiftedTypeKey other)
-        {
-            return ReferenceEquals(type, other.type) && value.Equals(other.value);
-        }
-
-        public override bool Equals(object? obj)
-        {
-            return obj is LiftedTypeKey other && Equals(other);
-        }
-
-        public override int GetHashCode()
-        {
-            return hashCode;
-        }
     }
 }

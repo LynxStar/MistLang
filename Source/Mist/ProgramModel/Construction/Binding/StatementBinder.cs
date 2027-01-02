@@ -29,10 +29,10 @@ internal static class StatementBinder
             VariableDeclarationStatementStatementNode or UninitializedVariableStatementStatementNode =>
                 BindVariableDeclaration(statement, ctx, context),
             ReturnStatementStatementNode returnStatement => BindReturn(returnStatement.ReturnStatement, ctx, context),
-            IfStatementStatementNode ifStatement => BindIf(ifStatement.IfStatement, ctx, context),
-            WhileStatementStatementNode whileStatement => BindWhile(whileStatement.WhileStatement, ctx, context),
-            ForStatementStatementNode forStatement => BindFor(forStatement.ForStatement, ctx, context),
-            ForeachStatementStatementNode foreachStatement => BindForEach(foreachStatement.ForeachStatement, ctx, context),
+            IfStatementStatementNode ifStatement => BranchBinder.BindIf(ifStatement.IfStatement, ctx, context),
+            WhileStatementStatementNode whileStatement => BranchBinder.BindWhile(whileStatement.WhileStatement, ctx, context),
+            ForStatementStatementNode forStatement => LoopBinder.BindFor(forStatement.ForStatement, ctx, context),
+            ForeachStatementStatementNode foreachStatement => LoopBinder.BindForeach(foreachStatement.ForeachStatement, ctx, context),
             BreakStatementStatementNode => new BreakStatement { Node = statement },
             RefRebindStatementStatementNode rebind => RefRebindBinder.Bind(rebind.RefRebind, ctx, context),
             ExpressionStatementStatementNode exprStatement => BindExpressionStatement(exprStatement, ctx, context),
@@ -110,21 +110,6 @@ internal static class StatementBinder
         return block;
     }
 
-    /// <summary>
-    /// An <c>else</c> block carries the negation of the <c>if</c>'s condition into its own scope, so a
-    /// guard that excludes a divisor in its then-branch proves the complement here, which is what a
-    /// checked helper's final fall-through relies on.
-    /// </summary>
-    private static Block BindElseBlock(
-        BlockNode node, Expression condition, BindingContext ctx, BuilderContext context)
-    {
-        var scope = new BodyScope(ctx.Scope);
-        OperandFacts.Learn(ctx, scope, condition, holds: false);
-        var block = new Block(node);
-        BodyBinder.BindNestedBlock(block, scope, ctx, context);
-        return block;
-    }
-
     private static ExpressionStatement BindExpressionStatement(ExpressionStatementStatementNode statement, BindingContext ctx, BuilderContext context)
     {
         var expression = ExpressionBinder.BindExpression(statement.ExpressionStatement.Expression, ctx, context);
@@ -173,7 +158,7 @@ internal static class StatementBinder
             typed, typed.Name, typed.Initializer, declared, typed.OwnershipSpecifier, typed.ReadonlyModifier is not null, ctx, context, values.Captures);
     }
 
-    private static LocalDeclarationStatement BindLocalDeclaration(
+    internal static LocalDeclarationStatement BindLocalDeclaration(
         StormSyntaxNode node, StormToken name, ExpressionNode? initializerNode, TypeResolution? declared,
         OwnershipSpecifierNode? specifier, bool hasReadonlyModifier, BindingContext ctx, BuilderContext context,
         IReadOnlyList<SlotCapture>? captures = null)
@@ -366,205 +351,8 @@ internal static class StatementBinder
         return new ReturnStatement(value, target, returnStatement.RefKeyword is not null) { IsExitCode = ctx.ExitCodeType is not null, Node = returnStatement };
     }
 
-    private static IfStatement BindIf(IfStatementNode node, BindingContext ctx, BuilderContext context)
-    {
-        var thenScope = new BodyScope(ctx.Scope);
-        var condition = BindConditionInto(node.Condition, thenScope, ctx, context);
-        var conditionBinds = thenScope.Locals.Count > 0;
-
-        OperandFacts.Learn(ctx, thenScope, condition, holds: true);
-
-        var thenBlock = new Block(node.ThenBranch);
-        BodyBinder.BindNestedBlock(thenBlock, thenScope, ctx, context);
-
-        Statement? elseBranch = null;
-        if(node.ElseBranch is not null)
-        {
-            elseBranch = node.ElseBranch switch
-            {
-                ElseIfElseClauseNode elseIf => BindIf(elseIf.ElseIf, ctx, context),
-                ElseBlockElseClauseNode elseBlock => BindElseBlock(elseBlock.ElseBlock, condition, ctx, context),
-                _ => null,
-            };
-        }
-
-        return new IfStatement(condition, thenBlock, elseBranch, conditionBinds);
-    }
-
-    private static WhileStatement BindWhile(WhileStatementNode node, BindingContext ctx, BuilderContext context)
-    {
-        var bodyScope = new BodyScope(ctx.Scope);
-        var condition = BindConditionInto(node.Condition, bodyScope, ctx, context);
-        var conditionBinds = bodyScope.Locals.Count > 0;
-
-        OperandFacts.Learn(ctx, bodyScope, condition, holds: true);
-
-        var body = new Block(node.Body);
-        BodyBinder.BindNestedBlock(body, bodyScope, ctx, context);
-
-        return new WhileStatement(condition, body, conditionBinds);
-    }
-
-    /// <summary>
-    /// Binds a condition into the scope of the body it guards, which is built BEFORE it rather than
-    /// after. That ordering is what a pattern's binding needs: declared as the condition binds, it
-    /// reaches the rest of the condition and the guarded block, and nothing else -- not the else
-    /// branch, not the statements following. Grafting the variable onto the block after binding the
-    /// condition in the enclosing scope would hide it from the rest of its own condition.
-    /// </summary>
-    private static Expression BindConditionInto(
-        ExpressionNode node, BodyScope scope, BindingContext ctx, BuilderContext context)
-    {
-        var enclosing = ctx.Scope;
-        ctx.Scope = scope;
-        var condition = ExpressionBinder.BindExpression(node, ctx, context);
-        ctx.Scope = enclosing;
-
-        return AsCondition(condition, scope, context);
-    }
-
     internal static Expression AsCondition(Expression condition, Scope scope, BuilderContext context)
     {
-        return ImplicitConversions.DeclaredAt(condition, context.Resolver.LookupWellKnown(WellKnownTypes.Boolean), context.ProgramModel.TypeInterner, (scope, context));
-    }
-
-    private static ForStatement BindFor(ForStatementNode node, BindingContext ctx, BuilderContext context)
-    {
-        var forScope = new BodyScope(ctx.Scope);
-        var previousScope = ctx.Scope;
-        ctx.Scope = forScope;
-
-        Statement? initializer = null;
-        if(node.Initializer is not null)
-        {
-            initializer = BindForInitializer(node.Initializer, ctx, forScope, context);
-        }
-
-        Expression? condition = null;
-        if(node.Condition is not null)
-        {
-            condition = AsCondition(ExpressionBinder.BindExpression(node.Condition, ctx, context), ctx.Scope, context);
-        }
-
-        Expression? iterator = null;
-        if(node.Iterator is not null)
-        {
-            iterator = ExpressionBinder.BindExpression(node.Iterator, ctx, context);
-        }
-
-        var body = new Block(node.Body);
-        BodyBinder.BindNestedBlock(body, new BodyScope(forScope), ctx, context);
-
-        ctx.Scope = previousScope;
-        return new ForStatement(initializer, condition, iterator, body);
-    }
-
-    private static Statement BindForInitializer(ForInitializerNode node, BindingContext ctx, BodyScope forScope, BuilderContext context)
-    {
-        switch(node)
-        {
-            case ForInitializerVariableDeclarationForInitializerNode typed:
-                {
-                    var values = new SlotValueBinder(ctx, context);
-                    return BindLocalDeclaration(
-                        typed, typed.Name, typed.Initializer,
-                        context.Resolver.ResolveWithFailure(typed.VariableDeclaration, forScope, values),
-                        null, false, ctx, context, values.Captures);
-                }
-
-            case ForInitializerVarDeclarationForInitializerNode varDecl:
-                return BindLocalDeclaration(
-                    varDecl, varDecl.Name, varDecl.Initializer, null, null, false, ctx, context);
-
-            case ForInitializerTypedTakeForInitializerNode or ForInitializerInferredTakeForInitializerNode:
-                return ExchangeBinder.BindDeclaration(node, ctx, context);
-
-            case ForInitializerExpressionForInitializerNode expr:
-                {
-                    var expression = ExpressionBinder.BindExpression(expr.Expression, ctx, context);
-                    return new ExpressionStatement(expression);
-                }
-
-            default:
-                // The initializer node rather than the enclosing `for`, since it is the part that
-                // went unbound and so the part worth pointing a diagnostic at.
-                return new UnsupportedStatement(node);
-        }
-    }
-
-    private static ForEachStatement BindForEach(ForeachStatementNode node, BindingContext ctx, BuilderContext context)
-    {
-        var foreachScope = new BodyScope(ctx.Scope);
-
-        var values = new SlotValueBinder(ctx, context);
-        IMistType variableType;
-        Expression collection;
-        StormToken variableName;
-        BlockNode bodyNode;
-        var typeIsFailed = false;
-        bool failed;
-        switch(node)
-        {
-            case TypedForeachForeachStatementNode typed:
-                var resolution = context.Resolver.ResolveWithFailure(typed.Type, foreachScope, values);
-                variableType = resolution.Type;
-                collection = ExpressionBinder.BindExpression(typed.Collection, ctx, context);
-                typeIsFailed = resolution.IsFailed;
-                failed = PriorFailure.Of(collection);
-                variableName = typed.Name;
-                bodyNode = typed.Body;
-                break;
-
-            case VarForeachForeachStatementNode varForeach:
-                collection = ExpressionBinder.BindExpression(varForeach.Collection, ctx, context);
-                variableType = EnumerableElement.FromClr(collection.Type, context) ?? ErrorType.Instance;
-                if(variableType is ErrorType && collection.Type is not ErrorType
-                    && !PriorFailure.RejectedNewtype(collection.Type) && !PriorFailure.InTypeSlot(collection.Type, collection))
-                {
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ForEachElementNotInferable, varForeach.Collection, null, DiagnosticSnapshot.Type(collection.Type));
-                }
-
-                failed = variableType is ErrorType
-                    && (collection.Type is not ErrorType || PriorFailure.Of(collection));
-                variableName = varForeach.Name;
-                bodyNode = varForeach.Body;
-                break;
-
-            default:
-                return new ForEachStatement(
-                    new LocalVariable("_", ErrorType.Instance),
-                    new UnresolvedExpression(node),
-                    new Block(null!));
-        }
-
-        // Read-only as C#'s iteration variable is. It is emitted as an ordinary local, so Roslyn cannot be
-        // the one to refuse a reassignment.
-        var variable = new LocalVariable(variableName.Lexeme, variableType)
-        {
-            DeclarationNode = node,
-            IsDiscard = variableName.Lexeme == "_",
-            IsReadonly = true,
-            IsIterationVariable = true,
-            TypeIsFailed = typeIsFailed,
-            IsFailed = failed,
-        };
-        foreachScope.DeclareLocal(variable, node, context.Diagnostics, variableName.Span);
-
-        var body = new Block(bodyNode);
-        BodyBinder.BindNestedBlock(body, new BodyScope(foreachScope), ctx, context);
-
-        var conversion = EnumerableElement.FromClr(collection.Type, context) is { } element
-            ? ImplicitConversions.At(new ElementReadExpression(collection.Node, element), variableType, context.ProgramModel.TypeInterner, (ctx.Scope, context)) as ImplicitConversionExpression
-            : null;
-
-        var members = EnumerableElement.Members(collection.Type, node, ctx.Scope, context);
-
-        return new ForEachStatement(variable, collection, body, conversion)
-        {
-            Captures = values.Captures,
-            GetEnumerator = members.GetEnumerator,
-            MoveNext = members.MoveNext,
-            Current = members.Current,
-        };
+        return BranchBinder.AsCondition(condition, scope, context);
     }
 }

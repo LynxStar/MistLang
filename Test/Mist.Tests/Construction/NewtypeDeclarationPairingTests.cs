@@ -205,6 +205,19 @@ public sealed class NewtypeDeclarationPairingTests
         Assert.Same(entity, argument.Type);
     }
 
+    [Fact]
+    public void ARepeatedSourceParameterNameBindsItsConstraintToTheFirstClonedParameter()
+    {
+        var f = new BindingFragments();
+        var source = f.BuildClass("Twice<,>", "public class Twice<T, T> where T : class { }");
+
+        var clone = BuildClone(f, "Copy<,>", "type Copy<A, B> = new Twice<A, B>;");
+
+        Assert.Equal("MIST0408", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        Assert.Equal([1, 0], source.TypeParametersList.Select(parameter => parameter.ConstraintsList.Count));
+        Assert.Equal([1, 0], clone.TypeParametersList.Select(parameter => parameter.ConstraintsList.Count));
+    }
+
     private static ConcreteType BuildClone(BindingFragments f, string name, string text)
     {
         var assembly = f.Built.Model.AddSelfAssembly("Probe", isLibrary: true);

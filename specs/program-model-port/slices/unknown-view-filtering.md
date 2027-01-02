@@ -72,7 +72,7 @@ program that closes nothing with `unknown`, and its difference is the walk's own
 |---|---|
 | First written parameter, first refusal, survivor order, unchanged and empty groups, default answers, deferral, store before read, static receivers, and what is never asked | `UnknownViewRulesTests`, Tier 1 |
 | Nested and enclosing unknown arguments, dependent slots, intrinsic elements | `UnknownViewDecisionTests`, Tier 1 |
-| A default answered by a known class through real entities | `StorageEffectsDecisionTests`, Tier 1 |
+| A default answered by a known class through real entities | `StorageEffectsDecisionTests`, Tier 2 |
 | Group identity, paths, encloser and less specific candidates through the adapters, and the diagnostic the binders report | `UnknownViewBindingTests` and `UnknownViewMemberBindingTests`, Tier 2 |
 | Whole-program summaries reach the filter in either declaration order | `UnknownViewFilteringTests`, Tier 3 |
 | The selected assembly holds the rules | `UnknownViewRulesTests`, Tier 1. The Mist build compiles no twin, so no C# decision remains on the path |

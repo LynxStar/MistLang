@@ -1,0 +1,15 @@
+using Mist.Generated;
+
+namespace Mist.ProgramModel.Construction.Scaffolding;
+
+public sealed class PendingUsing
+{
+    public UsingDeclarationNode Directive { get; }
+    public string NamespaceName { get; }
+
+    public PendingUsing(UsingDeclarationNode directive, string namespaceName)
+    {
+        this.Directive = directive;
+        this.NamespaceName = namespaceName;
+    }
+}
